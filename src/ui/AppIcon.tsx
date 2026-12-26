@@ -165,27 +165,19 @@ function renderGlyph(
     case 'memories':
       return (
         <>
-          {/* Hanko / Stamp silhouette: orthogonal to Plan calendar square and echoes 済 seal */}
+          {/* Clean Ticket-Bookmark silhouette with a single 4-point star punch — orthogonal to Plan calendar */}
           <Path
-            d="M9.6 5.6a2.4 2.4 0 0 1 4.8 0c0 1.4-.9 2.3-.9 3.6v1.5h-3V9.2c0-1.3-.9-2.2-.9-3.6z"
+            d="M6.2 4.2h11.6a1.8 1.8 0 0 1 1.8 1.8v14.0l-7.6-4.1-7.6 4.1V6a1.8 1.8 0 0 1 1.8-1.8Z"
             fill={fill}
-            fillOpacity={fillOpacity}
+            fillOpacity={fillOpacity > 0 ? Math.max(fillOpacity, 0.16) : 0}
             stroke={color}
             strokeWidth={strokeWidth}
             strokeLinejoin="round"
           />
-          <Rect
-            x="5.2"
-            y="10.7"
-            width="13.6"
-            height="5.2"
-            rx="1.8"
-            fill={fill}
-            fillOpacity={Math.max(fillOpacity, 0.16)}
-            stroke={color}
-            strokeWidth={strokeWidth}
+          <Path
+            d="M12 7.6Q12.3 9.7 14.4 10Q12.3 10.3 12 12.4Q11.7 10.3 9.6 10Q11.7 9.7 12 7.6Z"
+            fill={fillOpacity > 0 ? '#D6A54B' : color}
           />
-          <Line x1="5.2" y1="19.3" x2="18.8" y2="19.3" {...sp} />
         </>
       );
     case 'map':

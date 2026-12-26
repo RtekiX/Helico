@@ -29,7 +29,6 @@ import {
   SoraDiamondRule,
   SoraMedallion,
   SoraSkyCanvas,
-  SoraStarMark,
   soraAccent,
   soraCanvas,
   soraFonts,
@@ -43,7 +42,7 @@ import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
 import { getJapanCurrentYear, parseDateParts } from '../utils/date';
 import { copyText } from '../utils/clipboard';
 import { exportYearReviewPoster } from '../utils/posterExport';
-import { formatPosterEntryTitle } from '../utils/titleFormat';
+import { formatPosterEntryTitle, parseDisplayTitle } from '../utils/titleFormat';
 import {
   ChronicleEventItem,
   ReviewScope,
@@ -186,6 +185,8 @@ function SoraMiniMap({
 interface PosterMonthGroup {
   month: number;
   isPeak: boolean;
+  runDays: number;
+  cities: string[];
   items: ChronicleEventItem[];
   inRun: Set<number>;
 }
@@ -325,7 +326,7 @@ export function YearReviewModal({
     return list;
   }, [availableYears, fallbackYear, scope]);
 
-  // Single-column month-grouped chronological poster data (ASC)
+  // Editorial Monograph month-grouped poster data (ASC) matching MemoriesScreen soul
   const posterMonthGroups = useMemo<PosterMonthGroup[]>(() => {
     const asc = [...summary.chronicleEvents].sort((a, b) =>
       a.date.localeCompare(b.date)
@@ -340,20 +341,33 @@ export function YearReviewModal({
             summary.peakMonthCount >= 2 &&
             summary.peakMonths.includes(item.month) &&
             summary.peakMonths.length === 1,
+          runDays: 1,
+          cities: [],
           items: [],
           inRun: new Set<number>(),
         };
         groups.push(g);
       }
       g.items.push(item);
+      if (item.cityLabel && !g.cities.includes(item.cityLabel)) {
+        g.cities.push(item.cityLabel);
+      }
     }
     for (const g of groups) {
+      let maxRun = 1;
+      let curRun = 1;
       for (let i = 1; i < g.items.length; i += 1) {
-        if (dayDiffUtc(g.items[i - 1].date, g.items[i].date) <= 3) {
+        const diff = dayDiffUtc(g.items[i - 1].date, g.items[i].date);
+        if (diff <= 3) {
           g.inRun.add(i - 1);
           g.inRun.add(i);
+          curRun += 1;
+          if (curRun > maxRun) maxRun = curRun;
+        } else {
+          curRun = 1;
         }
       }
+      g.runDays = maxRun;
     }
     return groups;
   }, [summary.chronicleEvents, summary.peakMonthCount, summary.peakMonths]);
@@ -769,6 +783,7 @@ export function YearReviewModal({
                       ]}
                     >
                       <Text style={styles.spineDate}>{item.monthDay}</Text>
+                      <View style={styles.spineStem} />
                       <View style={styles.spineTextCol}>
                         <Text numberOfLines={1} style={styles.spineTitle}>
                           {formatPosterEntryTitle(item.event.title)}
@@ -823,20 +838,7 @@ export function YearReviewModal({
                   end={{ x: 0.4, y: 1 }}
                   style={styles.posterCanvas}
                 >
-                  {/* Filigree inner frame */}
-                  <View
-                    pointerEvents="none"
-                    style={[
-                      styles.posterInnerFrame,
-                      {
-                        borderColor: isPosterDark
-                          ? soraTwilight.filigreeFrame
-                          : soraCanvas.silverHairlineStrong,
-                      },
-                    ]}
-                  />
-
-                  {/* Masthead + floating archipelago map */}
+                  {/* Masthead + floating archipelago map (clean gallery canvas, no inner double box!) */}
                   <View style={styles.posterMasthead}>
                     <View style={styles.posterMastLeft}>
                       <Text
@@ -880,152 +882,243 @@ export function YearReviewModal({
 
                   <SoraDiamondRule
                     dark={isPosterDark}
-                    style={{ marginVertical: 9 }}
+                    style={{ marginVertical: 14 }}
                   />
 
-                  {/* Single-column month-grouped setlist */}
+                  {/* Editorial Chapter Month Catalog (mirrors & elevates MemoriesScreen!) */}
                   <View style={styles.posterGroups}>
-                    {posterMonthGroups.map((grp, gi) => (
-                      <View
-                        key={grp.month}
-                        style={[
-                          styles.posterMonthBlock,
-                          gi > 0 && {
-                            borderTopWidth: StyleSheet.hairlineWidth,
-                            borderTopColor: isPosterDark
-                              ? 'rgba(206,222,245,0.12)'
-                              : soraCanvas.silverHairline,
-                            paddingTop: 6,
-                          },
-                        ]}
-                      >
-                        <View style={styles.posterMonthRail}>
-                          <Text
-                            style={[
-                              styles.posterMonthNum,
-                              grp.isPeak
-                                ? {
-                                    fontFamily: soraFonts.displaySemiBold,
-                                    color: isPosterDark
-                                      ? soraAccent.irisLuminous
-                                      : soraAccent.irisPrimary,
-                                  }
-                                : {
-                                    color: isPosterDark
-                                      ? soraInk.stageMuted
-                                      : soraInk.cedarMist,
-                                  },
-                            ]}
-                          >
-                            {String(grp.month).padStart(2, '0')}
-                          </Text>
-                          {grp.isPeak ? (
-                            <SoraStarMark
-                              size={10}
-                              color={
-                                isPosterDark
-                                  ? soraAccent.irisLuminous
-                                  : soraAccent.irisPrimary
-                              }
-                            />
-                          ) : null}
-                        </View>
+                    {posterMonthGroups.map((grp) => {
+                      const cityRight = grp.cities.join(' · ');
+                      const isRunMonth = grp.runDays >= 2;
+                      const accent = isPosterDark
+                        ? soraAccent.irisLuminous
+                        : soraAccent.irisPrimary;
+                      const muted = isPosterDark
+                        ? soraInk.stageMuted
+                        : soraInk.cedarMist;
+                      const ruleCol = isPosterDark
+                        ? 'rgba(206,222,245,0.16)'
+                        : soraCanvas.silverHairlineStrong;
+                      const threadCol = isPosterDark
+                        ? 'rgba(158, 143, 255, 0.56)'
+                        : 'rgba(95, 78, 148, 0.38)';
+                      const stemCol = isPosterDark
+                        ? 'rgba(206, 222, 245, 0.20)'
+                        : 'rgba(116, 142, 178, 0.28)';
 
-                        <View style={styles.posterItemsCol}>
-                          {grp.items.map((it, idx) => {
-                            const dd = it.monthDay.split('/')[1] ?? it.monthDay;
-                            const connectedPrev =
-                              idx > 0 &&
-                              grp.inRun.has(idx) &&
-                              grp.inRun.has(idx - 1) &&
-                              dayDiffUtc(grp.items[idx - 1].date, it.date) <= 3;
-                            const connectedNext =
-                              idx < grp.items.length - 1 &&
-                              grp.inRun.has(idx) &&
-                              grp.inRun.has(idx + 1) &&
-                              dayDiffUtc(grp.items[idx + 1].date, it.date) <= 3;
-                            const nodeColor = isPosterDark
-                              ? soraAccent.irisLuminous
-                              : soraAccent.irisPrimary;
-                            const threadColor = isPosterDark
-                              ? 'rgba(158, 143, 255, 0.50)'
-                              : 'rgba(95, 78, 148, 0.36)';
-
-                            return (
-                              <Pressable
-                                key={it.event.id}
-                                onPress={() => {
-                                  haptics.selection();
-                                  onSelectEvent(it.event);
-                                }}
-                                style={styles.posterRow}
+                      return (
+                        <View key={grp.month} style={styles.posterChapter}>
+                          <View style={styles.posterChapterHead}>
+                            <Text
+                              style={[
+                                styles.posterChapterMonth,
+                                {
+                                  color: isRunMonth
+                                    ? accent
+                                    : isPosterDark
+                                      ? soraInk.stageSecondary
+                                      : soraInk.cedarInk,
+                                },
+                              ]}
+                            >
+                              {`${grp.month}月`}
+                            </Text>
+                            {isRunMonth ? (
+                              <Text
+                                style={[
+                                  styles.posterChapterRun,
+                                  { color: accent },
+                                ]}
                               >
-                                <Text
+                                {`· 连战 ${grp.runDays} 天`}
+                              </Text>
+                            ) : null}
+                            <View
+                              style={[
+                                styles.posterChapterRule,
+                                {
+                                  backgroundColor: isRunMonth
+                                    ? threadCol
+                                    : ruleCol,
+                                },
+                              ]}
+                            />
+                            <Text
+                              style={[
+                                styles.posterChapterCity,
+                                { color: muted },
+                              ]}
+                            >
+                              {grp.items.length >= 2
+                                ? `${cityRight} · ${grp.items.length}`
+                                : cityRight}
+                            </Text>
+                          </View>
+
+                          <View style={styles.posterItemsCol}>
+                            {grp.items.map((it, idx) => {
+                              const dd = it.monthDay.split('/')[1] ?? it.monthDay;
+                              const parsed = parseDisplayTitle(it.event.title);
+                              const isInRun = grp.inRun.has(idx);
+                              const connectedPrev =
+                                idx > 0 &&
+                                isInRun &&
+                                grp.inRun.has(idx - 1) &&
+                                dayDiffUtc(grp.items[idx - 1].date, it.date) <= 3;
+                              const connectedNext =
+                                idx < grp.items.length - 1 &&
+                                isInRun &&
+                                grp.inRun.has(idx + 1) &&
+                                dayDiffUtc(grp.items[idx + 1].date, it.date) <= 3;
+                              const subLine = [parsed.secondary, grp.cities.length > 1 ? it.cityLabel : null]
+                                .filter(Boolean)
+                                .join(' · ');
+
+                              return (
+                                <Pressable
+                                  key={it.event.id}
+                                  onPress={() => {
+                                    haptics.selection();
+                                    onSelectEvent(it.event);
+                                  }}
                                   style={[
-                                    styles.posterDay,
-                                    !isPosterDark && {
-                                      color: soraInk.cedarMist,
-                                    },
+                                    styles.posterRow,
+                                    !connectedNext &&
+                                      idx < grp.items.length - 1 && {
+                                        borderBottomWidth: StyleSheet.hairlineWidth,
+                                        borderBottomColor: isPosterDark
+                                          ? 'rgba(206,222,245,0.10)'
+                                          : soraCanvas.silverHairline,
+                                      },
                                   ]}
                                 >
-                                  {dd}
-                                </Text>
-
-                                <View style={styles.posterThreadCol}>
-                                  {connectedPrev ? (
-                                    <View
+                                  <View style={styles.posterDayCol}>
+                                    <Text
                                       style={[
-                                        styles.threadHalfTop,
-                                        { backgroundColor: threadColor },
+                                        styles.posterDay,
+                                        { color: isPosterDark ? soraInk.stageSecondary : soraInk.cedarInk },
                                       ]}
-                                    />
-                                  ) : null}
-                                  {connectedNext ? (
-                                    <View
+                                    >
+                                      {dd}
+                                    </Text>
+                                    <Text
                                       style={[
-                                        styles.threadHalfBot,
-                                        { backgroundColor: threadColor },
+                                        styles.posterWeekday,
+                                        { color: muted },
                                       ]}
-                                    />
-                                  ) : null}
-                                  {grp.inRun.has(idx) ? (
-                                    <View
-                                      style={[
-                                        styles.runDiamond,
-                                        { backgroundColor: nodeColor },
-                                      ]}
-                                    />
-                                  ) : null}
-                                </View>
+                                    >
+                                      {it.weekday}
+                                    </Text>
+                                  </View>
 
-                                <Text
-                                  numberOfLines={1}
-                                  style={[
-                                    styles.posterEntryTitle,
-                                    !isPosterDark && {
-                                      color: soraInk.cedarInk,
-                                    },
-                                  ]}
-                                >
-                                  {formatPosterEntryTitle(it.event.title)}
-                                </Text>
+                                  <View style={styles.posterThreadCol}>
+                                    {connectedPrev ? (
+                                      <View
+                                        style={[
+                                          styles.threadHalfTop,
+                                          { backgroundColor: threadCol },
+                                        ]}
+                                      />
+                                    ) : null}
+                                    {connectedNext ? (
+                                      <View
+                                        style={[
+                                          styles.threadHalfBot,
+                                          { backgroundColor: threadCol },
+                                        ]}
+                                      />
+                                    ) : null}
+                                    {isInRun ? (
+                                      <View
+                                        style={[
+                                          styles.runDiamond,
+                                          {
+                                            borderColor: accent,
+                                            backgroundColor: isPosterDark
+                                              ? '#1B2438'
+                                              : '#F2F7FD',
+                                          },
+                                        ]}
+                                      />
+                                    ) : (
+                                      <View
+                                        style={[
+                                          styles.soloStem,
+                                          { backgroundColor: stemCol },
+                                        ]}
+                                      />
+                                    )}
+                                  </View>
 
-                                <Text
-                                  style={[
-                                    styles.posterCity,
-                                    !isPosterDark && {
-                                      color: soraInk.cedarMist,
-                                    },
-                                  ]}
-                                >
-                                  {it.cityLabel}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
+                                  <View style={styles.posterEntryBody}>
+                                    <View style={styles.posterTitleLine}>
+                                      <Text
+                                        numberOfLines={2}
+                                        style={[
+                                          styles.posterEntryTitle,
+                                          !isPosterDark && {
+                                            color: soraInk.cedarInk,
+                                          },
+                                        ]}
+                                      >
+                                        {parsed.primary}
+                                      </Text>
+                                      {parsed.badge ? (
+                                        <View
+                                          style={[
+                                            styles.posterDayPill,
+                                            {
+                                              backgroundColor: isPosterDark
+                                                ? 'rgba(158, 143, 255, 0.20)'
+                                                : soraAccent.irisWash,
+                                            },
+                                          ]}
+                                        >
+                                          <Text
+                                            style={[
+                                              styles.posterDayPillText,
+                                              { color: accent },
+                                            ]}
+                                          >
+                                            {parsed.badge.replace(/ · .*/, '')}
+                                          </Text>
+                                        </View>
+                                      ) : null}
+                                    </View>
+                                    {subLine ? (
+                                      <Text
+                                        numberOfLines={2}
+                                        style={[
+                                          styles.posterEntrySub,
+                                          {
+                                            color: isPosterDark
+                                              ? soraInk.stageTertiary
+                                              : soraInk.cedarSlate,
+                                          },
+                                        ]}
+                                      >
+                                        {subLine}
+                                      </Text>
+                                    ) : null}
+                                    {it.venue ? (
+                                      <Text
+                                        numberOfLines={1}
+                                        style={[
+                                          styles.posterEntryVenue,
+                                          { color: muted },
+                                        ]}
+                                      >
+                                        {it.venue}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
                         </View>
-                      </View>
-                    ))}
+                      );
+                    })}
                   </View>
 
                   {/* Colophon Footer */}
@@ -1484,25 +1577,22 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: 9,
   },
+  spineStem: {
+    width: 1.5,
+    height: 22,
+    borderRadius: 1,
+    backgroundColor: soraCanvas.silverHairlineStrong,
+  },
   posterScroll: {
     paddingHorizontal: spacing.page,
     paddingTop: 6,
   },
   posterCanvas: {
     borderRadius: 24,
-    paddingHorizontal: 18,
-    paddingVertical: 15,
+    paddingHorizontal: 22,
+    paddingVertical: 24,
     overflow: 'hidden',
     position: 'relative',
-  },
-  posterInnerFrame: {
-    position: 'absolute',
-    top: 10,
-    bottom: 10,
-    left: 10,
-    right: 10,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   posterMasthead: {
     flexDirection: 'row',
@@ -1521,102 +1611,152 @@ const styles = StyleSheet.create({
   },
   posterYear: {
     fontFamily: soraFonts.displayLight,
-    fontSize: 42,
-    lineHeight: 46,
-    letterSpacing: -1.4,
+    fontSize: 52,
+    lineHeight: 56,
+    letterSpacing: -1.6,
     color: soraInk.stageIvory,
     fontVariant: ['tabular-nums'],
   },
   posterSubTitle: {
     fontFamily: soraFonts.uiMedium,
-    fontSize: 12.5,
+    fontSize: 14,
     color: soraInk.stageSecondary,
   },
   posterStatLine: {
     fontFamily: soraFonts.monoRegular,
-    fontSize: 11,
+    fontSize: 11.5,
     color: soraInk.stageTertiary,
-    marginTop: 2,
+    marginTop: 4,
   },
   posterMapFloat: {
-    width: 88,
-    height: 92,
-    marginTop: -6,
+    width: 104,
+    height: 108,
+    marginTop: -4,
   },
   posterGroups: {
-    gap: 5,
+    gap: 16,
   },
-  posterMonthBlock: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
+  posterChapter: {
+    gap: 4,
   },
-  posterMonthRail: {
-    width: 32,
+  posterChapterHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    paddingTop: 4,
+    gap: 8,
+    marginBottom: 4,
   },
-  posterMonthNum: {
+  posterChapterMonth: {
     fontFamily: soraFonts.displayLight,
-    fontSize: 14,
+    fontSize: 18,
+    letterSpacing: -0.3,
     fontVariant: ['tabular-nums'],
   },
-  posterItemsCol: {
+  posterChapterRun: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 11,
+  },
+  posterChapterRule: {
     flex: 1,
+    height: StyleSheet.hairlineWidth,
+  },
+  posterChapterCity: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 11.5,
+  },
+  posterItemsCol: {
+    gap: 0,
   },
   posterRow: {
     flexDirection: 'row',
+    alignItems: 'stretch',
+    paddingVertical: 8,
+    gap: 8,
+  },
+  posterDayCol: {
+    width: 28,
     alignItems: 'center',
-    height: 22,
-    gap: 5,
+    paddingTop: 1,
+    gap: 1,
   },
   posterDay: {
-    width: 18,
-    fontFamily: soraFonts.monoRegular,
-    fontSize: 11,
-    color: soraInk.stageMuted,
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 13.5,
     fontVariant: ['tabular-nums'],
   },
+  posterWeekday: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 9.5,
+  },
   posterThreadCol: {
-    width: 10,
-    height: 22,
+    width: 12,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
   threadHalfTop: {
     position: 'absolute',
-    top: 0,
+    top: -8,
     bottom: '50%',
     width: 1.5,
   },
   threadHalfBot: {
     position: 'absolute',
     top: '50%',
-    bottom: 0,
+    bottom: -8,
     width: 1.5,
   },
+  soloStem: {
+    width: 1.5,
+    height: 22,
+    borderRadius: 1,
+  },
   runDiamond: {
-    width: 5,
-    height: 5,
+    width: 6.5,
+    height: 6.5,
     transform: [{ rotate: '45deg' }],
+    borderWidth: 1.4,
+    zIndex: 2,
+  },
+  posterEntryBody: {
+    flex: 1,
+    gap: 2,
+    minWidth: 0,
+  },
+  posterTitleLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
   },
   posterEntryTitle: {
-    flex: 1,
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 11.2,
+    flexShrink: 1,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 13.5,
+    lineHeight: 18.5,
     color: soraInk.stageIvory,
   },
-  posterCity: {
+  posterDayPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 5,
+    marginTop: 1,
+  },
+  posterDayPillText: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 9.5,
+  },
+  posterEntrySub: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 11,
-    color: soraInk.stageMuted,
+    fontSize: 11.5,
+    lineHeight: 16,
+  },
+  posterEntryVenue: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 10.5,
+    lineHeight: 14,
   },
   posterFooter: {
-    marginTop: 10,
-    paddingTop: 10,
+    marginTop: 18,
+    paddingTop: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',

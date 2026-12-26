@@ -590,7 +590,7 @@ export function EventEditorModal({
               ref={pasteInputRef}
               value={pasteText}
               onChangeText={setPasteText}
-              placeholder="粘贴 e+ 票务邮件、携程航班或演出公告（多段将自动跳转批量导入）"
+              placeholder="粘贴票务邮件、航班短信或活动公告"
               placeholderTextColor={soraInk.placeholder}
               multiline
               textAlignVertical="top"
@@ -658,7 +658,7 @@ export function EventEditorModal({
                 strokeOnly
               />
               <View style={styles.dropzoneTextCol}>
-                <Text style={styles.dropzoneTitle}>添加演出海报或封面</Text>
+                <Text style={styles.dropzoneTitle}>添加封面</Text>
                 <Text style={styles.dropzoneHint}>选填 · 留空自动生成星纱封面</Text>
               </View>
             </Pressable>
@@ -677,9 +677,7 @@ export function EventEditorModal({
               }
               setTitle(val);
             }}
-            placeholder={
-              isFlight ? '航班名称（如 JL894 飞往大阪）' : '活动名称（如 She is Legend Live）'
-            }
+            placeholder={isFlight ? '航班名称' : '活动名称'}
             placeholderTextColor={soraInk.placeholder}
             style={[styles.titleInput, webInputReset]}
           />
@@ -784,7 +782,7 @@ export function EventEditorModal({
                         setDirty(true);
                         setStartTime(v);
                       }}
-                      placeholder="14:30"
+                      placeholder="00:00"
                       placeholderTextColor={soraInk.placeholder}
                       style={[styles.miniInput, webInputReset]}
                     />
@@ -797,7 +795,7 @@ export function EventEditorModal({
                         setDirty(true);
                         setEndTime(v);
                       }}
-                      placeholder="18:30"
+                      placeholder="00:00"
                       placeholderTextColor={soraInk.placeholder}
                       style={[styles.miniInput, webInputReset]}
                     />
@@ -833,7 +831,7 @@ export function EventEditorModal({
                     setDirty(true);
                     setFlightNo(v);
                   }}
-                  placeholder="MU539"
+                  placeholder="选填"
                   autoCapitalize="characters"
                   autoCorrect={false}
                   spellCheck={false}
@@ -849,7 +847,7 @@ export function EventEditorModal({
                     setDirty(true);
                     setCity(v);
                   }}
-                  placeholder="东京"
+                  placeholder="城市"
                   placeholderTextColor={soraInk.placeholder}
                   style={[styles.miniInput, webInputReset]}
                 />
@@ -864,7 +862,7 @@ export function EventEditorModal({
                     setDirty(true);
                     setDeparture(v);
                   }}
-                  placeholder="上海浦东 T1"
+                  placeholder="机场 / 航站楼"
                   placeholderTextColor={soraInk.placeholder}
                   style={[styles.miniInput, webInputReset]}
                 />
@@ -877,7 +875,7 @@ export function EventEditorModal({
                     setDirty(true);
                     setArrival(v);
                   }}
-                  placeholder="东京羽田 T3"
+                  placeholder="机场 / 航站楼"
                   placeholderTextColor={soraInk.placeholder}
                   style={[styles.miniInput, webInputReset]}
                 />
@@ -914,7 +912,7 @@ export function EventEditorModal({
                 }}
                 autoCorrect={false}
                 spellCheck={false}
-                placeholder="搜索场馆或地点（如 Zepp Haneda）"
+                placeholder="搜索场馆或地点"
                 placeholderTextColor={soraInk.placeholder}
                 style={[styles.venueInput, webInputReset]}
               />
@@ -972,7 +970,7 @@ export function EventEditorModal({
                 ? [seatInfo, externalUrl ? '含链接' : null, note ? '已填备注' : null]
                     .filter(Boolean)
                     .join(' · ')
-                : '座位 / 订单链接（选填）›'}
+                : '选填 ›'}
             </Text>
           </Pressable>
 
@@ -986,7 +984,7 @@ export function EventEditorModal({
                       setDirty(true);
                       setSeatInfo(v);
                     }}
-                    placeholder="座位 / 整理番号（选填）"
+                    placeholder="座位 / 整理番号"
                     placeholderTextColor={soraInk.placeholder}
                     style={[styles.miniInput, webInputReset]}
                   />
@@ -997,7 +995,7 @@ export function EventEditorModal({
                     setDirty(true);
                     setExternalUrl(v);
                   }}
-                  placeholder={isFlight ? '携程 / 航司订单链接' : '电子票 / 活动链接（选填）'}
+                  placeholder="订单或票务链接"
                   placeholderTextColor={soraInk.placeholder}
                   autoCapitalize="none"
                   keyboardType="url"
@@ -1009,7 +1007,7 @@ export function EventEditorModal({
                     setDirty(true);
                     setNote(v);
                   }}
-                  placeholder="物贩 / 交通贴士（选填）"
+                  placeholder="备注"
                   placeholderTextColor={soraInk.placeholder}
                   multiline
                   textAlignVertical="top"

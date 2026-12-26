@@ -14,11 +14,9 @@ import {
   GlassIconButton,
   GlassSurface,
   SlidingLens,
-  SoraStarMark,
   mineralInk,
   radii,
   soraAccent,
-  soraCanvas,
 } from '../ui';
 import * as haptics from '../utils/haptics';
 
@@ -122,19 +120,17 @@ export function TabBar({
             }}
             style={styles.tabItem}
           >
-            <SoraStarMark
-              size={20}
+            <AppIcon
+              name="memories"
+              size={22}
               color={
                 activeTab === 'memories'
                   ? soraAccent.irisPrimary
                   : mineralInk.tertiary
               }
-              centerColor={
-                activeTab === 'memories'
-                  ? '#D6A54B'
-                  : soraCanvas.silverMetallic
-              }
-              strokeOnly={activeTab !== 'memories'}
+              duotoneColor={soraAccent.irisPrimary}
+              active={activeTab === 'memories'}
+              animatePop
             />
           </Pressable>
         </GlassSurface>

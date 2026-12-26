@@ -177,3 +177,16 @@
   - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`FailedRequests = 0`（50/50）、`saveAutoClosed = true`、删除自动关闭通过。
   - Team Flow v3 四方闸门：**`design-critic` PASS（7/7 闸门全绿）｜`qa-engineer` PASS｜`competitor-ux-researcher` PASS（无剧透盲测）｜`beta-user` 9.1/10 PASS（无剧透盲测）**。
 - **回滚命令**：`git checkout -b rollback-v2.0.0 v2.0.0-real-expedition` 或 `git revert HEAD`。
+
+---
+
+## `v3.1.0-product-craft` — 极简表单去噪、图标重绘、期刊式年报海报与纯产品视角介绍（PASS · Beta 9.6）
+- **响应用户 4 项直觉反馈**：
+  1. **去除过于具体的示例占位符**（[EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)）：移除 `JL894`、`MU539`、`上海浦东 T1`、`东京羽田 T3`、`Zepp Haneda`、`She is Legend Live` 等具体示例词，恢复安静克制的通用提示词（`活动名称`、`航班名称`、`选填`、`机场 / 航站楼`、`搜索场馆或地点`）。
+  2. **重绘清晰直白的特色图标**（[AppIcon.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/AppIcon.tsx)、[TabBar.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/TabBar.tsx)、[SoraStarMark.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/SoraStarMark.tsx)）：底栏「足迹」图标升级为极简**书签 + 单颗四芒星**轮廓，与左侧「计划」日历正交且语义一目了然；双层八芒星简化为利落的凹边四芒星；年鉴与海报圆章简化为**单细环 + 三刻线 + 12 点微星 + `26`**。
+  3. **年报海报升级为期刊章节版式**（[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)、[posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts)）：去除内层双框与压缩小字，升级为与足迹目录一脉相承的横向月份章节眉行、双层完整主副标题 + `DAY1/2/3` 角标 + 场馆名 + 银紫连战纵线，同步至 `1080px` 无损导出 PNG（`flashguide-2026-monograph.png`）。
+  4. **重做纯产品视角介绍 PPT**：彻底剔除内部工程指标与协作过程记录，用面向使用者的产品叙事完整呈现 FlashGuide。
+- **验证与签收**：
+  - `TSC=0`、`LINT=0`、`SUITE=0`、`BUILD=0`、`ConsoleErrors=0`、`FailedRequests=0`。
+  - `design-critic`：**PASS**｜`beta-user`：**9.6 / 10 PASS**（历史最高盲测分）。
+- **回滚命令**：`git checkout -b rollback-v3.0.0 v3.0.0-soraori` 或 `git revert HEAD`。
