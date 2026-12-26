@@ -242,6 +242,7 @@ export function CheckInModal({
       surface="frosted"
       keyboardAware
       maxHeight="88%"
+      zIndex={48}
     >
       <View style={styles.topBar}>
         <View style={styles.titleWrap}>

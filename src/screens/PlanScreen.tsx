@@ -92,6 +92,7 @@ interface PlanScreenProps {
   onAddPress: () => void;
   onQuickPastePress: () => void;
   onOpenUtility: () => void;
+  onOpenMap?: () => void;
 }
 
 export function PlanScreen({
@@ -104,6 +105,7 @@ export function PlanScreen({
   onAddPress,
   onQuickPastePress,
   onOpenUtility,
+  onOpenMap,
 }: PlanScreenProps) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -325,6 +327,21 @@ export function PlanScreen({
           </View>
 
           <View style={styles.topActions}>
+            {events.length > 0 && onOpenMap ? (
+              <GlassIconButton
+                variant="light"
+                size={38}
+                iconSize={17}
+                icon="map"
+                iconColor={mineralInk.secondary}
+                accessibilityLabel="日本版图"
+                onPress={() => {
+                  onDismissStatusPopover();
+                  onOpenMap();
+                }}
+              />
+            ) : null}
+
             {events.length > 0 ? (
               <GlassIconButton
                 variant="light"

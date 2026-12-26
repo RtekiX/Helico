@@ -1066,6 +1066,7 @@ export function EventEditorModal({
       surface="frosted"
       keyboardAware
       maxHeight="92%"
+      zIndex={48}
     >
       {/* Top Bar: Cancel | Title (+ mode pill when from Memories) | Isolated Trash (edit only) */}
       <View style={styles.topBar}>

@@ -18,6 +18,8 @@ import { EventsProvider, useEvents } from './src/store/EventsContext';
 import { TabBar, TabKey } from './src/components/TabBar';
 import { CheckInModal } from './src/components/CheckInModal';
 import { UtilitySheet } from './src/components/UtilitySheet';
+import { JapanMapModal } from './src/components/JapanMapModal';
+import type { MapFilterScope } from './src/data/japanGeo';
 import { Toast, ToastPayload } from './src/components/Toast';
 import { AnchorRect, StatusPopover } from './src/components/StatusPopover';
 import type { ActiveDial } from './src/components/composer/DialDeck';
@@ -71,6 +73,9 @@ function FlashGuideApp() {
   const [checkInEventId, setCheckInEventId] = useState<string | null>(null);
   const [checkInMode, setCheckInMode] = useState<'checkin' | 'edit'>('checkin');
   const [utilityOpen, setUtilityOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapInitialFilter, setMapInitialFilter] =
+    useState<MapFilterScope>('all');
 
   const [statusPopover, setStatusPopover] = useState<PopoverState | null>(null);
   const [toastPayload, setToastPayload] = useState<ToastPayload | null>(null);
@@ -172,11 +177,11 @@ function FlashGuideApp() {
   );
 
   const anySheetOpen = Boolean(
-    selectedEvent || editorOpen || checkInEvent || utilityOpen
+    selectedEvent || editorOpen || checkInEvent || utilityOpen || mapOpen
   );
 
   // Android hardware back priority stack:
-  // StatusPopover -> CheckIn -> Utility -> Editor (dial / draft guard) -> Detail (inline edit / cover)
+  // StatusPopover -> CheckIn -> Editor (dial / draft guard) -> Detail (inline edit / cover) -> JapanMap -> Utility
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -194,15 +199,19 @@ function FlashGuideApp() {
         }
         return true;
       }
-      if (utilityOpen) {
-        setUtilityOpen(false);
-        return true;
-      }
       if (editorOpen && editorCloseRef.current) {
         return editorCloseRef.current();
       }
       if (selectedEventId && detailCloseRef.current) {
         return detailCloseRef.current();
+      }
+      if (utilityOpen) {
+        setUtilityOpen(false);
+        return true;
+      }
+      if (mapOpen) {
+        setMapOpen(false);
+        return true;
       }
       return false;
     });
@@ -210,6 +219,7 @@ function FlashGuideApp() {
   }, [
     checkInEventId,
     editorOpen,
+    mapOpen,
     returnToDetailId,
     selectedEventId,
     statusPopover,
@@ -496,6 +506,11 @@ function FlashGuideApp() {
               onAddPress={handleOpenCreate}
               onQuickPastePress={handleOpenQuickPaste}
               onOpenUtility={() => setUtilityOpen(true)}
+              onOpenMap={() => {
+                setStatusPopover(null);
+                setMapInitialFilter('upcoming');
+                setMapOpen(true);
+              }}
             />
           </View>
           <View
@@ -511,6 +526,11 @@ function FlashGuideApp() {
                 setStatusPopover(null);
                 setDetailFocusSeat(false);
                 setSelectedEventId(e.id);
+              }}
+              onOpenMap={() => {
+                setStatusPopover(null);
+                setMapInitialFilter('attended');
+                setMapOpen(true);
               }}
             />
           </View>
@@ -602,6 +622,18 @@ function FlashGuideApp() {
             }
           }}
           onConfirm={handleConfirmCheckIn}
+        />
+
+        <JapanMapModal
+          visible={mapOpen}
+          events={events}
+          initialFilter={mapInitialFilter}
+          onClose={() => setMapOpen(false)}
+          onSelectEvent={(e) => {
+            setDetailFocusSeat(false);
+            setSelectedEventId(e.id);
+          }}
+          onShowToast={(msg) => showToast(msg)}
         />
 
         <UtilitySheet

@@ -7,6 +7,7 @@ import { mineralGlaze, mineralInk } from './tokens';
 export type AppIconName =
   | 'plan'
   | 'memories'
+  | 'map'
   | 'plus'
   | 'filter'
   | 'search'
@@ -183,6 +184,47 @@ function renderGlyph(
             strokeWidth={strokeWidth}
           />
           <Line x1="5.2" y1="19.3" x2="18.8" y2="19.3" {...sp} />
+        </>
+      );
+    case 'map':
+      return (
+        <>
+          <Polygon
+            points="3.5,6.8 9.2,4.8 9.2,17.2 3.5,19.2"
+            fill={fill}
+            fillOpacity={fillOpacity}
+          />
+          <Polygon
+            points="14.8,6.8 20.5,4.8 20.5,17.2 14.8,19.2"
+            fill={fill}
+            fillOpacity={fillOpacity}
+          />
+          <Polygon
+            points="9.2,4.8 14.8,6.8 14.8,19.2 9.2,17.2"
+            fill={fill}
+            fillOpacity={Math.min(fillOpacity * 1.55, 0.3)}
+          />
+          <Path
+            d="M3.5 6.8L9.2 4.8L14.8 6.8L20.5 4.8V17.2L14.8 19.2L9.2 17.2L3.5 19.2V6.8Z"
+            {...sp}
+          />
+          <Line
+            x1="9.2"
+            y1="4.8"
+            x2="9.2"
+            y2="17.2"
+            {...sp}
+            strokeWidth={strokeWidth * 0.9}
+          />
+          <Line
+            x1="14.8"
+            y1="6.8"
+            x2="14.8"
+            y2="19.2"
+            {...sp}
+            strokeWidth={strokeWidth * 0.9}
+          />
+          <Circle cx="12" cy="12.2" r="1.15" fill={color} />
         </>
       );
     case 'photo':

@@ -312,6 +312,7 @@ export function EventDetailModal({
       keyboardAware
       maxHeight="92%"
       overlayHandle
+      zIndex={45}
     >
       <View style={styles.sheetInner}>
         <View style={styles.photoHeader}>

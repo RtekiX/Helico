@@ -37,6 +37,7 @@ interface MemoriesScreenProps {
   events: EventItem[];
   loading: boolean;
   onSelectEvent: (event: EventItem) => void;
+  onOpenMap?: () => void;
 }
 
 interface YearGroup {
@@ -49,6 +50,7 @@ export function MemoriesScreen({
   events,
   loading,
   onSelectEvent,
+  onOpenMap,
 }: MemoriesScreenProps) {
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -166,6 +168,17 @@ export function MemoriesScreen({
           <Text style={styles.statsInline}>
             {total} 场 · {cities} 城
           </Text>
+          {onOpenMap ? (
+            <GlassIconButton
+              variant="light"
+              size={38}
+              iconSize={17}
+              icon="map"
+              iconColor={mineralInk.secondary}
+              accessibilityLabel="日本足迹地图"
+              onPress={onOpenMap}
+            />
+          ) : null}
           {events.length > 0 ? (
             <GlassIconButton
               variant="light"

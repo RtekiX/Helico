@@ -56,3 +56,18 @@
   - 独立 `qa-engineer` 复审：**PASS**（P1 + 全部 P2 已清零）。
   - `beta-user` 盲测：**9.5/10 PASS**。
 - **回滚命令**：`git checkout -b rollback-v0.5.1 v0.5.1-fix-keyboard` 或 `git revert HEAD`。
+
+---
+
+## `v0.7.0-japan-map` — 离线白瓷浮雕日本足迹与计划版图（QA PASS / Beta 9.0）
+- **协作评审**：`product-manager`（零冗余入口 & 离线版图红线）+ `visual-designer`（白瓷浮雕地形与 `'map'` 三折双色 SVG）+ `interaction-designer`（图上感知×图下联动 & `zIndex` 叠加栈）；`qa-engineer` 独立审查 **PASS**；`beta-user` 盲测 **9.0/10 PASS**。
+- **核心改动**：
+  - [AppIcon.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/AppIcon.tsx)：新增 `'map'` 矿雾双色三折建筑地图 SVG 图标（`24×24 / 1.85px`）。
+  - [japanGeo.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/japanGeo.ts)：自研离线日本列岛 SVG 轮廓（本州/北海道/四国/九州/冲绳插角）、3 套区域视角 `viewBox`（全日本/关东/关西）、21 城坐标与中/日/英别名表、未知自定义城市无损兜底、都会圈聚落与基于 `clusterEventsIntoTrips` 的跨城虚线航迹（无向去重）。
+  - [JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)：In-Tree Frosted Sheet（`zIndex={38}`），`全部 / 足迹 / 计划` 分段器 + `全日本 / 关东 / 关西` 视角联动过滤下方胶囊条与活动列表 + 精确投影透明 `Pressable` 热区叠加层（零 Web responder 警告）+ 底部安全区适配 + 点开详情无损回返 + 一键 Google Maps 导航。
+  - [PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)、[MemoriesScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/MemoriesScreen.tsx)、[App.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/App.tsx)、[EventDetailModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventDetailModal.tsx)、[EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)、[CheckInModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/CheckInModal.tsx)：双页顶栏纯图标 `[map]` 圆球（绝不新增第 3 个 Tab）、分层 `zIndex`（Map `38` < Detail `45` < Editor/CheckIn `48`）与 Android `BackHandler` 精确退场栈。
+- **验证与签收**：
+  - `npx tsc --noEmit` -> `TSC=0`；`npx @expo/agent-cli lint` -> `LINT=0`；`npx expo export --platform web` -> `EXPORT=0`（`480` modules）。
+  - 实机验证（`390×844`）：`ConsoleErrors = 0`、`Failed requests = 0`、聚落气泡点击与详情回返状态保留全部通过。
+  - 独立 `qa-engineer`：**PASS**；`beta-user`：**9.0/10 PASS**（区域列表联动建议已一并落地）。
+- **回滚命令**：`git checkout -b rollback-v0.6.0 v0.6.0-trip-pulse` 或 `git revert HEAD`。
