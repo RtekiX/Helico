@@ -52,7 +52,8 @@ import {
 import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
 import { formatWeekdayJp, getJapanCurrentYear, parseDateParts } from '../utils/date';
 import { copyText } from '../utils/clipboard';
-import { exportYearReviewPoster } from '../utils/posterExport';
+import { exportYearReviewPoster, preparePosterForX } from '../utils/posterExport';
+import { buildYearReviewXShareText, openXIntentSync } from '../utils/xShare';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import {
   ChronicleEventItem,
@@ -540,6 +541,26 @@ export function YearReviewModal({
     } else {
       onShowToast?.('导出失败');
     }
+  };
+
+  const handleSharePosterToX = () => {
+    haptics.selection();
+    const shareText = buildYearReviewXShareText(summary);
+    // Open X synchronously inside click handler to avoid popup blockers
+    const opened = openXIntentSync(shareText);
+    void preparePosterForX(summary, posterTheme, mapScopedEvents).then((imgState) => {
+      if (!opened) {
+        void copyText(shareText).then((ok) => {
+          onShowToast?.(ok ? '已复制文案，请在 X 粘贴' : '暂时无法打开 X');
+        });
+        return;
+      }
+      if (imgState === 'copied_image') {
+        onShowToast?.('海报已复制，到 X 粘贴即可');
+      } else if (imgState === 'downloaded') {
+        onShowToast?.('海报已保存，可在 X 附图');
+      }
+    });
   };
 
   const handleCopySummary = async () => {
@@ -1374,6 +1395,19 @@ export function YearReviewModal({
 
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="分享到 X"
+                    onPress={handleSharePosterToX}
+                    style={styles.copyIconBtn}
+                  >
+                    <AppIcon
+                      name="x-logo"
+                      size={16}
+                      color={soraInk.cedarInk}
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
                     accessibilityLabel="保存海报"
                     onPress={handleExportPoster}
                     style={({ pressed }) => [
@@ -2004,7 +2038,7 @@ const styles = StyleSheet.create({
   posterRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   copyIconBtn: {
     width: 42,
@@ -2016,7 +2050,7 @@ const styles = StyleSheet.create({
     ...noOutline,
   },
   exportCompactBtn: {
-    width: 68,
+    width: 78,
     height: 42,
     borderRadius: 21,
     backgroundColor: soraInk.cedarInk,

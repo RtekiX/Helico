@@ -22,6 +22,7 @@ import * as haptics from '../utils/haptics';
 interface FlightStripProps {
   event: EventItem;
   onPress: (event: EventItem) => void;
+  onOpenUrl?: (url: string, title?: string) => void;
   onShowToast?: (msg: string) => void;
   inTripChain?: boolean;
   isFirstInTrip?: boolean;
@@ -36,6 +37,7 @@ interface FlightStripProps {
 export function FlightStrip({
   event,
   onPress,
+  onOpenUrl,
   onShowToast,
   inTripChain = false,
   isFirstInTrip = false,
@@ -59,6 +61,10 @@ export function FlightStrip({
   const handleAction = async () => {
     haptics.selection();
     if (event.externalUrl) {
+      if (onOpenUrl) {
+        onOpenUrl(event.externalUrl, flightCode || event.title);
+        return;
+      }
       try {
         await Linking.openURL(event.externalUrl);
       } catch {

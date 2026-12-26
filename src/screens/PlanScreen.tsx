@@ -67,6 +67,7 @@ interface PlanScreenProps {
   onOpenUtility: () => void;
   onOpenMap?: () => void;
   onOpenTripOnMap?: (tripId: string) => void;
+  onOpenVenueMap?: (venue?: string, city?: string, lat?: number, lon?: number) => void;
   onGoToMemories?: () => void;
   onOpenYearReview?: () => void;
   onShowToast?: (msg: string) => void;
@@ -159,6 +160,7 @@ export function PlanScreen({
   onUpdateCover,
   onOpenUtility,
   onOpenMap,
+  onOpenVenueMap,
   onGoToMemories,
   onOpenYearReview,
   onShowToast,
@@ -559,7 +561,21 @@ export function PlanScreen({
             accessibilityLabel={`打开地图 ${venueUtilityLabel}`}
             onPress={() => {
               haptics.selection();
-              void openVenueInMaps(heroEvent.venue, heroEvent.city);
+              if (onOpenVenueMap) {
+                onOpenVenueMap(
+                  heroEvent.venue,
+                  heroEvent.city,
+                  heroEvent.lat,
+                  heroEvent.lon
+                );
+              } else {
+                void openVenueInMaps(
+                  heroEvent.venue,
+                  heroEvent.city,
+                  heroEvent.lat,
+                  heroEvent.lon
+                );
+              }
             }}
             style={styles.utilityCell}
           >

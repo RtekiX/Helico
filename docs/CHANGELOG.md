@@ -269,3 +269,30 @@
   - `TSC=0`、`LINT=0`（0 errors / 0 warnings）、`SUITE=0`、`BUILD=0`、`ConsoleErrors=0`、`FailedRequests=0`；Photon & Nominatim 均 `200 OK`；实机验证 `Zepp Fukuoka → 福冈`、`水戸ライトハウス → 水戸` 独立落点茨城海岸。
   - 独立闸门：**`qa-engineer` PASS**｜**`design-critic` PASS**｜首轮全新零记忆盲测发现关键体验真问题（`6.0` / `6.4` HOLD）→ 修复后**二轮全新零记忆盲测**：`Fresh Beta User v5.1 R2` **`7.5 / 10 PASS`**、`Fresh Intl Blind Tester v5.1 R2` **`7.3 / 10`**（无中文 UI 阻塞项已明确归档至后续打磨清单：备注行弱提示、`保留原名` 微标、中简/日文地名一致性及真机 Android IME 实测）。
 - **回滚命令**：`git checkout -b rollback-v5.0.1 v5.0.1-fix-venue-city` 或 `git revert HEAD`。
+
+---
+
+## `v5.2.0-browser-and-x` — 应用内安全外链浏览器与隐私安全 Share to X
+- **背景与目标**：支持在应用内直接打开场馆地图与外部订单/票务链接（告别频繁跳出中断），并为年度海报工坊与非航班演出详情页新增克制、隐私安全的 **Share to X (`[𝕏]`)** 分享能力，同时保持 Expo Go 完全兼容。
+- **依赖与兼容**：通过 `npx @expo/agent-cli install` 引入 `react-native-webview`（`14.0.1`）与 `expo-web-browser`（`~58.1.0`），均内置于 Expo Go，无裸工程破坏。
+- **核心改动**：
+  - **应用内安全浏览器与三端隔离**（[webLinks.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/webLinks.ts)、[InAppBrowserModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/InAppBrowserModal.tsx)、[InAppBrowserFrame.types.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/InAppBrowserFrame.types.ts)、[InAppBrowserFrame.native.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/InAppBrowserFrame.native.tsx)、[InAppBrowserFrame.web.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/InAppBrowserFrame.web.tsx)、[InAppBrowserFrame.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/InAppBrowserFrame.tsx)）：
+    - `sanitizeSafeWebUrl` 严格协议白名单（仅放行 `https:` / `http:`，拦截 `javascript:/data:/file:/blob:/vbscript:/intent:/about:` 及控制字符）；原生端 `onShouldStartLoadWithRequest` 另仅放行 `geo:/comgooglemaps:/maps:`。
+    - `isWebEmbeddableUrl` 仅允许 OpenStreetMap `/export/embed.html` 与 Google Maps `output=embed` 走最小权限 `sandbox` + `referrerPolicy="no-referrer"` iframe；反 iframe 域名（`m.ctrip.com` / `eplus.jp` / `x.com`）直落无技术报错腔的空織桥接卡。
+    - 精简 `56pt` 纯白顶栏（`zIndex={55}` / `topBar zIndex: 2` / `showHandle={false}`）：Web 内嵌地图诚实显示 **`openstreetmap.org`**（不再误标 `google.com`），微弱 `[⧉]` 轻点复制回执为松青 `✓`；桥接卡模式隐藏无效 `[↻]`、改用 `'globe'` 主图标并实现顶栏与卡片 `0.0px` 轴心对称与垂直光学居中；6s iframe 加载兜底定时器；仅原生多页历史按需显示 `[‹] [›]`。
+    - 旧版缺失 `lat/lon` 记录自动回退城市级 OpenStreetMap 嵌入（彻底消除 `PLACES_GET_PLACE` 报错），后台 `resolvePlaceOnce` 配合单调递增 `browserReqIdRef` 静默升级至精确场馆图钉。
+    - 全量接线 5 处入口（[PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx) Hero 场地、[JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx) 列表 `[↗]`、[EventDetailModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventDetailModal.tsx) 场地与 `externalUrl`、[FlightStrip.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/FlightStrip.tsx) `externalUrl`），并将 `browserTarget` 置于 Android `BackHandler` 最顶层（[App.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/App.tsx)）。
+  - **隐私安全 Share to X（`[𝕏]`）**（[xShare.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/xShare.ts)、[AppIcon.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/AppIcon.tsx)、[posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts)、[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)、[EventDetailModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventDetailModal.tsx)）：
+    - `truncateForX` 按 CJK=2 / ASCII=1 码点加权截断（`<= 268`，终稿 `<= 280`）；严格隐私白名单剔除 `seatInfo`、`note`、`externalUrl`、`flightNo`、`departure`、`arrival`、`lat`、`lon`；`openXIntentSync` 同步 `window.open(..., 'noopener,noreferrer')` 防弹窗拦截；`preparePosterForX` 优先 `ClipboardItem` PNG 复制并静默降级为下载。
+    - 新增官方几何单色 `x-logo`（无蓝鸟、无英文口号）：Poster Studio 4 控件底栏 `[☀|☾]  [❐] [𝕏] [⤓]` 实测 `390×844` 与 `360×640` 均对称无裁切；Event Detail `[𝕏]` 仅对非航班演出呈现（私人航班绝不暴露分享按钮）。
+- **验证与四方门禁签收**：
+  - `SUMMARY: TSC=0 LINT=0 SUITE=0 BUILD=0`（含 `test_v30_soraori.cjs` 第 5 节安全/隐私/截断断言）；浏览器 `390×844` R3 硬刷 **`ConsoleErrors=0`**、**`FailedRequests=0`**（`42` 请求全 `200 OK`），`refreshCount=0`（桥接卡），`headerCenterX = bridgeTitleCenterX = 275.5`（`0.0px` 偏移）。
+  - **`qa-engineer`**：**PASS**（10 项矩阵全过，0 P0/P1；P2 `browserReqIdRef` 与 6s iframe 兜底定时器已一并落地）。
+  - **`design-critic`**：**PASS**（R3 复核确认 P1 `openstreetmap.org` 来源一致及 P2 桥接卡对称居中全部闭环；Detail `[𝕏]` 与 Poster `390/360` 底栏直过）。
+  - **全新零记忆盲测（按 `TEAM_FLOW.md` Gate 6 独立新实例执行）**：
+    - 首轮：`Fresh Beta User v5.2` **`5.5 / 10`**、`Fresh Intl Blind Tester v5.2` **`7.4 / 10`**（海报 **`8.8 / 10`** / 年鉴 **`8.5 / 10`**）——两者独立揪出 `google.com` vs OSM 不一致与桥接卡重复图标/无效刷新键，已在 R3 全部修毕。
+    - R3 复测：`Fresh Beta User v5.2 R2` 新功能 **`6.5 / 10`**（海报 Dock `8` / 地图顶栏 `7` / 外链桥接卡 `5`）、全部 6 屏 **`6.0 / 10`**——认可 `openstreetmap.org` 与 `m.ctrip.com` 可信度与绿勾反馈；其余意见已坦诚归入 **`v5.3.0` 体验攻坚清单**（非阻塞）：
+      1. 既有详情页 `✓ ✦`（`D-39` 未来演出）语义歧义、`⧉+` 与空 `+` 行占位提示、详情 `[𝕏]` 与右上 `×` 轮廓区分。
+      2. 外链桥接卡在“去字化”与首用理解度之间补充极简语境提示、单手触达优化与去除顶栏/卡面双份操作感。
+      3. 海报工坊底部列表渐隐遮罩、`390px` 滚动暗示与中/日混排城市汉字一致性（`横滨/横浜`、`东京/東京`）及 OSM 版权栏语言。
+- **回滚命令**：`git checkout -b rollback-v5.1.0 v5.1.0-open-geo` 或 `git revert HEAD`。

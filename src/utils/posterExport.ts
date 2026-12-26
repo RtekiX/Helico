@@ -171,22 +171,11 @@ function drawColophonStamp(
  * - Dynamic East-Asia coastline vector star map + Japanese seven-luminaries (月火水木金土日)
  * - Compact 12-month Star-Score constellation + native city chapter catalog + '26 colophon stamp
  */
-export async function exportYearReviewPoster(
+async function renderPosterCanvas(
   summary: YearReviewSummary,
   theme: PosterExportTheme,
   mapEvents?: EventItem[]
-): Promise<'downloaded' | 'shared' | 'copied' | 'failed'> {
-  if (Platform.OS !== 'web' || typeof document === 'undefined') {
-    const text = formatYearReviewShareText(summary);
-    try {
-      await Share.share({ message: text });
-      return 'shared';
-    } catch {
-      const ok = await copyText(text);
-      return ok ? 'copied' : 'failed';
-    }
-  }
-
+): Promise<HTMLCanvasElement | null> {
   try {
     const isDark = theme === 'dark';
     const fontDisplay = '"Sora_300Light", "Sora", "Zen Kaku Gothic New", "PingFang SC", sans-serif';
@@ -255,7 +244,7 @@ export async function exportYearReviewPoster(
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return 'failed';
+    if (!ctx) return null;
 
     const bgGrad = ctx.createLinearGradient(0, 0, W * 0.4, H);
     if (isDark) {
@@ -693,16 +682,93 @@ export async function exportYearReviewPoster(
       fontDisplay
     );
 
-    const dataUrl = canvas.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = `flashguide-${summary.scope === 'all' ? 'all' : summary.scope}-silent-poster.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    return canvas;
+  } catch {
+    return null;
+  }
+}
+
+function triggerCanvasDownload(canvas: HTMLCanvasElement, scope: YearReviewSummary['scope']) {
+  const dataUrl = canvas.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = `flashguide-${scope === 'all' ? 'all' : scope}-silent-poster.png`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+/**
+ * Generates a 1080px-wide 「空織 · 无言之器」v5.0.0 Zero-Language Exhibition Poster PNG.
+ */
+export async function exportYearReviewPoster(
+  summary: YearReviewSummary,
+  theme: PosterExportTheme,
+  mapEvents?: EventItem[]
+): Promise<'downloaded' | 'shared' | 'copied' | 'failed'> {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    const text = formatYearReviewShareText(summary);
+    try {
+      await Share.share({ message: text });
+      return 'shared';
+    } catch {
+      const ok = await copyText(text);
+      return ok ? 'copied' : 'failed';
+    }
+  }
+
+  const canvas = await renderPosterCanvas(summary, theme, mapEvents);
+  if (!canvas) {
+    const ok = await copyText(formatYearReviewShareText(summary));
+    return ok ? 'copied' : 'failed';
+  }
+  try {
+    triggerCanvasDownload(canvas, summary.scope);
     return 'downloaded';
   } catch {
     const ok = await copyText(formatYearReviewShareText(summary));
     return ok ? 'copied' : 'failed';
+  }
+}
+
+/**
+ * Prepares the 1080px poster PNG for attaching to an X post (clipboard PNG first, silent fallback to download).
+ */
+export async function preparePosterForX(
+  summary: YearReviewSummary,
+  theme: PosterExportTheme,
+  mapEvents?: EventItem[]
+): Promise<'copied_image' | 'downloaded' | 'text_only'> {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    return 'text_only';
+  }
+  const canvas = await renderPosterCanvas(summary, theme, mapEvents);
+  if (!canvas) return 'text_only';
+
+  try {
+    const canWritePng =
+      typeof ClipboardItem !== 'undefined' &&
+      typeof navigator !== 'undefined' &&
+      Boolean(navigator.clipboard?.write);
+    if (canWritePng) {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/png')
+      );
+      if (blob) {
+        await navigator.clipboard.write([
+          new ClipboardItem({ 'image/png': blob }),
+        ]);
+        return 'copied_image';
+      }
+    }
+  } catch {
+    // Graceful fallback below — zero console error spam
+  }
+
+  try {
+    triggerCanvasDownload(canvas, summary.scope);
+    return 'downloaded';
+  } catch {
+    return 'text_only';
   }
 }

@@ -78,6 +78,7 @@ interface JapanMapModalProps {
   onOpenYearReview?: () => void;
   onClose: () => void;
   onSelectEvent: (event: EventItem) => void;
+  onOpenVenueMap?: (venue?: string, city?: string, lat?: number, lon?: number) => void;
   onShowToast?: (msg: string) => void;
 }
 
@@ -92,6 +93,7 @@ export function JapanMapModal({
   onOpenYearReview,
   onClose,
   onSelectEvent,
+  onOpenVenueMap,
   onShowToast,
 }: JapanMapModalProps) {
   const insets = useSafeAreaInsets();
@@ -353,7 +355,11 @@ export function JapanMapModal({
 
   const handleNavigate = async (event: EventItem) => {
     haptics.selection();
-    const ok = await openVenueInMaps(event.venue, event.city);
+    if (onOpenVenueMap) {
+      onOpenVenueMap(event.venue, event.city, event.lat, event.lon);
+      return;
+    }
+    const ok = await openVenueInMaps(event.venue, event.city, event.lat, event.lon);
     if (!ok) {
       onShowToast?.('暂时无法打开地图应用');
     }

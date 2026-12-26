@@ -38,6 +38,7 @@ import {
   getDaysUntil,
 } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
+import { buildEventXShareText, openXIntentSync } from '../utils/xShare';
 import { copyText } from '../utils/clipboard';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
@@ -66,6 +67,8 @@ interface EventDetailModalProps {
     eventId: string,
     patch: { coverPresetId?: string; photoUri?: string }
   ) => void;
+  onOpenVenueMap?: (venue?: string, city?: string, lat?: number, lon?: number) => void;
+  onOpenUrl?: (url: string, title?: string) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -89,6 +92,8 @@ export function EventDetailModal({
   onRestoreToUpcoming,
   onInlineUpdate,
   onUpdateCover,
+  onOpenVenueMap,
+  onOpenUrl,
   onShowToast,
 }: EventDetailModalProps) {
   const insets = useSafeAreaInsets();
@@ -187,11 +192,26 @@ export function EventDetailModal({
   const handleOpenExternalUrl = async () => {
     if (!activeEvent.externalUrl) return;
     haptics.selection();
+    if (onOpenUrl) {
+      onOpenUrl(activeEvent.externalUrl, activeEvent.flightNo || activeEvent.title);
+      return;
+    }
     try {
       await Linking.openURL(activeEvent.externalUrl);
     } catch {
       const ok = await copyText(activeEvent.externalUrl);
       onShowToast(ok ? '已复制链接' : '无法打开链接');
+    }
+  };
+
+  const handleShareEventToX = async () => {
+    if (activeEvent.category === 'flight') return;
+    haptics.selection();
+    const text = buildEventXShareText(activeEvent);
+    const opened = openXIntentSync(text);
+    if (!opened) {
+      const ok = await copyText(text);
+      onShowToast(ok ? '已复制文案，请在 X 粘贴' : '暂时无法打开 X');
     }
   };
 
@@ -409,7 +429,21 @@ export function EventDetailModal({
                   accessibilityLabel="地图导航"
                   onPress={() => {
                     haptics.impactLight();
-                    void openVenueInMaps(activeEvent.venue, activeEvent.city);
+                    if (onOpenVenueMap) {
+                      onOpenVenueMap(
+                        activeEvent.venue,
+                        activeEvent.city,
+                        activeEvent.lat,
+                        activeEvent.lon
+                      );
+                    } else {
+                      void openVenueInMaps(
+                        activeEvent.venue,
+                        activeEvent.city,
+                        activeEvent.lat,
+                        activeEvent.lon
+                      );
+                    }
                   }}
                 />
               </View>
@@ -717,6 +751,14 @@ export function EventDetailModal({
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="分享到 X"
+                onPress={() => void handleShareEventToX()}
+                style={styles.detailIconOrb}
+              >
+                <AppIcon name="x-logo" size={16} color={soraInk.cedarInk} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
                 accessibilityLabel="编辑足迹"
                 onPress={() => onEditMemory(activeEvent)}
                 style={styles.detailIconBtnPrimary}
@@ -741,6 +783,14 @@ export function EventDetailModal({
                 style={styles.detailIconOrb}
               >
                 <AppIcon name="duplicate" size={17} color={soraInk.cedarSlate} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="分享到 X"
+                onPress={() => void handleShareEventToX()}
+                style={styles.detailIconOrb}
+              >
+                <AppIcon name="x-logo" size={16} color={soraInk.cedarInk} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"

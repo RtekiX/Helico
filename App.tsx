@@ -38,6 +38,13 @@ import { isValidCoord, type MapFilterScope } from './src/data/japanGeo';
 import { resolvePlaceOnce } from './src/utils/venueSearch';
 import type { ParsedEventResult } from './src/utils/smartPaste';
 import type { ReviewScope } from './src/utils/yearReview';
+import {
+  InAppBrowserTarget,
+  buildInAppMapTarget,
+  inferLinkTitle,
+  sanitizeSafeWebUrl,
+} from './src/utils/webLinks';
+import { InAppBrowserModal } from './src/components/InAppBrowserModal';
 import { Toast, ToastPayload } from './src/components/Toast';
 import { AnchorRect, StatusPopover } from './src/components/StatusPopover';
 import { PlanScreen } from './src/screens/PlanScreen';
@@ -72,6 +79,8 @@ function FlashGuideApp() {
   } = useEvents();
 
   const appFrameRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const browserCloseRef = useRef<(() => boolean) | null>(null);
+  const browserReqIdRef = useRef(0);
   const editorCloseRef = useRef<(() => boolean) | null>(null);
   const detailCloseRef = useRef<(() => boolean) | null>(null);
 
@@ -107,6 +116,9 @@ function FlashGuideApp() {
   >(undefined);
   const [mapYearFilter, setMapYearFilter] = useState<number | null>(null);
   const [mapFromReview, setMapFromReview] = useState(false);
+  const [browserTarget, setBrowserTarget] = useState<InAppBrowserTarget | null>(
+    null
+  );
 
   const [statusPopover, setStatusPopover] = useState<PopoverState | null>(null);
   const [toastPayload, setToastPayload] = useState<ToastPayload | null>(null);
@@ -220,14 +232,71 @@ function FlashGuideApp() {
       utilityOpen ||
       bulkImportOpen ||
       mapOpen ||
-      reviewOpen
+      reviewOpen ||
+      browserTarget
+  );
+
+  const openInAppBrowser = useCallback(
+    (target: InAppBrowserTarget) => {
+      const safe = sanitizeSafeWebUrl(target.url);
+      if (!safe) {
+        showToast('无效链接');
+        return;
+      }
+      setStatusPopover(null);
+      browserReqIdRef.current += 1;
+      setBrowserTarget({
+        ...target,
+        url: safe,
+        title: inferLinkTitle(safe, target.title),
+      });
+    },
+    [showToast]
+  );
+
+  const openVenueMapInBrowser = useCallback(
+    (venue?: string, city?: string, lat?: number, lon?: number) => {
+      const target = buildInAppMapTarget({ venue, city, lat, lon });
+      if (!target) {
+        showToast('暂无可打开的地点');
+        return;
+      }
+      openInAppBrowser(target);
+      const reqId = browserReqIdRef.current;
+      // Upgrade legacy records missing lat/lon silently to an exact OSM venue pin
+      if (!isValidCoord(lat, lon) && (venue?.trim() || city?.trim())) {
+        const expectedTitle = target.title;
+        void resolvePlaceOnce(venue || city || '', city).then((hit) => {
+          if (!hit || browserReqIdRef.current !== reqId) return;
+          const exact = buildInAppMapTarget({
+            venue,
+            city: city || hit.city,
+            lat: hit.lat,
+            lon: hit.lon,
+          });
+          if (!exact) return;
+          setBrowserTarget((prev) =>
+            prev &&
+            browserReqIdRef.current === reqId &&
+            prev.kind === 'map' &&
+            prev.title === expectedTitle
+              ? exact
+              : prev
+          );
+        });
+      }
+    },
+    [openInAppBrowser, showToast]
   );
 
   // Android hardware back priority stack:
-  // StatusPopover -> CheckIn -> Editor (dial / draft guard) -> Detail (inline edit / cover) -> Utility -> JapanMap -> YearReview
+  // InAppBrowser -> StatusPopover -> CheckIn -> Editor (dial / draft guard) -> Detail (inline edit / cover) -> Utility -> JapanMap -> YearReview
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (browserTarget && browserCloseRef.current) {
+        return browserCloseRef.current();
+      }
       if (statusPopover) {
         setStatusPopover(null);
         return true;
@@ -274,6 +343,7 @@ function FlashGuideApp() {
     });
     return () => sub.remove();
   }, [
+    browserTarget,
     bulkImportOpen,
     checkInEventId,
     editorOpen,
@@ -627,6 +697,7 @@ function FlashGuideApp() {
                 setReviewInitialScope(2026);
                 setReviewOpen(true);
               }}
+              onOpenVenueMap={openVenueMapInBrowser}
               onShowToast={(msg) => showToast(msg)}
             />
           </View>
@@ -711,6 +782,10 @@ function FlashGuideApp() {
             if (toastMsg) showToast(toastMsg, 1400);
           }}
           onUpdateCover={(id, patch) => updateEvent(id, patch)}
+          onOpenVenueMap={openVenueMapInBrowser}
+          onOpenUrl={(url, title) =>
+            openInAppBrowser({ url, title, kind: 'link' })
+          }
           onShowToast={(msg) => showToast(msg)}
         />
 
@@ -785,6 +860,7 @@ function FlashGuideApp() {
             setDetailFocusSeat(false);
             setSelectedEventId(e.id);
           }}
+          onOpenVenueMap={openVenueMapInBrowser}
           onShowToast={(msg) => showToast(msg)}
         />
 
@@ -837,6 +913,14 @@ function FlashGuideApp() {
           onClearSamples={clearSampleData}
           onRestoreSamples={restoreSampleData}
           onReplaceAllEvents={replaceAllEvents}
+          onShowToast={(msg) => showToast(msg)}
+        />
+
+        <InAppBrowserModal
+          visible={Boolean(browserTarget)}
+          target={browserTarget}
+          closeRequestRef={browserCloseRef}
+          onClose={() => setBrowserTarget(null)}
           onShowToast={(msg) => showToast(msg)}
         />
 

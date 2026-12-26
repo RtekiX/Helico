@@ -50,6 +50,7 @@ export type AppIconName =
   | 'photo-plus'
   | 'restore'
   | 'globe'
+  | 'x-logo'
   | 'status-lottery'
   | 'status-won'
   | 'status-issued';
@@ -256,6 +257,14 @@ function renderGlyph(
             {...sp}
           />
         </>
+      );
+    case 'x-logo':
+      return (
+        <Path
+          d="M17.9 4.2h2.7l-5.9 6.7 6.9 9.1h-5.4l-4.2-5.6-4.9 5.6H4.4l6.3-7.2L4.1 4.2h5.5l3.8 5.1 4.5-5.1zm-.9 14.2h1.5L8.7 5.7H7.1l9.9 12.7z"
+          fill={color}
+          stroke="none"
+        />
       );
     case 'globe':
       return (
