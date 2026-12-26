@@ -34,7 +34,11 @@ import {
 } from '../ui';
 import type { StatusDiscRect } from '../ui/StatusDisc';
 import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
-import { getJapanTimeString, parseDateParts } from '../utils/date';
+import {
+  getJapanTimeString,
+  getUrgentDeadlineWhisper,
+  parseDateParts,
+} from '../utils/date';
 import { buildTimelineTripHints } from '../utils/trips';
 import { HeroNextCard } from '../components/HeroNextCard';
 import { EventRow } from '../components/EventCard';
@@ -251,6 +255,23 @@ export function PlanScreen({
       };
     });
   }, [events, heroEvent, visibleRows]);
+
+  const urgentItems = useMemo(() => {
+    if (isFiltered) return [];
+    const list: { event: EventItem; whisper: string }[] = [];
+    for (const ev of events) {
+      if (ev.status !== 'upcoming') continue;
+      const whisper = getUrgentDeadlineWhisper(ev);
+      if (whisper) list.push({ event: ev, whisper: whisper.text });
+    }
+    return list.sort((a, b) => {
+      const da = a.event.ticketDeadline ?? a.event.date;
+      const db = b.event.ticketDeadline ?? b.event.date;
+      return da.localeCompare(db) || a.event.date.localeCompare(b.event.date);
+    });
+  }, [events, isFiltered]);
+
+  const topUrgent = urgentItems[0] ?? null;
 
   const clearAllFilters = () => {
     setSelectedCategory('all');
@@ -550,6 +571,75 @@ export function PlanScreen({
             </Animated.View>
           ) : null}
 
+          {topUrgent ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${topUrgent.whisper} ${topUrgent.event.title}`}
+              onPress={() => onSelectEvent(topUrgent.event)}
+              style={({ pressed }) => [
+                styles.urgentWhisper,
+                topUrgent.event.ticketDeadlineKind === 'payment'
+                  ? styles.urgentWhisperPayment
+                  : styles.urgentWhisperResult,
+                pressed && styles.urgentWhisperPressed,
+              ]}
+            >
+              <AppIcon
+                name={
+                  topUrgent.event.ticketDeadlineKind === 'payment'
+                    ? 'status-won'
+                    : 'status-lottery'
+                }
+                size={14}
+                color={
+                  topUrgent.event.ticketDeadlineKind === 'payment'
+                    ? mineralGlaze.cinnabar
+                    : mineralGlaze.ochreInk
+                }
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.urgentWhisperText,
+                  {
+                    color:
+                      topUrgent.event.ticketDeadlineKind === 'payment'
+                        ? mineralGlaze.cinnabar
+                        : mineralGlaze.ochreInk,
+                  },
+                ]}
+              >
+                {`${topUrgent.whisper} · ${topUrgent.event.title}`}
+              </Text>
+              <View style={styles.urgentWhisperRight}>
+                {urgentItems.length > 1 ? (
+                  <Text
+                    style={[
+                      styles.urgentWhisperMore,
+                      {
+                        color:
+                          topUrgent.event.ticketDeadlineKind === 'payment'
+                            ? mineralGlaze.cinnabar
+                            : mineralGlaze.ochreInk,
+                      },
+                    ]}
+                  >
+                    {`+${urgentItems.length - 1}`}
+                  </Text>
+                ) : null}
+                <AppIcon
+                  name="chevron-right"
+                  size={13}
+                  color={
+                    topUrgent.event.ticketDeadlineKind === 'payment'
+                      ? mineralGlaze.cinnabar
+                      : mineralGlaze.ochreInk
+                  }
+                />
+              </View>
+            </Pressable>
+          ) : null}
+
           {timelineItems.length > 0 ? (
             <View style={styles.timelineList}>
               {timelineItems.map(
@@ -741,6 +831,40 @@ const styles = StyleSheet.create({
   },
   heroWrap: {
     marginBottom: 20,
+  },
+  urgentWhisper: {
+    height: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    borderRadius: radii.pill,
+    marginBottom: 14,
+  },
+  urgentWhisperPayment: {
+    backgroundColor: mineralGlaze.cinnabarWash,
+  },
+  urgentWhisperResult: {
+    backgroundColor: mineralGlaze.ochreBg,
+  },
+  urgentWhisperPressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.99 }],
+  },
+  urgentWhisperText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  urgentWhisperRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  urgentWhisperMore: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   timelineList: {
     paddingHorizontal: 2,

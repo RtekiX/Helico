@@ -102,3 +102,21 @@
   - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`Failed requests = 0`、实机下载 `flashguide-2026-poster.png`（`990 KB`）。
   - `design-critic`：**PASS**（4 项 Blocking Fixes 全清）｜`qa-engineer`：**PASS**（P1 迁移护栏与全部 P2 全清）｜`beta-user`：**9.6/10 PASS**。
 - **回滚命令**：`git checkout -b rollback-v0.8.0 v0.8.0-year-review` 或 `git revert HEAD`。
+
+---
+
+## `v1.0.0-japan-companion` — 地图 v2（Trip Lens 航迹聚光灯 & 地域矿釉淡染）、全站符号统一与首页静默脉冲（Triple PASS · Beta 9.8）
+- **核心改动**：
+  - [JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)：
+    - 顶栏副标题展示真实地理遥测（`已点亮 6 城 · 覆盖 3/7 大区 · 约 3,425 km`）。
+    - 五岛轮廓按 `islandStatus` 叠加克制矿釉淡染（未踏足纯白 / 仅计划靛青微雾 / 已打卡淡朱宣晕）。
+    - **Unified Scope Rail**：单轨横向胶囊融合 `[全部 N]` + 跨城行程胶囊 + `[城市]`（零额外 Tab 层级）。
+    - **Trip Lens 航迹聚光灯**：选中任一跨城行程自动聚焦对应区域、点亮 **`① → ②`** 序号针点与发光有序弧线、隐退无关城市、展示单行航线摘要（`大阪 → 京都 · 3天 · 2场 · 43 km`）与带 **`D1 / D3`** 标签的日序清单。
+    - **全站视觉词典统一**：旧版 8px 孤立圆点全面替换为与首页同源的 `26×26pt` 矿釉状态圆盘；只读已打卡行统一切换为**双环空心纪念 `済` 印**（明确区分「实心=主动打卡/年鉴终章，双环空心=已完成只读钢印」）。
+  - [PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)：在 `HeroNextCard` 正下方新增静默单行 **紧急截止微条**（严格仅未筛选且存在 `≤3 天` 放榜/入金时浮现 1 条，支持 `+N` 收拢与一键直达详情；无急事 `0px` 占位）。
+  - [App.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/App.tsx)、[BottomSheet.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/motion/BottomSheet.tsx)：Web 端 `html/body`、`appFrame` 与 `BottomSheet.sheet` 锁定 `overflow: 'clip'`，彻底根治点击横向胶囊触发 Chromium `scrollIntoView` 引发的上移裁切与底部灰条。
+- **验证与签收**：
+  - `npx tsc --noEmit` -> `TSC=0`；`npx @expo/agent-cli lint` -> `LINT=0`；`npx expo export --platform web` -> `EXPORT=0`（`483` modules）。
+  - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`Failed requests = 0`、零裁切零灰条。
+  - `design-critic`：**PASS**｜`qa-engineer`：**PASS**｜`beta-user`：**9.8/10 PASS**（`v0.9.0 → v1.0.0` 综合 **9.7/10**）。
+- **回滚命令**：`git checkout -b rollback-v0.9.0 v0.9.0-annual-chronicle` 或 `git revert HEAD`。

@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    overflow: 'hidden',
+    overflow: (Platform.OS === 'web' ? 'clip' : 'hidden') as 'hidden',
     position: 'relative',
   },
   sheetFillHeight: {
