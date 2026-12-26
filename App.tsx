@@ -82,6 +82,8 @@ function FlashGuideApp() {
   const [reviewInitialScope, setReviewInitialScope] = useState<
     ReviewScope | undefined
   >(undefined);
+  const [mapYearFilter, setMapYearFilter] = useState<number | null>(null);
+  const [mapFromReview, setMapFromReview] = useState(false);
 
   const [statusPopover, setStatusPopover] = useState<PopoverState | null>(null);
   const [toastPayload, setToastPayload] = useState<ToastPayload | null>(null);
@@ -216,6 +218,11 @@ function FlashGuideApp() {
       if (selectedEventId && detailCloseRef.current) {
         return detailCloseRef.current();
       }
+      if (mapOpen && mapFromReview) {
+        setMapOpen(false);
+        setMapFromReview(false);
+        return true;
+      }
       if (utilityOpen) {
         setUtilityOpen(false);
         return true;
@@ -234,6 +241,7 @@ function FlashGuideApp() {
   }, [
     checkInEventId,
     editorOpen,
+    mapFromReview,
     mapOpen,
     returnToDetailId,
     reviewOpen,
@@ -524,6 +532,8 @@ function FlashGuideApp() {
               onOpenUtility={() => setUtilityOpen(true)}
               onOpenMap={() => {
                 setStatusPopover(null);
+                setMapYearFilter(null);
+                setMapFromReview(false);
                 setMapInitialFilter('upcoming');
                 setMapOpen(true);
               }}
@@ -545,6 +555,8 @@ function FlashGuideApp() {
               }}
               onOpenMap={() => {
                 setStatusPopover(null);
+                setMapYearFilter(null);
+                setMapFromReview(false);
                 setMapInitialFilter('attended');
                 setMapOpen(true);
               }}
@@ -649,7 +661,22 @@ function FlashGuideApp() {
           visible={mapOpen}
           events={events}
           initialFilter={mapInitialFilter}
-          onClose={() => setMapOpen(false)}
+          yearFilter={mapYearFilter}
+          zIndex={mapFromReview ? 41 : 38}
+          onClearYearFilter={() => setMapYearFilter(null)}
+          onOpenYearReview={
+            mapFromReview
+              ? undefined
+              : () => {
+                  setMapOpen(false);
+                  setReviewInitialScope(mapYearFilter ?? undefined);
+                  setReviewOpen(true);
+                }
+          }
+          onClose={() => {
+            setMapOpen(false);
+            setMapFromReview(false);
+          }}
           onSelectEvent={(e) => {
             setDetailFocusSeat(false);
             setSelectedEventId(e.id);
@@ -663,6 +690,16 @@ function FlashGuideApp() {
           hasUpcomingEvents={upcomingEvents.length > 0}
           initialScope={reviewInitialScope}
           onClose={() => setReviewOpen(false)}
+          onSelectEvent={(e) => {
+            setDetailFocusSeat(false);
+            setSelectedEventId(e.id);
+          }}
+          onOpenMapForYear={(yr) => {
+            setMapYearFilter(yr);
+            setMapInitialFilter('attended');
+            setMapFromReview(true);
+            setMapOpen(true);
+          }}
           onGoToPlan={() => {
             setActiveTab('plan');
           }}

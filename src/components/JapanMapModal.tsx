@@ -32,7 +32,6 @@ import {
 import {
   AppIcon,
   GlassIconButton,
-  SlidingLens,
   mineralCanvas,
   mineralGlaze,
   mineralInk,
@@ -58,6 +57,10 @@ interface JapanMapModalProps {
   visible: boolean;
   events: EventItem[];
   initialFilter?: MapFilterScope;
+  yearFilter?: number | null;
+  zIndex?: number;
+  onClearYearFilter?: () => void;
+  onOpenYearReview?: () => void;
   onClose: () => void;
   onSelectEvent: (event: EventItem) => void;
   onShowToast?: (msg: string) => void;
@@ -67,6 +70,10 @@ export function JapanMapModal({
   visible,
   events,
   initialFilter = 'all',
+  yearFilter = null,
+  zIndex = 38,
+  onClearYearFilter,
+  onOpenYearReview,
   onClose,
   onSelectEvent,
   onShowToast,
@@ -75,7 +82,6 @@ export function JapanMapModal({
   const [filter, setFilter] = useState<MapFilterScope>(initialFilter);
   const [region, setRegion] = useState<MapRegionKey>('all');
   const [selectedCityKey, setSelectedCityKey] = useState<string | null>(null);
-  const [segmentWidth, setSegmentWidth] = useState(0);
   const [svgBox, setSvgBox] = useState({ width: 0, height: 0 });
   const pillScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(
     null
@@ -94,8 +100,8 @@ export function JapanMapModal({
   }, [initialFilter, visible]);
 
   const mapData = useMemo(
-    () => aggregateMapData(events, filter),
-    [events, filter]
+    () => aggregateMapData(events, filter, yearFilter),
+    [events, filter, yearFilter]
   );
 
   const activePins = useMemo(() => {
@@ -232,7 +238,7 @@ export function JapanMapModal({
       onClose={onClose}
       surface="frosted"
       maxHeight="92%"
-      zIndex={38}
+      zIndex={zIndex}
     >
       <View style={styles.container}>
         {/* Header */}
@@ -241,34 +247,107 @@ export function JapanMapModal({
             <Text style={styles.title}>日本版图</Text>
             <Text style={styles.subtitle}>
               {mapData.litCities > 0
-                ? `已点亮 ${mapData.litCities} 城 · ${mapData.totalEvents} 场`
+                ? `${yearFilter ? `${yearFilter} 年 · ` : ''}已点亮 ${mapData.litCities} 城 · ${mapData.totalEvents} 场`
                 : '点亮你的下一座城市'}
             </Text>
           </View>
-          <GlassIconButton
-            variant="light"
-            size={36}
-            iconSize={16}
-            icon="close"
-            accessibilityLabel="关闭地图"
-            onPress={onClose}
-          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {yearFilter && onClearYearFilter ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="清除年份筛选"
+                onPress={() => {
+                  haptics.selection();
+                  onClearYearFilter();
+                }}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: radii.pill,
+                  backgroundColor: mineralCanvas.recessedOnSheet,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: '600',
+                    color: mineralInk.primary,
+                  }}
+                >
+                  {`${yearFilter} ×`}
+                </Text>
+              </Pressable>
+            ) : onOpenYearReview && filter === 'attended' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="查看年度年鉴"
+                onPress={() => {
+                  haptics.selection();
+                  onOpenYearReview();
+                }}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: radii.pill,
+                  backgroundColor: mineralCanvas.recessedOnSheet,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: '600',
+                    color: mineralInk.primary,
+                  }}
+                >
+                  年鉴 ›
+                </Text>
+              </Pressable>
+            ) : null}
+            <GlassIconButton
+              variant="light"
+              size={36}
+              iconSize={16}
+              icon="close"
+              accessibilityLabel="关闭地图"
+              onPress={onClose}
+            />
+          </View>
         </View>
 
         {/* Scope Segmented Control */}
         <View style={styles.segmentWrap}>
-          <View
-            style={styles.segmentTrack}
-            onLayout={(e) => setSegmentWidth(e.nativeEvent.layout.width)}
-          >
-            <SlidingLens
-              count={SCOPE_OPTIONS.length}
-              selectedIndex={scopeIndex}
-              trackWidth={segmentWidth}
-              padding={3}
-              radius={radii.pill}
-              variant="segment"
-            />
+          <View style={styles.segmentTrack}>
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: 3,
+                right: 3,
+                top: 3,
+                bottom: 3,
+              }}
+            >
+              <View
+                style={[
+                  {
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    width: `${100 / SCOPE_OPTIONS.length}%`,
+                    left: `${(scopeIndex * 100) / SCOPE_OPTIONS.length}%`,
+                    borderRadius: radii.pill,
+                    backgroundColor: mineralCanvas.surfacePure,
+                    ...shadows.segmentedThumb,
+                  },
+                  Platform.OS === 'web'
+                    ? ({
+                        transition:
+                          'left 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      } as unknown as ViewStyle)
+                    : null,
+                ]}
+              />
+            </View>
             {SCOPE_OPTIONS.map((opt) => {
               const active = filter === opt.key;
               return (

@@ -85,3 +85,20 @@
   - 实机验证（`390×844`）：`ConsoleErrors = 0`、`Failed requests = 0`、补拍确认已打卡详情页右上 `[edit]` 圆球对称无裁切。
   - 独立 `qa-engineer`：**PASS**；`beta-user`：**9.3/10 PASS**（三连发综合 **9.5/10**）。
 - **回滚命令**：`git checkout -b rollback-v0.7.0 v0.7.0-japan-map` 或 `git revert HEAD`。
+
+---
+
+## `v0.9.0-annual-chronicle` — 全屏年度巡礼白皮书、Haversine 跨城里程与高清海报导出（Triple PASS · Beta 9.6）
+- **团队重组与双否决门禁**：新建 [TEAM_FLOW.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/TEAM_FLOW.md)，新招 `data-editorial-architect`、恢复 `design-critic` 审美一票否决权、下线低价值生图角色。
+- **核心改动**：
+  - [japanGeo.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/japanGeo.ts)：21 城补齐真实 WGS-84 经纬度与日本 7 大地理大区归属，新增 `haversineDistanceKm`、`computePilgrimageDistance`（防 NaN 保护、同城严格 0 km）、`islandStatus` 淡染状态及 `tripLensItems` 远征聚类数据。
+  - [seed.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/seed.ts)、[EventsContext.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/store/EventsContext.tsx)：示例数据升级至贴近真实玩家的 12 场（5 待去 + 7 足迹覆盖 5 城/3 大区/`2,605 km`）；`@flashguide_seed_ver_v4` 迁移增加 `createdAt === updatedAt && !photoUri` 严格护栏，绝不覆写用户改动或已打卡记录。
+  - [yearReview.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/yearReview.ts)：全面升级为深度年鉴模型（4 格核心遥测、城市排行、12 月节律+四季+周末率、全标签品类与情绪、Top 会场按品类权重破平票、零截断 `chronicleByMonth / chronicleByTrip` 与 `filterChronicle`）；百分比统一诚实四舍五入（同等场次严格相同占比）；分享文本严守隐私红线剔除 `note` 与 `seatInfo`。
+  - [YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)：彻底推翻 4 页半层小卡片，重构为 **100% 全屏实色 `#F1F3F6` 沉浸式画布**（零透底、零套娃、3 元素极简顶栏 `2026 ▾ | 年鉴 / 海报 | ×`、纯中文编辑标题）：含深暮刊头（粗体 `2026`）、高反差 `#E5E9F1` 白瓷地图卡（点击叠开 `JapanMapModal` `zIndex: 41`）、带数值 12 月节律柱尺、全标签矿釉品类/情绪、完整 `全年巡礼一览`（点任意场次无损叠开详情保留滚位）、以及垂直居中的 **`白瓷 / 深暮` 双主题纪念海报**（暗凹槽撕口 + `保存海报` 主钮 + 次级文本复制圆钮）。
+  - [posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts)：Web 端离屏 Canvas 生成 **`1080px` 高清 PNG 纪念海报**一键下载（原生端平滑回退系统 `Share.share`）。
+  - [JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)、[App.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/App.tsx)：支持年鉴叠开 `2026 ×` 筛选；分段滑块改用百分比定位彻底消除错位压字；完善 `BackHandler` 逆序栈。
+- **验证与签收**：
+  - `npx tsc --noEmit` -> `TSC=0`；`npx @expo/agent-cli lint` -> `LINT=0`；`npx expo export --platform web` -> `EXPORT=0`（`483` modules）。
+  - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`Failed requests = 0`、实机下载 `flashguide-2026-poster.png`（`990 KB`）。
+  - `design-critic`：**PASS**（4 项 Blocking Fixes 全清）｜`qa-engineer`：**PASS**（P1 迁移护栏与全部 P2 全清）｜`beta-user`：**9.6/10 PASS**。
+- **回滚命令**：`git checkout -b rollback-v0.8.0 v0.8.0-year-review` 或 `git revert HEAD`。

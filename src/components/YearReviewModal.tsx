@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
-  Dimensions,
-  PanResponder,
+  Easing,
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -13,9 +13,8 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, G, Path } from 'react-native-svg';
-import { EventItem } from '../types/event';
-import { MOOD_META } from '../data/seed';
+import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
+import { EventCategory, EventItem } from '../types/event';
 import {
   JAPAN_ISLAND_PATHS,
   OKINAWA_BRACKET_PATH,
@@ -26,8 +25,8 @@ import {
   AppButton,
   AppIcon,
   GlassChip,
-  GlassIconButton,
   MorphIcon,
+  SlidingLens,
   mineralCanvas,
   mineralGlaze,
   mineralInk,
@@ -37,19 +36,28 @@ import {
   typeScale,
 } from '../ui';
 import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
-import { formatShortDate, getJapanCurrentYear } from '../utils/date';
+import { getJapanCurrentYear } from '../utils/date';
 import { copyText } from '../utils/clipboard';
+import { exportYearReviewPoster } from '../utils/posterExport';
 import {
+  ChronicleEventItem,
+  ChronicleGroupMode,
   ReviewScope,
   buildYearReview,
+  filterChronicle,
   formatYearReviewShareText,
   getAvailableReviewYears,
 } from '../utils/yearReview';
 import * as haptics from '../utils/haptics';
-import { BottomSheet } from './motion/BottomSheet';
 import { SmoothImage } from './motion/SmoothImage';
 
-const TOTAL_SLIDES = 4;
+type ReviewMode = 'chronicle' | 'poster';
+type PosterTheme = 'light' | 'dark';
+
+const MODE_OPTIONS: { key: ReviewMode; label: string }[] = [
+  { key: 'chronicle', label: '年鉴' },
+  { key: 'poster', label: '海报' },
+];
 
 interface YearReviewModalProps {
   visible: boolean;
@@ -57,66 +65,209 @@ interface YearReviewModalProps {
   hasUpcomingEvents: boolean;
   initialScope?: ReviewScope;
   onClose: () => void;
+  onSelectEvent: (event: EventItem) => void;
+  onOpenMapForYear: (year: number | null) => void;
   onGoToPlan: () => void;
   onCreateMemory: () => void;
   onShowToast?: (msg: string) => void;
 }
 
-function HighlightThumb({
-  event,
-  primary = false,
-}: {
-  event: EventItem;
-  primary?: boolean;
-}) {
-  const surface = resolveEventSurface(event);
+function ChronicleThumb({ item }: { item: ChronicleEventItem }) {
+  const surface = resolveEventSurface(item.event);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-  }, [event.photoUri]);
+  }, [item.event.photoUri]);
 
   const showUserPhoto = surface.hasUserPhoto && !failed;
-  const mood = event.mood ? MOOD_META[event.mood] : null;
-  const short = formatShortDate(event.date);
+  const dayNum = item.monthDay.split('/')[1] ?? item.monthDay;
 
   return (
-    <View style={primary ? styles.heroMoment : styles.subMoment}>
+    <View style={styles.thumbBox}>
       <SmoothImage
         source={showUserPhoto ? surface.source : surface.fallbackSource}
         onError={showUserPhoto ? () => setFailed(true) : undefined}
         style={StyleSheet.absoluteFill}
       />
       <LinearGradient
-        colors={[
-          'rgba(14,17,26,0.18)',
-          'rgba(14,17,26,0.12)',
-          'rgba(14,17,26,0.82)',
-        ]}
-        locations={[0, 0.35, 1]}
+        colors={
+          showUserPhoto
+            ? ['rgba(14,17,26,0.06)', 'rgba(14,17,26,0.28)']
+            : ['rgba(14,17,26,0.18)', 'rgba(14,17,26,0.52)']
+        }
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
-      <View style={styles.momentTopRow}>
-        <Text style={styles.momentDate}>{`${short.monthDay} · ${event.city}`}</Text>
-        {mood ? (
-          <Text style={styles.momentMood}>{`${mood.symbol} ${mood.label}`}</Text>
-        ) : null}
-      </View>
-      <View style={styles.momentBottom}>
-        <Text
-          numberOfLines={primary ? 2 : 1}
-          style={primary ? styles.momentTitlePrimary : styles.momentTitleSub}
-        >
-          {event.title}
-        </Text>
-        {primary && event.memoryLine?.trim() ? (
-          <Text numberOfLines={2} style={styles.momentQuote}>
-            {`「${event.memoryLine.trim()}」`}
-          </Text>
-        ) : null}
-      </View>
+      {!showUserPhoto ? <Text style={styles.thumbDay}>{dayNum}</Text> : null}
     </View>
+  );
+}
+
+function MiniCeramicMap({
+  events,
+  dark = false,
+  showLabels = false,
+}: {
+  events: EventItem[];
+  dark?: boolean;
+  showLabels?: boolean;
+}) {
+  const mapData = useMemo(
+    () => aggregateMapData(events, 'attended'),
+    [events]
+  );
+
+  const islandFill = dark ? 'rgba(255,255,255,0.13)' : '#FFFFFF';
+  const islandStroke = dark
+    ? 'rgba(255,255,255,0.2)'
+    : 'rgba(18,20,27,0.085)';
+  const shadowFill = dark ? 'rgba(0,0,0,0.24)' : 'rgba(15,23,42,0.075)';
+  const arcStroke = dark
+    ? 'rgba(255,255,255,0.34)'
+    : 'rgba(18,20,27,0.28)';
+  const pinColor = dark ? '#E05749' : mineralGlaze.cinnabar;
+  const labelColor = dark ? 'rgba(255,255,255,0.88)' : mineralInk.primary;
+
+  // Smart label placement to avoid overlap on dense Kanto/Kansai clusters
+  const getLabelCoords = (key: string, x: number, y: number) => {
+    switch (key) {
+      case 'tokyo':
+        return { lx: x + 9, ly: y - 5, anchor: 'start' as const };
+      case 'chiba':
+        return { lx: x + 10, ly: y + 8, anchor: 'start' as const };
+      case 'yokohama':
+        return { lx: x + 8, ly: y + 14, anchor: 'start' as const };
+      case 'saitama':
+        return { lx: x - 9, ly: y - 6, anchor: 'end' as const };
+      case 'kyoto':
+        return { lx: x - 9, ly: y - 7, anchor: 'end' as const };
+      case 'osaka':
+        return { lx: x - 9, ly: y + 11, anchor: 'end' as const };
+      case 'fukuoka':
+        return { lx: x, ly: y - 10, anchor: 'middle' as const };
+      case 'sapporo':
+        return { lx: x, ly: y - 11, anchor: 'middle' as const };
+      default:
+        return { lx: x, ly: y - 10, anchor: 'middle' as const };
+    }
+  };
+
+  return (
+    <Svg
+      width="100%"
+      height="100%"
+      viewBox="0 0 340 340"
+      preserveAspectRatio="xMidYMid meet"
+      pointerEvents="none"
+    >
+      <G transform="translate(0, 2.5)">
+        <Path d={JAPAN_ISLAND_PATHS.hokkaido} fill={shadowFill} />
+        <Path d={JAPAN_ISLAND_PATHS.honshu} fill={shadowFill} />
+        <Path d={JAPAN_ISLAND_PATHS.shikoku} fill={shadowFill} />
+        <Path d={JAPAN_ISLAND_PATHS.kyushu} fill={shadowFill} />
+        <Path d={JAPAN_ISLAND_PATHS.okinawa} fill={shadowFill} />
+      </G>
+      <Path
+        d={JAPAN_ISLAND_PATHS.hokkaido}
+        fill={islandFill}
+        stroke={islandStroke}
+        strokeWidth={0.9}
+      />
+      <Path
+        d={JAPAN_ISLAND_PATHS.honshu}
+        fill={islandFill}
+        stroke={islandStroke}
+        strokeWidth={0.9}
+      />
+      <Path
+        d={JAPAN_ISLAND_PATHS.shikoku}
+        fill={islandFill}
+        stroke={islandStroke}
+        strokeWidth={0.9}
+      />
+      <Path
+        d={JAPAN_ISLAND_PATHS.kyushu}
+        fill={islandFill}
+        stroke={islandStroke}
+        strokeWidth={0.9}
+      />
+      <Path
+        d={OKINAWA_BRACKET_PATH}
+        fill="none"
+        stroke={dark ? 'rgba(255,255,255,0.16)' : 'rgba(18,20,27,0.12)'}
+        strokeWidth={0.85}
+      />
+      <Path
+        d={JAPAN_ISLAND_PATHS.okinawa}
+        fill={islandFill}
+        stroke={islandStroke}
+        strokeWidth={0.85}
+      />
+      {showLabels ? (
+        <SvgText
+          x={28}
+          y={36}
+          fill={dark ? 'rgba(255,255,255,0.42)' : 'rgba(18,20,27,0.38)'}
+          fontSize={10}
+          fontWeight="600"
+        >
+          冲绳
+        </SvgText>
+      ) : null}
+
+      {mapData.tripArcs.map((arc) => (
+        <Path
+          key={arc.id}
+          d={arc.pathD}
+          fill="none"
+          stroke={arcStroke}
+          strokeWidth={1.5}
+          strokeDasharray="3.5 4"
+          strokeLinecap="round"
+        />
+      ))}
+
+      {mapData.mappedPins.map((pin) => {
+        const g = pin.geo!;
+        const r = Math.min(7.2, 4.8 + (pin.totalCount - 1) * 0.9);
+        const { lx, ly, anchor } = getLabelCoords(pin.key, g.x, g.y);
+        return (
+          <G key={pin.key}>
+            <Circle
+              cx={g.x}
+              cy={g.y}
+              r={r + 4.5}
+              fill={
+                dark
+                  ? 'rgba(224,87,73,0.22)'
+                  : 'rgba(196,67,54,0.15)'
+              }
+            />
+            <Circle
+              cx={g.x}
+              cy={g.y}
+              r={r}
+              fill={pinColor}
+              stroke={dark ? '#181E2E' : '#FFFFFF'}
+              strokeWidth={1.8}
+            />
+            {showLabels ? (
+              <SvgText
+                x={lx}
+                y={ly}
+                fill={labelColor}
+                fontSize={13}
+                fontWeight="700"
+                textAnchor={anchor}
+              >
+                {pin.label}
+              </SvgText>
+            ) : null}
+          </G>
+        );
+      })}
+    </Svg>
   );
 }
 
@@ -126,6 +277,8 @@ export function YearReviewModal({
   hasUpcomingEvents,
   initialScope,
   onClose,
+  onSelectEvent,
+  onOpenMapForYear,
   onGoToPlan,
   onCreateMemory,
   onShowToast,
@@ -139,56 +292,103 @@ export function YearReviewModal({
     [attendedEvents]
   );
 
+  const [mounted, setMounted] = useState(visible);
+  const translateY = useRef(new Animated.Value(visible ? 0 : 720)).current;
+  const overlayOpacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
+
   const [scope, setScope] = useState<ReviewScope>(
     initialScope ?? availableYears[0] ?? fallbackYear
   );
+  const [mode, setMode] = useState<ReviewMode>('chronicle');
+  const [posterTheme, setPosterTheme] = useState<PosterTheme>('dark');
   const [yearPickerOpen, setYearPickerOpen] = useState(false);
-  const [slide, setSlide] = useState(0);
-  const [copied, setCopied] = useState(false);
-  const [winHeight, setWinHeight] = useState(
-    () => Dimensions.get('window').height
+  const [groupMode, setGroupMode] = useState<ChronicleGroupMode>('month');
+  const [filterCityKey, setFilterCityKey] = useState<string | null>(null);
+  const [filterCategory, setFilterCategory] = useState<EventCategory | null>(
+    null
   );
-  const wasVisibleRef = useRef(false);
+  const [segmentWidth, setSegmentWidth] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [exported, setExported] = useState(false);
+
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const slideRef = useRef(0);
-  const reducedRef = useRef(reduced);
-  slideRef.current = slide;
-  reducedRef.current = reduced;
+  const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasVisibleRef = useRef(false);
 
   useEffect(() => {
-    const sub = Dimensions.addEventListener(
-      'change',
-      ({ window }: { window: { height: number } }) => {
-        setWinHeight(window.height);
-      }
-    );
-    return () => sub.remove();
-  }, []);
+    const justOpened = visible && !wasVisibleRef.current;
+    const justClosed = !visible && wasVisibleRef.current;
+    wasVisibleRef.current = visible;
 
-  const cardAnim = useRef(new Animated.Value(1)).current;
-  const cardOffset = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (visible && !wasVisibleRef.current) {
+    if (justOpened) {
       const nextScope =
         initialScope !== undefined
           ? initialScope
           : availableYears[0] ?? fallbackYear;
       setScope(nextScope);
+      setMode('chronicle');
       setYearPickerOpen(false);
-      setSlide(0);
+      setFilterCityKey(null);
+      setFilterCategory(null);
+      setGroupMode('month');
       setCopied(false);
-      cardAnim.setValue(1);
-      cardOffset.setValue(0);
+      setMounted(true);
+
+      if (reduced) {
+        translateY.setValue(0);
+        overlayOpacity.setValue(1);
+      } else {
+        translateY.setValue(48);
+        overlayOpacity.setValue(0);
+        Animated.parallel([
+          Animated.spring(translateY, {
+            toValue: 0,
+            ...motion.springSheet,
+          }),
+          Animated.timing(overlayOpacity, {
+            toValue: 1,
+            duration: 180,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]).start();
+      }
+    } else if (justClosed) {
+      if (reduced) {
+        setMounted(false);
+      } else {
+        Animated.parallel([
+          Animated.timing(translateY, {
+            toValue: 40,
+            duration: 140,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(overlayOpacity, {
+            toValue: 0,
+            duration: 140,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]).start(({ finished }) => {
+          if (finished) setMounted(false);
+        });
+      }
     }
-    wasVisibleRef.current = visible;
-  }, [availableYears, cardAnim, cardOffset, fallbackYear, initialScope, visible]);
+  }, [
+    availableYears,
+    fallbackYear,
+    initialScope,
+    overlayOpacity,
+    reduced,
+    translateY,
+    visible,
+  ]);
 
   useEffect(() => {
     return () => {
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-      }
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
     };
   }, []);
 
@@ -197,79 +397,39 @@ export function YearReviewModal({
     [attendedEvents, scope]
   );
 
-  const miniMapData = useMemo(
-    () => aggregateMapData(summary.manifestEvents, 'attended'),
-    [summary.manifestEvents]
+  // Validate active chronicle filters when year changes
+  useEffect(() => {
+    if (
+      filterCityKey &&
+      !summary.availableCityFilters.some((c) => c.key === filterCityKey)
+    ) {
+      setFilterCityKey(null);
+    }
+    if (
+      filterCategory &&
+      !summary.availableCategoryFilters.some((c) => c.category === filterCategory)
+    ) {
+      setFilterCategory(null);
+    }
+  }, [
+    filterCategory,
+    filterCityKey,
+    summary.availableCategoryFilters,
+    summary.availableCityFilters,
+  ]);
+
+  const filteredChronicle = useMemo(
+    () =>
+      filterChronicle(
+        summary.chronicleEvents,
+        { cityKey: filterCityKey, category: filterCategory },
+        scope
+      ),
+    [filterCategory, filterCityKey, scope, summary.chronicleEvents]
   );
 
-  const coverHighlight = summary.highlights[0] ?? null;
-  const coverSurface = coverHighlight
-    ? resolveEventSurface(coverHighlight)
-    : null;
-  const [coverFailed, setCoverFailed] = useState(false);
-
-  useEffect(() => {
-    setCoverFailed(false);
-  }, [coverHighlight?.photoUri]);
-
-  const animateToSlide = (nextIdx: number) => {
-    const clamped = Math.max(0, Math.min(TOTAL_SLIDES - 1, nextIdx));
-    if (clamped === slideRef.current) return;
-    const dir = clamped > slideRef.current ? 1 : -1;
-    haptics.selection();
-    setSlide(clamped);
-    if (reducedRef.current) {
-      cardAnim.setValue(1);
-      cardOffset.setValue(0);
-      return;
-    }
-    cardAnim.setValue(0.35);
-    cardOffset.setValue(dir * 14);
-    Animated.parallel([
-      Animated.timing(cardAnim, {
-        toValue: 1,
-        duration: motion.timingMicro.duration,
-        easing: motion.timingEnter.easing,
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-      Animated.timing(cardOffset, {
-        toValue: 0,
-        duration: 185,
-        easing: motion.timingEnter.easing,
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-    ]).start();
-  };
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_evt, gs) =>
-        Math.abs(gs.dx) > Math.abs(gs.dy) * 1.4 && Math.abs(gs.dx) > 12,
-      onPanResponderRelease: (_evt, gs) => {
-        if (gs.dx <= -40 && slideRef.current < TOTAL_SLIDES - 1) {
-          animateToSlide(slideRef.current + 1);
-        } else if (gs.dx >= 40 && slideRef.current > 0) {
-          animateToSlide(slideRef.current - 1);
-        }
-      },
-    })
-  ).current;
-
-  const handleCopySummary = async () => {
-    const text = formatYearReviewShareText(summary);
-    const ok = await copyText(text);
-    if (ok) {
-      haptics.notifySuccess();
-      setCopied(true);
-      onShowToast?.(
-        scope === 'all' ? '已复制巡礼总录' : `已复制 ${scope} 年度巡礼总结`
-      );
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopied(false), 1800);
-    } else {
-      onShowToast?.('复制失败，请稍后重试');
-    }
-  };
+  const activeGroups =
+    groupMode === 'trip' ? filteredChronicle.byTrip : filteredChronicle.byMonth;
 
   const yearChipOptions: ReviewScope[] = useMemo(() => {
     const list: ReviewScope[] = ['all'];
@@ -282,1161 +442,2011 @@ export function YearReviewModal({
     return list;
   }, [availableYears, fallbackYear, scope]);
 
-  const maxMonthVal = Math.max(1, summary.peakMonthCount);
-  const activeMonthCount = summary.monthlyCounts.filter((c) => c > 0).length;
-  const peakMonthTieCount =
-    summary.peakMonthCount > 0
-      ? summary.monthlyCounts.filter((c) => c === summary.peakMonthCount).length
-      : 0;
-  const hasSolePeakMonth =
-    summary.peakMonthCount >= 2 && peakMonthTieCount === 1;
-  const rhythmHeading =
+  const coverHighlight = summary.highlights[0] ?? null;
+  const coverSurface = coverHighlight
+    ? resolveEventSurface(coverHighlight)
+    : null;
+  const [coverFailed, setCoverFailed] = useState(false);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [coverHighlight?.photoUri]);
+
+  const handleExportPoster = async () => {
+    const result = await exportYearReviewPoster(summary, posterTheme);
+    if (result === 'downloaded') {
+      haptics.notifySuccess();
+      setExported(true);
+      onShowToast?.('已导出高清海报 PNG');
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = setTimeout(() => setExported(false), 1800);
+    } else if (result === 'shared') {
+      haptics.notifySuccess();
+    } else if (result === 'copied') {
+      haptics.notifySuccess();
+      onShowToast?.('已复制年度年鉴摘要');
+    } else {
+      onShowToast?.('导出失败，请稍后重试');
+    }
+  };
+
+  const handleShareOrCopy = async () => {
+    const text = formatYearReviewShareText(summary);
+    if (Platform.OS !== 'web') {
+      try {
+        await Share.share({ message: text });
+        haptics.notifySuccess();
+        return;
+      } catch {
+        // Fallback to clipboard below
+      }
+    }
+    const ok = await copyText(text);
+    if (ok) {
+      haptics.notifySuccess();
+      setCopied(true);
+      onShowToast?.(
+        scope === 'all' ? '已复制巡礼总录' : `已复制 ${scope} 年度巡礼年鉴`
+      );
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1800);
+    } else {
+      onShowToast?.('复制失败，请稍后重试');
+    }
+  };
+
+  if (!mounted) return null;
+
+  const scopeTitle = scope === 'all' ? '全部' : String(scope);
+  const yearDisplay = scope === 'all' ? '全部' : String(scope);
+  const modeIndex = mode === 'chronicle' ? 0 : 1;
+  const hasMultipleYears = yearChipOptions.length >= 2;
+  const maxCityCount = Math.max(1, summary.cityBreakdown[0]?.count ?? 1);
+  const peakSeasonMax = Math.max(0, ...summary.seasons.map((s) => s.count));
+
+  const distanceValueText =
+    summary.distanceScope === 'cross_city'
+      ? `${summary.totalDistanceKm.toLocaleString('en-US')}`
+      : `${summary.cadence.activeSpanDays}`;
+  const distanceLabelText =
+    summary.distanceScope === 'cross_city' ? '跨城 km' : '活跃天数';
+
+  const peakMonthTitle =
     summary.peakMonthCount <= 1
-      ? activeMonthCount > 0
-        ? `分布于 ${activeMonthCount} 个月份 · 各 1 场`
-        : '月度节律'
-      : peakMonthTieCount >= 2
-        ? `${peakMonthTieCount} 个月并列最密 · 各 ${summary.peakMonthCount} 场`
-        : `${summary.peakMonthIndex + 1} 月赴约最密 · ${summary.peakMonthCount} 场`;
+      ? summary.activeMonthsCount > 0
+        ? `分布 ${summary.activeMonthsCount} 个月 · 各 1 场`
+        : '尚无记录'
+      : summary.peakMonths.length >= 2
+        ? `${summary.peakMonths.length} 个月并列 · 各 ${summary.peakMonthCount} 场`
+        : `峰值 · ${summary.peakMonths[0]}月 ${summary.peakMonthCount}场`;
 
-  const cats = summary.categoryBreakdown;
-  const categorySummaryLabel =
-    cats.length >= 2 && cats[0].count === cats[cats.length - 1].count
-      ? `品类均衡 · ${cats.length} 类各 ${cats[0].count} 场`
-      : cats[0]
-        ? `${cats[0].label} 占 ${cats[0].percent}%`
-        : null;
-
-  const stageCardHeight = Math.min(
-    452,
-    Math.max(336, winHeight - (yearPickerOpen ? 290 : 246) - insets.bottom)
-  );
-
-  const manifestCap = 7;
-  const visibleManifest = summary.manifestEvents.slice(0, manifestCap);
-  const extraManifestCount = Math.max(
-    0,
-    summary.manifestEvents.length - manifestCap
-  );
-
-  const headerScopeText = scope === 'all' ? '全部' : String(scope);
-  const cardIndexLabel = `0${slide + 1} / 0${TOTAL_SLIDES}`;
-  const coverYearText = scope === 'all' ? 'ALL' : String(scope);
+  const isPosterDark = posterTheme === 'dark';
 
   return (
-    <BottomSheet
-      visible={visible}
-      onClose={onClose}
-      surface="frosted"
-      maxHeight="92%"
-      zIndex={38}
+    <Animated.View
+      pointerEvents={visible ? 'auto' : 'none'}
+      style={[
+        styles.rootOverlay,
+        {
+          opacity: overlayOpacity,
+          transform: reduced ? [] : [{ translateY }],
+          paddingTop: insets.top,
+        },
+      ]}
     >
-      <View style={styles.container}>
-        {/* Top Bar */}
-        <View style={styles.header}>
+      {/* Solid Mineral Canvas Top Bar (ZERO bleed-through, fits 360px cleanly) */}
+      <View style={styles.topBar}>
+        <View style={styles.topLeft}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="切换总结年份"
             onPress={() => {
+              if (!hasMultipleYears) return;
               haptics.selection();
               setYearPickerOpen((prev) => !prev);
             }}
-            style={styles.yearBtn}
+            style={styles.yearTrigger}
           >
-            <Text style={styles.yearBtnText}>{headerScopeText}</Text>
-            <AppIcon
-              name={yearPickerOpen ? 'chevron-up' : 'chevron-down'}
-              size={15}
-              color={mineralInk.secondary}
-            />
-          </Pressable>
-
-          <View style={styles.headerActions}>
-            {summary.totalEvents > 0 ? (
-              <GlassIconButton
-                variant="light"
-                size={36}
-                iconSize={15}
-                icon={copied ? 'check' : 'copy'}
-                iconColor={
-                  copied ? mineralGlaze.emeraldDot : mineralInk.secondary
-                }
-                accessibilityLabel="复制年度总结"
-                onPress={handleCopySummary}
+            <Text style={styles.yearTriggerText}>{scopeTitle}</Text>
+            {hasMultipleYears ? (
+              <AppIcon
+                name={yearPickerOpen ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={mineralInk.secondary}
               />
             ) : null}
-            <GlassIconButton
-              variant="light"
-              size={36}
-              iconSize={16}
-              icon="close"
-              accessibilityLabel="关闭年度总结"
-              onPress={onClose}
-            />
-          </View>
+          </Pressable>
         </View>
 
-        {/* Inline Year Chips */}
-        {yearPickerOpen ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.yearChips}
-            style={styles.yearChipsWrap}
-          >
-            {yearChipOptions.map((opt) => (
-              <GlassChip
-                key={String(opt)}
-                size="sm"
-                label={opt === 'all' ? '全部' : String(opt)}
-                active={scope === opt}
+        <View
+          style={styles.modeTrack}
+          onLayout={(e) => setSegmentWidth(e.nativeEvent.layout.width)}
+        >
+          <SlidingLens
+            count={2}
+            selectedIndex={modeIndex}
+            trackWidth={segmentWidth}
+            padding={3}
+            radius={radii.pill}
+            variant="segment"
+          />
+          {MODE_OPTIONS.map((opt) => {
+            const active = mode === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
                 onPress={() => {
-                  setScope(opt);
-                  setSlide(0);
-                  setYearPickerOpen(false);
+                  haptics.selection();
+                  setMode(opt.key);
                 }}
-              />
-            ))}
-          </ScrollView>
-        ) : null}
+                style={styles.modeBtn}
+              >
+                <Text
+                  style={[
+                    styles.modeLabel,
+                    active && styles.modeLabelActive,
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
 
-        {summary.totalEvents === 0 ? (
-          <View
-            style={[
-              styles.emptyBody,
-              { paddingBottom: Math.max(insets.bottom, 20) + 16 },
-            ]}
+        <View style={styles.topRight}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭年度总结"
+            hitSlop={6}
+            onPress={() => {
+              haptics.selection();
+              onClose();
+            }}
+            style={styles.closeOrb}
           >
-            <View style={styles.emptyStub}>
-              <View style={styles.emptySealOuter}>
-                <View style={styles.emptySealInner}>
-                  <Text style={styles.emptySealGlyph}>済</Text>
-                </View>
+            <AppIcon name="close" size={16} color={mineralInk.primary} />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Inline Year Chips */}
+      {yearPickerOpen && hasMultipleYears ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.yearChips}
+          style={styles.yearChipsWrap}
+        >
+          {yearChipOptions.map((opt) => (
+            <GlassChip
+              key={String(opt)}
+              size="sm"
+              label={opt === 'all' ? '全部' : String(opt)}
+              active={scope === opt}
+              onPress={() => {
+                setScope(opt);
+                setYearPickerOpen(false);
+              }}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {/* Empty State */}
+      {summary.totalEvents === 0 ? (
+        <View
+          style={[
+            styles.emptyWrap,
+            { paddingBottom: Math.max(insets.bottom, 24) + 32 },
+          ]}
+        >
+          <View style={styles.emptyCard}>
+            <View style={styles.emptySealOuter}>
+              <View style={styles.emptySealInner}>
+                <Text style={styles.emptySealGlyph}>済</Text>
               </View>
-              <Text style={styles.emptyYear}>
-                {scope === 'all' ? '巡礼档案' : `${scope}`}
-              </Text>
-              <Text style={styles.emptyTitle}>
-                今年的第一枚印记，留给下一场现场
-              </Text>
-              <Text style={styles.emptyDesc}>
-                年报仅收录已打卡的真实足迹，不会用未赴约计划凑数
-              </Text>
-              <View style={styles.emptyActions}>
-                {hasUpcomingEvents ? (
-                  <AppButton
-                    variant="primary"
-                    size="md"
-                    label="去计划页打卡"
-                    onPress={() => {
-                      onClose();
-                      onGoToPlan();
-                    }}
-                  />
-                ) : (
-                  <AppButton
-                    variant="primary"
-                    size="md"
-                    icon="plus"
-                    label="补记一场足迹"
-                    onPress={() => {
-                      onClose();
-                      onCreateMemory();
-                    }}
-                  />
-                )}
-              </View>
+            </View>
+            <Text style={styles.emptyYear}>{yearDisplay}</Text>
+            <Text style={styles.emptyTitle}>
+              今年的第一枚印记，留给下一场现场
+            </Text>
+            <Text style={styles.emptyDesc}>
+              年鉴仅收录已打卡的真实足迹，不会用待去计划凑数
+            </Text>
+            <View style={styles.emptyAction}>
+              {hasUpcomingEvents ? (
+                <AppButton
+                  variant="primary"
+                  size="md"
+                  label="去计划页打卡"
+                  onPress={() => {
+                    onClose();
+                    onGoToPlan();
+                  }}
+                />
+              ) : (
+                <AppButton
+                  variant="primary"
+                  size="md"
+                  icon="plus"
+                  label="补记一场足迹"
+                  onPress={() => {
+                    onClose();
+                    onCreateMemory();
+                  }}
+                />
+              )}
             </View>
           </View>
-        ) : (
-          <>
-            {/* 4 Clickable Progress Segments */}
-            <View style={styles.progressRow}>
-              {[0, 1, 2, 3].map((idx) => {
-                const isCurrent = idx === slide;
-                const isPast = idx < slide;
-                return (
-                  <Pressable
-                    key={idx}
-                    accessibilityRole="button"
-                    accessibilityLabel={`查看第 ${idx + 1} 页`}
-                    hitSlop={{ top: 10, bottom: 10 }}
-                    onPress={() => animateToSlide(idx)}
-                    style={styles.progressHit}
+        </View>
+      ) : (
+        <>
+          {/* TAB 1: FULL-HEIGHT SCROLLABLE ANNUAL CHRONICLE */}
+          <ScrollView
+            style={mode === 'chronicle' ? styles.flex1 : styles.hiddenTab}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.chronicleScroll,
+              { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+            ]}
+          >
+            {/* Masthead Hero */}
+            <LinearGradient
+              colors={['#121622', '#1C2438', '#222B42']}
+              start={{ x: 0.05, y: 0 }}
+              end={{ x: 0.95, y: 1 }}
+              style={styles.mastheadCard}
+            >
+              {coverSurface ? (
+                <SmoothImage
+                  source={
+                    coverSurface.hasUserPhoto && !coverFailed
+                      ? coverSurface.source
+                      : coverSurface.fallbackSource
+                  }
+                  onError={
+                    coverSurface.hasUserPhoto
+                      ? () => setCoverFailed(true)
+                      : undefined
+                  }
+                  style={styles.mastheadBgImg}
+                />
+              ) : null}
+              <LinearGradient
+                colors={[
+                  'rgba(18,22,34,0.68)',
+                  'rgba(18,22,34,0.82)',
+                  'rgba(18,22,34,0.96)',
+                ]}
+                locations={[0, 0.5, 1]}
+                style={StyleSheet.absoluteFill}
+                pointerEvents="none"
+              />
+
+              <View style={styles.mastheadTopRow}>
+                <View style={styles.mastheadTitleCol}>
+                  <Text style={styles.mastheadEyebrow}>
+                    {scope === 'all' ? '日本巡礼总录' : '日本巡礼年鉴'}
+                  </Text>
+                  <View style={styles.mastheadYearLine}>
+                    <Text style={styles.mastheadYear}>{yearDisplay}</Text>
+                    <View style={styles.archetypeBadge}>
+                      <Text style={styles.archetypeText}>
+                        {summary.archetypeTitle}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.solidSeal}>
+                  <Text style={styles.solidSealText}>済</Text>
+                </View>
+              </View>
+
+              <View style={styles.telemetryStrip}>
+                <View style={styles.telemetryCell}>
+                  <Text style={styles.telemetryValue}>
+                    {summary.totalEvents}
+                  </Text>
+                  <Text style={styles.telemetryLabel}>场现场</Text>
+                </View>
+                <View style={styles.telemetryCell}>
+                  <Text style={styles.telemetryValue}>
+                    {summary.uniqueCities}
+                  </Text>
+                  <Text style={styles.telemetryLabel}>座城市</Text>
+                </View>
+                <View style={styles.telemetryCell}>
+                  <Text style={styles.telemetryValue}>
+                    {summary.tripCount}
+                  </Text>
+                  <Text style={styles.telemetryLabel}>趟远征</Text>
+                </View>
+                <View style={styles.telemetryCell}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    style={styles.telemetryValue}
                   >
-                    <View
-                      style={[
-                        styles.progressBar,
-                        isPast && styles.progressBarPast,
-                        isCurrent && styles.progressBarActive,
-                      ]}
-                    />
-                  </Pressable>
-                );
-              })}
+                    {distanceValueText}
+                  </Text>
+                  <Text style={styles.telemetryLabel}>{distanceLabelText}</Text>
+                </View>
+              </View>
+            </LinearGradient>
+
+            {/* Bento A: 年度足迹 (High-contrast recessed sea + city ranking) */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="展开年度足迹地图"
+              onPress={() => {
+                haptics.selection();
+                onOpenMapForYear(typeof scope === 'number' ? scope : null);
+              }}
+              style={styles.bentoCard}
+            >
+              <View style={styles.bentoHeader}>
+                <View style={styles.bentoTitleRow}>
+                  <Text style={styles.bentoTitle}>年度足迹</Text>
+                  <Text style={styles.bentoMeta}>
+                    {`覆盖 ${summary.regionsCoveredCount}/${summary.totalJapanRegions} 大区`}
+                  </Text>
+                </View>
+                <View style={styles.expandHint}>
+                  <Text style={styles.expandHintText}>地图</Text>
+                  <AppIcon
+                    name="chevron-right"
+                    size={12}
+                    color={mineralInk.secondary}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.mapSeaWell}>
+                <MiniCeramicMap events={summary.manifestEvents} showLabels />
+              </View>
+
+              <View style={styles.cityRankList}>
+                {summary.cityBreakdown.slice(0, 5).map((city, idx) => {
+                  const barColor =
+                    idx === 0
+                      ? mineralGlaze.cinnabar
+                      : idx === 1
+                        ? mineralGlaze.indigoInk
+                        : idx === 2
+                          ? 'rgba(61,84,130,0.72)'
+                          : 'rgba(61,84,130,0.45)';
+                  const widthPct = Math.max(
+                    8,
+                    Math.round((city.count / maxCityCount) * 100)
+                  );
+                  return (
+                    <View key={city.key} style={styles.rankRow}>
+                      <Text style={styles.rankName}>{city.city}</Text>
+                      <View style={styles.rankTrack}>
+                        <View
+                          style={[
+                            styles.rankFill,
+                            {
+                              width: `${widthPct}%`,
+                              backgroundColor: barColor,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Text style={styles.rankValue}>
+                        {`${city.count} 场 · ${city.percent}%`}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </Pressable>
+
+            {/* Bento B: 月度节律 & 四季统计 */}
+            <View style={styles.bentoCard}>
+              <View style={styles.bentoHeader}>
+                <Text style={styles.bentoTitle}>月度节律</Text>
+                <Text
+                  style={[
+                    styles.bentoPeakText,
+                    summary.peakMonthCount >= 2 &&
+                      summary.peakMonths.length === 1 &&
+                      styles.bentoPeakHot,
+                  ]}
+                >
+                  {peakMonthTitle}
+                </Text>
+              </View>
+
+              <View style={styles.monthBarRow}>
+                {summary.monthlyStats.map((ms) => {
+                  const isSolePeak =
+                    ms.isPeak &&
+                    summary.peakMonthCount >= 2 &&
+                    summary.peakMonths.length === 1;
+                  const barH =
+                    ms.count === 0 ? 4 : Math.max(14, Math.round(ms.ratio * 58));
+                  return (
+                    <View key={ms.month} style={styles.monthBarCol}>
+                      <Text
+                        style={[
+                          styles.monthCountText,
+                          ms.count === 0 && styles.monthCountEmpty,
+                          isSolePeak && styles.monthCountPeak,
+                        ]}
+                      >
+                        {ms.count > 0 ? ms.count : ''}
+                      </Text>
+                      <View style={styles.monthBarTrack}>
+                        <View
+                          style={[
+                            styles.monthBarPill,
+                            {
+                              height: barH,
+                              backgroundColor:
+                                ms.count === 0
+                                  ? '#DDE1E9'
+                                  : isSolePeak
+                                    ? mineralGlaze.cinnabar
+                                    : mineralGlaze.indigoInk,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Text
+                        style={[
+                          styles.monthLabelText,
+                          isSolePeak && styles.monthLabelPeak,
+                        ]}
+                      >
+                        {ms.month}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+
+              <View style={styles.seasonStrip}>
+                <View style={styles.seasonItems}>
+                  {summary.seasons.map((s) => {
+                    const isHot = s.count > 0 && s.count === peakSeasonMax;
+                    return (
+                      <Text key={s.key} style={styles.seasonText}>
+                        {s.label}{' '}
+                        <Text
+                          style={[
+                            styles.seasonCount,
+                            isHot && styles.seasonCountHot,
+                          ]}
+                        >
+                          {s.count}
+                        </Text>
+                      </Text>
+                    );
+                  })}
+                </View>
+                <Text style={styles.weekendText}>
+                  {`周末场 ${summary.cadence.weekendPercent}%`}
+                </Text>
+              </View>
             </View>
 
-            {/* Swipeable Monograph Stage */}
-            <View {...panResponder.panHandlers} style={styles.stageWrap}>
-              <Animated.View
+            {/* Bento C: 品类与情绪 (100% labeled, Mineral Glaze colors) */}
+            <View style={styles.bentoCard}>
+              <Text style={styles.bentoTitle}>品类与情绪</Text>
+
+              <View style={styles.catList}>
+                {summary.categoryBreakdown.map((cat) => (
+                  <View key={cat.category} style={styles.rankRow}>
+                    <View style={styles.catNameWrap}>
+                      <View
+                        style={[
+                          styles.catDot,
+                          { backgroundColor: cat.color },
+                        ]}
+                      />
+                      <Text style={styles.catName}>{cat.label}</Text>
+                    </View>
+                    <View style={styles.rankTrack}>
+                      <View
+                        style={[
+                          styles.rankFill,
+                          {
+                            width: `${Math.max(8, cat.percent)}%`,
+                            backgroundColor: cat.color,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <Text style={styles.rankValue}>
+                      {`${cat.count} 场 · ${cat.percent}%`}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              {summary.moodBreakdown.length > 0 ? (
+                <View style={styles.moodWrap}>
+                  {summary.moodBreakdown.map((m) => (
+                    <View key={m.mood} style={styles.moodPill}>
+                      <Text style={styles.moodPillText}>
+                        {`${m.symbol} ${m.label}`}
+                      </Text>
+                      <Text style={styles.moodPillCount}>{`×${m.count}`}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+
+            {/* Bento D: 本命会场 × 最密远征 */}
+            <View style={styles.duoRow}>
+              <View style={styles.duoCard}>
+                <Text style={styles.duoEyebrow}>代表会场</Text>
+                <Text numberOfLines={2} style={styles.duoMainTitle}>
+                  {summary.topVenues[0]?.venue ?? summary.topCity ?? '日本现场'}
+                </Text>
+                <Text style={styles.duoSub}>
+                  {summary.topVenues[0]
+                    ? `抵达 ${summary.topVenues[0].count} 次 · ${summary.topVenues[0].city}`
+                    : `${summary.uniqueCities} 座城市`}
+                </Text>
+              </View>
+
+              <View style={styles.duoCard}>
+                <Text style={styles.duoEyebrow}>
+                  {summary.maxEventsInTrip >= 2 ? '最密远征' : '活跃跨度'}
+                </Text>
+                <Text style={[styles.duoMainNum, { color: mineralGlaze.indigoInk }]}>
+                  {summary.maxEventsInTrip >= 2 && summary.longestTrip
+                    ? `${summary.longestTrip.spanDays}天 ${summary.longestTrip.eventCount}场`
+                    : `${summary.cadence.activeSpanDays}天`}
+                </Text>
+                <Text numberOfLines={1} style={styles.duoSub}>
+                  {summary.maxEventsInTrip >= 2 && summary.longestTrip
+                    ? summary.longestTrip.distanceKm > 0
+                      ? `${summary.longestTrip.dateRange} · ${summary.longestTrip.distanceKm} km`
+                      : summary.longestTrip.label
+                    : `共跨越 ${summary.activeMonthsCount} 个月份`}
+                </Text>
+              </View>
+            </View>
+
+            {/* Full Untruncated Chronicle Timeline */}
+            <View style={styles.chronicleHeader}>
+              <View style={styles.chronicleTitleWrap}>
+                <Text style={styles.sectionHeading}>全年巡礼一览</Text>
+                <Text style={styles.sectionCount}>
+                  {`${filteredChronicle.items.length} 场`}
+                </Text>
+              </View>
+
+              {summary.totalEvents >= 2 ? (
+                <View style={styles.groupSwitch}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      haptics.selection();
+                      setGroupMode('month');
+                    }}
+                    style={[
+                      styles.groupBtn,
+                      groupMode === 'month' && styles.groupBtnActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.groupBtnText,
+                        groupMode === 'month' && styles.groupBtnTextActive,
+                      ]}
+                    >
+                      按月
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      haptics.selection();
+                      setGroupMode('trip');
+                    }}
+                    style={[
+                      styles.groupBtn,
+                      groupMode === 'trip' && styles.groupBtnActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.groupBtnText,
+                        groupMode === 'trip' && styles.groupBtnTextActive,
+                      ]}
+                    >
+                      按趟
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Single-row lightweight mixed filter rail */}
+            {summary.totalEvents >= 3 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterRail}
+              >
+                <GlassChip
+                  size="sm"
+                  label="全部"
+                  active={!filterCategory && !filterCityKey}
+                  onPress={() => {
+                    setFilterCategory(null);
+                    setFilterCityKey(null);
+                  }}
+                />
+                {summary.availableCategoryFilters.map((cf) => (
+                  <GlassChip
+                    key={`cat-${cf.category}`}
+                    size="sm"
+                    label={cf.label}
+                    active={filterCategory === cf.category}
+                    onPress={() =>
+                      setFilterCategory((prev) =>
+                        prev === cf.category ? null : cf.category
+                      )
+                    }
+                  />
+                ))}
+                <View style={styles.filterSep} />
+                {summary.availableCityFilters.map((ct) => (
+                  <GlassChip
+                    key={`city-${ct.key}`}
+                    size="sm"
+                    label={ct.label}
+                    active={filterCityKey === ct.key}
+                    onPress={() =>
+                      setFilterCityKey((prev) =>
+                        prev === ct.key ? null : ct.key
+                      )
+                    }
+                  />
+                ))}
+              </ScrollView>
+            ) : null}
+
+            {/* Grouped Ticket-Strip Timeline */}
+            {activeGroups.length === 0 ? (
+              <View style={styles.filterEmptyBox}>
+                <Text style={styles.filterEmptyText}>当前筛选暂无足迹</Text>
+              </View>
+            ) : (
+              activeGroups.map((group) => (
+                <View key={group.key} style={styles.groupBlock}>
+                  <View style={styles.groupHeaderRow}>
+                    <Text style={styles.groupTitle}>{group.title}</Text>
+                    <Text style={styles.groupSubtitle}>{group.subtitle}</Text>
+                  </View>
+
+                  <View style={styles.stripList}>
+                    {group.items.map((item) => (
+                      <Pressable
+                        key={item.event.id}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          haptics.selection();
+                          onSelectEvent(item.event);
+                        }}
+                        style={({ pressed }) => [
+                          styles.ticketStripCard,
+                          pressed && styles.ticketStripPressed,
+                        ]}
+                      >
+                        <ChronicleThumb item={item} />
+
+                        <View style={styles.stripBody}>
+                          <View style={styles.stripTopRow}>
+                            <Text style={styles.stripDateText}>
+                              {`${item.monthDay} ${item.weekday} · ${item.cityLabel}`}
+                            </Text>
+                            {/* Hollow double-ring read-only memorial seal */}
+                            <View style={styles.hollowSealOuter}>
+                              <View style={styles.hollowSealInner}>
+                                <Text style={styles.hollowSealText}>済</Text>
+                              </View>
+                            </View>
+                          </View>
+
+                          <Text
+                            numberOfLines={2}
+                            style={styles.stripTitle}
+                          >
+                            {item.event.title}
+                          </Text>
+
+                          <View style={styles.stripMetaRow}>
+                            <Text
+                              numberOfLines={1}
+                              style={styles.stripVenue}
+                            >
+                              {item.venue || item.categoryLabel}
+                            </Text>
+                            {item.moodLabel ? (
+                              <View style={styles.stripMoodTag}>
+                                <Text style={styles.stripMoodText}>
+                                  {`${item.moodSymbol ?? ''} ${item.moodLabel}`.trim()}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+
+                          {item.memoryLine ? (
+                            <View style={styles.quoteRow}>
+                              <View style={styles.quoteBar} />
+                              <Text
+                                numberOfLines={2}
+                                style={styles.quoteText}
+                              >
+                                {item.memoryLine}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              ))
+            )}
+          </ScrollView>
+
+          {/* TAB 2: COLLECTIBLE MAGAZINE POSTER */}
+          <View style={mode === 'poster' ? styles.flex1 : styles.hiddenTab}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.posterScroll}
+            >
+              <LinearGradient
+                colors={
+                  isPosterDark
+                    ? ['#10141F', '#1B2336', '#131824']
+                    : ['#F9FAFC', '#EEF1F6']
+                }
+                start={{ x: 0.05, y: 0 }}
+                end={{ x: 0.95, y: 1 }}
                 style={[
-                  styles.stageCardOuter,
-                  {
-                    height: stageCardHeight,
-                    opacity: cardAnim,
-                    transform: reduced ? [] : [{ translateX: cardOffset }],
-                  },
+                  styles.posterCard,
+                  isPosterDark
+                    ? styles.posterCardDarkEdge
+                    : styles.posterCardLightShadow,
                 ]}
               >
-                {/* Invisible left / right tap zones for effortless one-hand paging */}
-                <View pointerEvents="box-none" style={styles.tapZones}>
-                  <Pressable
-                    accessibilityLabel="上一页"
-                    onPress={() => {
-                      if (slide > 0) animateToSlide(slide - 1);
-                    }}
-                    style={styles.tapLeft}
+                {/* 1. Header */}
+                <View style={styles.posterMasthead}>
+                  <Text
+                    style={[
+                      styles.posterEyebrow,
+                      isPosterDark && styles.posterEyebrowDark,
+                    ]}
+                  >
+                    {scope === 'all' ? '日本巡礼总录' : '日本巡礼年报'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.posterCode,
+                      isPosterDark && styles.posterEyebrowDark,
+                    ]}
+                  >
+                    {summary.archiveCode}
+                  </Text>
+                </View>
+
+                {/* 2. Asymmetric Hero + Mini Map */}
+                <View style={styles.posterHeroRow}>
+                  <View style={styles.posterHeroLeft}>
+                    <Text
+                      style={[
+                        styles.posterYear,
+                        isPosterDark && styles.posterTextDark,
+                      ]}
+                    >
+                      {yearDisplay}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.posterArchetype,
+                        isPosterDark && styles.posterSubDark,
+                      ]}
+                    >
+                      {summary.archetypeTitle}
+                    </Text>
+                    <View style={styles.posterMiniStats}>
+                      <Text
+                        style={[
+                          styles.posterStatLine,
+                          isPosterDark && styles.posterTextDark,
+                        ]}
+                      >
+                        {`${summary.totalEvents} 场 · ${summary.uniqueCities} 城 · ${summary.tripCount} 趟`}
+                      </Text>
+                      {summary.distanceScope === 'cross_city' ? (
+                        <Text
+                          style={[
+                            styles.posterStatSub,
+                            isPosterDark && styles.posterSubDark,
+                          ]}
+                        >
+                          {`跨城里程约 ${summary.totalDistanceKm.toLocaleString('en-US')} km · ${summary.regionsCoveredCount}/7 大区`}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.posterMapFrame,
+                      isPosterDark
+                        ? styles.posterMapFrameDark
+                        : styles.posterMapFrameLight,
+                    ]}
+                  >
+                    <MiniCeramicMap
+                      events={summary.manifestEvents}
+                      dark={isPosterDark}
+                    />
+                  </View>
+                </View>
+
+                {/* 3. Compact 12-Month Rhythm Strip */}
+                <View style={styles.posterWaveRow}>
+                  {summary.monthlyStats.map((ms) => {
+                    const isSolePeak =
+                      ms.isPeak &&
+                      summary.peakMonthCount >= 2 &&
+                      summary.peakMonths.length === 1;
+                    const barH =
+                      ms.count === 0 ? 3 : Math.max(8, Math.round(ms.ratio * 26));
+                    return (
+                      <View key={ms.month} style={styles.posterWaveCol}>
+                        <View
+                          style={{
+                            width: 6,
+                            height: barH,
+                            borderRadius: 3,
+                            backgroundColor:
+                              ms.count === 0
+                                ? isPosterDark
+                                  ? 'rgba(255,255,255,0.12)'
+                                  : '#D8DDE6'
+                                : isSolePeak
+                                  ? isPosterDark
+                                    ? '#E05749'
+                                    : mineralGlaze.cinnabar
+                                  : isPosterDark
+                                    ? 'rgba(255,255,255,0.72)'
+                                    : mineralGlaze.indigoInk,
+                          }}
+                        />
+                      </View>
+                    );
+                  })}
+                </View>
+
+                {/* 4. Full Untruncated Chronological Index (strictly no note / seatInfo) */}
+                <View style={styles.posterManifest}>
+                  {summary.chronicleEvents.map((item) => (
+                    <View key={item.event.id} style={styles.posterManifestRow}>
+                      <Text
+                        style={[
+                          styles.posterRowDate,
+                          isPosterDark && styles.posterSubDark,
+                        ]}
+                      >
+                        {item.monthDay}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.posterRowTitle,
+                          isPosterDark && styles.posterTextDark,
+                        ]}
+                      >
+                        {item.event.title}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.posterRowCity,
+                          isPosterDark && styles.posterSubDark,
+                        ]}
+                      >
+                        {item.cityLabel}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+
+                {/* 5. Perforated Footer + Seal */}
+                <View style={styles.posterPerfWrap}>
+                  <View
+                    style={[
+                      styles.posterNotch,
+                      styles.posterNotchL,
+                      isPosterDark && styles.posterNotchDark,
+                    ]}
                   />
-                  <Pressable
-                    accessibilityLabel="下一页"
-                    onPress={() => {
-                      if (slide < TOTAL_SLIDES - 1) animateToSlide(slide + 1);
-                    }}
-                    style={styles.tapRight}
+                  <View
+                    style={[
+                      styles.posterPerfLine,
+                      isPosterDark && styles.posterPerfLineDark,
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.posterNotch,
+                      styles.posterNotchR,
+                      isPosterDark && styles.posterNotchDark,
+                    ]}
                   />
                 </View>
 
-                {/* CARD 01: COVER */}
-                {slide === 0 ? (
-                  <LinearGradient
-                    colors={['#131722', '#1E2538']}
-                    start={{ x: 0.1, y: 0 }}
-                    end={{ x: 0.9, y: 1 }}
-                    style={styles.coverCard}
-                  >
-                    {coverSurface ? (
-                      <SmoothImage
-                        source={
-                          coverSurface.hasUserPhoto && !coverFailed
-                            ? coverSurface.source
-                            : coverSurface.fallbackSource
-                        }
-                        onError={
-                          coverSurface.hasUserPhoto
-                            ? () => setCoverFailed(true)
-                            : undefined
-                        }
-                        style={styles.coverBgImage}
-                      />
-                    ) : null}
-                    <LinearGradient
-                      colors={[
-                        'rgba(19,23,34,0.62)',
-                        'rgba(19,23,34,0.74)',
-                        'rgba(19,23,34,0.96)',
+                <View style={styles.posterFooter}>
+                  <View style={styles.posterFooterLeft}>
+                    <Text
+                      style={[
+                        styles.posterFooterLabel,
+                        isPosterDark && styles.posterSubDark,
                       ]}
-                      locations={[0, 0.45, 1]}
-                      style={StyleSheet.absoluteFill}
-                      pointerEvents="none"
-                    />
-
-                    <View style={styles.mastheadRow}>
-                      <Text style={styles.mastheadDark}>
-                        {`FLASHGUIDE · ${coverYearText}`}
-                      </Text>
-                      <Text style={styles.mastheadDark}>{cardIndexLabel}</Text>
-                    </View>
-
-                    <View style={styles.coverCenter}>
-                      <Text style={styles.archetypePill}>
-                        {summary.archetypeTitle}
-                      </Text>
-                      <Text style={styles.coverYearDisplay}>
-                        {coverYearText}
-                      </Text>
-                    </View>
-
-                    <View style={styles.coverBottom}>
-                      <View style={styles.coverStatsCol}>
-                        <Text style={styles.coverStatsLine}>
-                          {`${summary.totalEvents} 场现场 · ${summary.uniqueCities} 座城市 · ${summary.tripCount} 趟远征`}
-                        </Text>
-                        {summary.maxEventsInTrip >= 2 ? (
-                          <Text style={styles.coverSubStat}>
-                            {`单趟最多连看 ${summary.maxEventsInTrip} 场`}
-                          </Text>
-                        ) : summary.topCity ? (
-                          <Text style={styles.coverSubStat}>
-                            {`巡礼足迹 · ${summary.topCity}`}
-                          </Text>
-                        ) : null}
-                      </View>
-                      <View style={styles.coverSeal}>
-                        <Text style={styles.coverSealText}>済</Text>
-                      </View>
-                    </View>
-                  </LinearGradient>
-                ) : null}
-
-                {/* CARD 02: ATLAS & RHYTHM */}
-                {slide === 1 ? (
-                  <View style={styles.atlasCard}>
-                    <View style={styles.mastheadRow}>
-                      <Text style={styles.mastheadLight}>
-                        {`ATLAS · ${coverYearText}`}
-                      </Text>
-                      <Text style={styles.mastheadLight}>{cardIndexLabel}</Text>
-                    </View>
-
-                    <View style={styles.miniMapBox}>
-                      <Svg
-                        width="100%"
-                        height="100%"
-                        viewBox="0 0 340 340"
-                        preserveAspectRatio="xMidYMid meet"
-                        pointerEvents="none"
-                      >
-                        <G transform="translate(0, 2.5)">
-                          <Path
-                            d={JAPAN_ISLAND_PATHS.hokkaido}
-                            fill="rgba(15,23,42,0.06)"
-                          />
-                          <Path
-                            d={JAPAN_ISLAND_PATHS.honshu}
-                            fill="rgba(15,23,42,0.06)"
-                          />
-                          <Path
-                            d={JAPAN_ISLAND_PATHS.shikoku}
-                            fill="rgba(15,23,42,0.06)"
-                          />
-                          <Path
-                            d={JAPAN_ISLAND_PATHS.kyushu}
-                            fill="rgba(15,23,42,0.06)"
-                          />
-                          <Path
-                            d={JAPAN_ISLAND_PATHS.okinawa}
-                            fill="rgba(15,23,42,0.06)"
-                          />
-                        </G>
-                        <Path
-                          d={JAPAN_ISLAND_PATHS.hokkaido}
-                          fill="#FFFFFF"
-                          stroke="rgba(18,20,27,0.08)"
-                          strokeWidth={0.9}
-                        />
-                        <Path
-                          d={JAPAN_ISLAND_PATHS.honshu}
-                          fill="#FFFFFF"
-                          stroke="rgba(18,20,27,0.08)"
-                          strokeWidth={0.9}
-                        />
-                        <Path
-                          d={JAPAN_ISLAND_PATHS.shikoku}
-                          fill="#FFFFFF"
-                          stroke="rgba(18,20,27,0.08)"
-                          strokeWidth={0.9}
-                        />
-                        <Path
-                          d={JAPAN_ISLAND_PATHS.kyushu}
-                          fill="#FFFFFF"
-                          stroke="rgba(18,20,27,0.08)"
-                          strokeWidth={0.9}
-                        />
-                        <Path
-                          d={OKINAWA_BRACKET_PATH}
-                          fill="none"
-                          stroke="rgba(18,20,27,0.1)"
-                          strokeWidth={0.8}
-                        />
-                        <Path
-                          d={JAPAN_ISLAND_PATHS.okinawa}
-                          fill="#FFFFFF"
-                          stroke="rgba(18,20,27,0.08)"
-                          strokeWidth={0.8}
-                        />
-                        {miniMapData.tripArcs.map((arc) => (
-                          <Path
-                            key={arc.id}
-                            d={arc.pathD}
-                            fill="none"
-                            stroke="rgba(18,20,27,0.28)"
-                            strokeWidth={1.3}
-                            strokeDasharray="3.5 3.8"
-                            strokeLinecap="round"
-                          />
-                        ))}
-                        {miniMapData.mappedPins.map((pin) => {
-                          const g = pin.geo!;
-                          const r = Math.min(7, 4.6 + (pin.totalCount - 1) * 0.9);
-                          return (
-                            <G key={pin.key}>
-                              <Circle
-                                cx={g.x}
-                                cy={g.y}
-                                r={r + 4.5}
-                                fill="rgba(196,67,54,0.14)"
-                              />
-                              <Circle
-                                cx={g.x}
-                                cy={g.y}
-                                r={r}
-                                fill={mineralGlaze.cinnabar}
-                                stroke="#FFFFFF"
-                                strokeWidth={1.8}
-                              />
-                            </G>
-                          );
-                        })}
-                      </Svg>
-                    </View>
-
-                    <Text numberOfLines={1} style={styles.cityLine}>
-                      {summary.cityBreakdown
-                        .slice(0, 4)
-                        .map((c) => `${c.city} ${c.count}`)
-                        .join(' · ')}
+                    >
+                      {summary.topVenues[0]
+                        ? `代表会场 · ${summary.topVenues[0].venue}`
+                        : `主要城市 · ${summary.topCity ?? '日本'}`}
                     </Text>
-
-                    {summary.totalEvents >= 3 ? (
-                      <View style={styles.rhythmWrap}>
-                        <Text style={styles.rhythmTitle}>{rhythmHeading}</Text>
-                        <View style={styles.barRow}>
-                          {summary.monthlyCounts.map((count, mIdx) => {
-                            const isPeak =
-                              hasSolePeakMonth &&
-                              count > 0 &&
-                              mIdx === summary.peakMonthIndex;
-                            const barH =
-                              count === 0
-                                ? 4
-                                : Math.max(12, Math.round((count / maxMonthVal) * 58));
-                            return (
-                              <View key={mIdx} style={styles.barCol}>
-                                <View style={styles.barTrack}>
-                                  <View
-                                    style={[
-                                      styles.barPill,
-                                      {
-                                        height: barH,
-                                        backgroundColor:
-                                          count === 0
-                                            ? '#DCE0E8'
-                                            : isPeak
-                                              ? mineralGlaze.cinnabar
-                                              : mineralGlaze.indigoInk,
-                                      },
-                                    ]}
-                                  />
-                                </View>
-                                <Text
-                                  style={[
-                                    styles.barLabel,
-                                    isPeak && styles.barLabelPeak,
-                                  ]}
-                                >
-                                  {mIdx + 1}
-                                </Text>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    ) : (
-                      <View style={styles.lowDataCard}>
-                        <Text style={styles.lowDataEyebrow}>年度精选驻足</Text>
-                        <Text style={styles.lowDataMain}>
-                          {summary.topVenue?.venue ?? summary.topCity ?? '日本现场'}
-                        </Text>
-                        <Text style={styles.lowDataSub}>
-                          {`共 ${summary.totalEvents} 场现场 · ${summary.uniqueCities} 座城市，少而珍贵`}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                ) : null}
-
-                {/* CARD 03: MOMENTS & MOOD */}
-                {slide === 2 ? (
-                  <View style={styles.momentsCard}>
-                    <View style={styles.mastheadRow}>
-                      <Text style={styles.mastheadLight}>
-                        {`MOMENTS · ${coverYearText}`}
-                      </Text>
-                      <Text style={styles.mastheadLight}>{cardIndexLabel}</Text>
-                    </View>
-
-                    <View style={styles.momentsGrid}>
-                      {summary.highlights[0] ? (
-                        <HighlightThumb event={summary.highlights[0]} primary />
-                      ) : null}
-                      {summary.highlights.length >= 2 ? (
-                        <View style={styles.subMomentRow}>
-                          {summary.highlights.slice(1, 3).map((ev) => (
-                            <HighlightThumb key={ev.id} event={ev} />
-                          ))}
-                        </View>
-                      ) : null}
-                    </View>
-
-                    <View style={styles.spectrumWrap}>
-                      <View style={styles.spectrumTrack}>
-                        {summary.categoryBreakdown.map((seg) => (
-                          <View
-                            key={seg.category}
-                            style={{
-                              flex: seg.count,
-                              backgroundColor: seg.color,
-                            }}
-                          />
-                        ))}
-                      </View>
-                      <Text numberOfLines={1} style={styles.spectrumCaption}>
-                        {[
-                          categorySummaryLabel,
-                          summary.topVenue
-                            ? summary.topVenue.count >= 2
-                              ? `最常抵达 ${summary.topVenue.venue} ×${summary.topVenue.count}`
-                              : `代表会场 ${summary.topVenue.venue}`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </Text>
-                    </View>
-                  </View>
-                ) : null}
-
-                {/* CARD 04: COMMEMORATIVE STUB */}
-                {slide === 3 ? (
-                  <View style={styles.stubOuterCard}>
-                    <View style={styles.mastheadRow}>
-                      <Text style={styles.mastheadLight}>
-                        {`ARCHIVE · ${coverYearText}`}
-                      </Text>
-                      <Text style={styles.mastheadLight}>{cardIndexLabel}</Text>
-                    </View>
-
-                    <View style={styles.ticketStub}>
-                      <View style={styles.ticketTop}>
-                        <Text style={styles.ticketHeading}>
-                          {scope === 'all'
-                            ? '日本巡礼总录'
-                            : `${scope} 年度巡礼存根`}
-                        </Text>
-                        <View style={styles.manifestList}>
-                          {visibleManifest.map((ev) => {
-                            const s = formatShortDate(ev.date);
-                            return (
-                              <View key={ev.id} style={styles.manifestRow}>
-                                <Text style={styles.manifestDate}>
-                                  {s.monthDay}
-                                </Text>
-                                <Text
-                                  numberOfLines={1}
-                                  style={styles.manifestTitle}
-                                >
-                                  {ev.title}
-                                </Text>
-                                <Text style={styles.manifestCity}>
-                                  {ev.city}
-                                </Text>
-                              </View>
-                            );
-                          })}
-                          {extraManifestCount > 0 ? (
-                            <Text style={styles.manifestMore}>
-                              {`+ 其余 ${extraManifestCount} 场`}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-
-                      {/* Perforated Midline + Notches */}
-                      <View style={styles.perfWrap}>
-                        <View style={[styles.stubNotch, styles.stubNotchL]} />
-                        <View style={styles.perfLine} />
-                        <View style={[styles.stubNotch, styles.stubNotchR]} />
-                      </View>
-
-                      <View style={styles.ticketBottom}>
-                        <View style={styles.ticketCodeCol}>
-                          <Text style={styles.archiveCode}>
-                            {summary.archiveCode}
-                          </Text>
-                          <Text style={styles.ticketSummaryMeta}>
-                            {`${summary.totalEvents} 场 · ${summary.uniqueCities} 城 · ${summary.tripCount} 趟`}
-                          </Text>
-                        </View>
-                        <View style={styles.stubSeal}>
-                          <Text style={styles.stubSealText}>済</Text>
-                        </View>
-                      </View>
-                    </View>
-
-                    <Text style={styles.privacyHint}>
-                      分享摘要不含私人备注与座位号
+                    <Text
+                      style={[
+                        styles.posterFooterSub,
+                        isPosterDark && styles.posterEyebrowDark,
+                      ]}
+                    >
+                      {`${summary.cadence.weekendPercent}% 周末赴约 · 不含私人备注与座位`}
                     </Text>
                   </View>
-                ) : null}
-              </Animated.View>
-            </View>
 
-            {/* Bottom Thumb Controls */}
+                  <View
+                    style={[
+                      styles.posterSeal,
+                      {
+                        backgroundColor: isPosterDark
+                          ? '#D94E40'
+                          : mineralGlaze.cinnabar,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.posterSealText}>済</Text>
+                  </View>
+                </View>
+              </LinearGradient>
+            </ScrollView>
+
+            {/* Poster Bottom Control Bar */}
             <View
               style={[
-                styles.bottomBar,
+                styles.posterBottomBar,
                 { paddingBottom: Math.max(insets.bottom, 16) + 4 },
               ]}
             >
-              <View style={styles.prevSlot}>
-                {slide > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="上一页"
-                    onPress={() => animateToSlide(slide - 1)}
-                    style={styles.prevOrb}
+              <View style={styles.themePills}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    haptics.selection();
+                    setPosterTheme('light');
+                  }}
+                  style={[
+                    styles.themeBtn,
+                    posterTheme === 'light' && styles.themeBtnActive,
+                  ]}
+                >
+                  <View style={[styles.themeDot, { backgroundColor: '#F3F5F8' }]} />
+                  <Text
+                    style={[
+                      styles.themeBtnText,
+                      posterTheme === 'light' && styles.themeBtnTextActive,
+                    ]}
                   >
-                    <View style={{ transform: [{ rotate: '180deg' }] }}>
-                      <AppIcon
-                        name="chevron-right"
-                        size={16}
-                        color={mineralInk.primary}
-                      />
-                    </View>
-                  </Pressable>
-                ) : null}
+                    白瓷
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    haptics.selection();
+                    setPosterTheme('dark');
+                  }}
+                  style={[
+                    styles.themeBtn,
+                    posterTheme === 'dark' && styles.themeBtnActive,
+                  ]}
+                >
+                  <View style={[styles.themeDot, { backgroundColor: '#171D2E' }]} />
+                  <Text
+                    style={[
+                      styles.themeBtnText,
+                      posterTheme === 'dark' && styles.themeBtnTextActive,
+                    ]}
+                  >
+                    深暮
+                  </Text>
+                </Pressable>
               </View>
 
-              <Text style={styles.counterText}>{`${slide + 1} / ${TOTAL_SLIDES}`}</Text>
-
-              {slide < TOTAL_SLIDES - 1 ? (
+              <View style={styles.posterActionGroup}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => animateToSlide(slide + 1)}
-                  style={styles.nextBtn}
-                >
-                  <Text style={styles.nextBtnText}>下一页</Text>
-                </Pressable>
-              ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={handleCopySummary}
+                  accessibilityLabel="复制年报文本摘要"
+                  onPress={handleShareOrCopy}
                   style={[
-                    styles.nextBtn,
-                    copied && styles.nextBtnCopied,
+                    styles.copyMiniOrb,
+                    copied && styles.copyMiniOrbDone,
                   ]}
                 >
                   <MorphIcon
                     from="copy"
                     to="check"
                     morphed={copied}
-                    size={14}
+                    size={15}
+                    fromColor={mineralInk.primary}
+                    toColor="#FFFFFF"
+                  />
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handleExportPoster}
+                  style={[styles.shareBtn, exported && styles.shareBtnCopied]}
+                >
+                  <MorphIcon
+                    from="download"
+                    to="check"
+                    morphed={exported}
+                    size={15}
                     fromColor="#FFFFFF"
                     toColor="#FFFFFF"
                   />
-                  <Text style={styles.nextBtnText}>
-                    {copied ? '已复制' : '复制年度总结'}
+                  <Text style={styles.shareBtnText}>
+                    {exported
+                      ? '已保存'
+                      : Platform.OS === 'web'
+                        ? '保存海报'
+                        : '导出年报'}
                   </Text>
                 </Pressable>
-              )}
+              </View>
             </View>
-          </>
-        )}
-      </View>
-    </BottomSheet>
+          </View>
+        </>
+      )}
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexShrink: 1,
+  rootOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: mineralCanvas.canvas,
+    zIndex: 38,
   },
-  header: {
+  flex1: {
+    flex: 1,
+  },
+  hiddenTab: {
+    display: 'none',
+  },
+  topBar: {
+    height: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.page,
-    paddingTop: 10,
-    paddingBottom: 10,
   },
-  yearBtn: {
+  topLeft: {
+    minWidth: 72,
+    alignItems: 'flex-start',
+  },
+  topRight: {
+    minWidth: 72,
+    alignItems: 'flex-end',
+  },
+  yearTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radii.pill,
-    backgroundColor: mineralCanvas.recessedOnSheet,
+    backgroundColor: mineralCanvas.recessedOnCanvas,
     ...(Platform.OS === 'web'
       ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
       : null),
   },
-  yearBtnText: {
-    fontSize: 15,
+  yearTriggerText: {
+    fontSize: 13.5,
     fontWeight: '700',
     color: mineralInk.primary,
     fontVariant: ['tabular-nums'],
   },
-  headerActions: {
+  modeTrack: {
+    width: 118,
+    height: 32,
     flexDirection: 'row',
+    position: 'relative',
+    backgroundColor: mineralCanvas.recessedOnCanvas,
+    borderRadius: radii.pill,
+    padding: 3,
+  },
+  modeBtn: {
+    flex: 1,
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
+    zIndex: 1,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+      : null),
+  },
+  modeLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+  },
+  modeLabelActive: {
+    color: mineralInk.primary,
+  },
+  closeOrb: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: mineralCanvas.recessedOnCanvas,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+      : null),
   },
   yearChipsWrap: {
-    marginBottom: 8,
+    maxHeight: 42,
+    flexGrow: 0,
   },
   yearChips: {
     paddingHorizontal: spacing.page,
+    paddingBottom: 8,
     gap: 8,
   },
-  progressRow: {
-    flexDirection: 'row',
-    gap: 6,
+  chronicleScroll: {
     paddingHorizontal: spacing.page,
-    marginBottom: 12,
+    paddingTop: 6,
+    gap: 14,
   },
-  progressHit: {
-    flex: 1,
-    paddingVertical: 4,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
-  },
-  progressBar: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(18,20,27,0.12)',
-  },
-  progressBarPast: {
-    backgroundColor: 'rgba(18,20,27,0.42)',
-  },
-  progressBarActive: {
-    backgroundColor: mineralInk.primary,
-  },
-  stageWrap: {
-    flexShrink: 1,
-    paddingHorizontal: spacing.page,
-    marginBottom: 14,
-  },
-  stageCardOuter: {
-    position: 'relative',
-    width: '100%',
-    borderRadius: 26,
+  // Masthead
+  mastheadCard: {
+    borderRadius: 24,
+    padding: 20,
     overflow: 'hidden',
-    ...shadows.surfaceCard,
+    gap: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
-  tapZones: {
+  mastheadBgImg: {
     ...StyleSheet.absoluteFill,
-    flexDirection: 'row',
-    zIndex: 4,
+    opacity: 0.24,
   },
-  tapLeft: {
-    width: '28%',
-    height: '100%',
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
-  },
-  tapRight: {
-    width: '72%',
-    height: '100%',
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
-  },
-  mastheadRow: {
+  mastheadTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  mastheadDark: {
-    ...typeScale.telemetry,
-    fontSize: 10.5,
-    letterSpacing: 1.5,
-    color: 'rgba(255,255,255,0.68)',
-  },
-  mastheadLight: {
-    ...typeScale.telemetry,
-    fontSize: 10.5,
-    letterSpacing: 1.5,
-    color: mineralInk.tertiary,
-  },
-  // Card 01
-  coverCard: {
-    flex: 1,
-    padding: 24,
-    justifyContent: 'space-between',
-  },
-  coverBgImage: {
-    ...StyleSheet.absoluteFill,
-    opacity: 0.44,
-  },
-  coverCenter: {
     alignItems: 'flex-start',
-    gap: 8,
   },
-  archetypePill: {
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 1.6,
-    color: 'rgba(255,255,255,0.78)',
-  },
-  coverYearDisplay: {
-    fontSize: 68,
-    fontWeight: '300',
-    color: 'rgba(255,255,255,0.92)',
-    letterSpacing: -2.4,
-    fontVariant: ['tabular-nums'],
-    lineHeight: 74,
-  },
-  coverBottom: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  coverStatsCol: {
-    flex: 1,
+  mastheadTitleCol: {
     gap: 4,
   },
-  coverStatsLine: {
-    fontSize: 14,
+  mastheadEyebrow: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    color: 'rgba(255,255,255,0.62)',
+  },
+  mastheadYearLine: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 10,
+  },
+  mastheadYear: {
+    fontSize: 50,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -1.8,
+    fontVariant: ['tabular-nums'],
+    lineHeight: 54,
+  },
+  archetypeBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  archetypeText: {
+    fontSize: 11.5,
     fontWeight: '600',
     color: 'rgba(255,255,255,0.88)',
-    fontVariant: ['tabular-nums'],
   },
-  coverSubStat: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.64)',
-    fontVariant: ['tabular-nums'],
-  },
-  coverSeal: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  solidSeal: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: mineralGlaze.cinnabar,
     alignItems: 'center',
     justifyContent: 'center',
     transform: [{ rotate: '-6deg' }],
   },
-  coverSealText: {
+  solidSealText: {
     ...typeScale.sealGlyph,
-    fontSize: 22,
+    fontSize: 18,
     color: '#FFF9F7',
   },
-  // Card 02
-  atlasCard: {
+  telemetryStrip: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255,255,255,0.075)',
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  telemetryCell: {
     flex: 1,
-    backgroundColor: mineralCanvas.canvas,
-    padding: 22,
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 2,
   },
-  miniMapBox: {
-    flex: 1,
-    marginVertical: 6,
-    maxHeight: 220,
-  },
-  cityLine: {
-    ...typeScale.telemetry,
-    fontSize: 12,
-    color: mineralInk.secondary,
-    marginBottom: 8,
-  },
-  rhythmWrap: {
-    gap: 8,
-  },
-  rhythmTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: mineralInk.primary,
+  telemetryValue: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
   },
-  barRow: {
+  telemetryLabel: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.58)',
+  },
+  // Bento Cards
+  bentoCard: {
+    backgroundColor: mineralCanvas.surfacePure,
+    borderRadius: 22,
+    padding: 18,
+    gap: 14,
+    ...shadows.surfaceCard,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+      : null),
+  },
+  bentoHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  bentoTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+  },
+  bentoTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: mineralInk.primary,
+  },
+  bentoMeta: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: mineralInk.tertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  expandHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
+  expandHintText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+  },
+  mapSeaWell: {
+    width: '100%',
+    height: 196,
+    backgroundColor: '#E5E9F1',
+    borderRadius: 16,
+    overflow: 'hidden',
+    padding: 4,
+  },
+  cityRankList: {
+    gap: 9,
+  },
+  rankRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  rankName: {
+    width: 44,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: mineralInk.primary,
+  },
+  rankTrack: {
+    flex: 1,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+    overflow: 'hidden',
+  },
+  rankFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  rankValue: {
+    minWidth: 68,
+    textAlign: 'right',
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  // Month bars
+  bentoPeakText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  bentoPeakHot: {
+    color: mineralGlaze.cinnabar,
+  },
+  monthBarRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    height: 78,
-    gap: 4,
+    height: 98,
+    gap: 3,
   },
-  barCol: {
+  monthBarCol: {
     flex: 1,
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
-  barTrack: {
+  monthCountText: {
+    height: 14,
+    fontSize: 10,
+    fontWeight: '700',
+    color: mineralGlaze.indigoInk,
+    fontVariant: ['tabular-nums'],
+  },
+  monthCountEmpty: {
+    opacity: 0,
+  },
+  monthCountPeak: {
+    color: mineralGlaze.cinnabar,
+  },
+  monthBarTrack: {
     height: 60,
     justifyContent: 'flex-end',
   },
-  barPill: {
-    width: 8,
-    borderRadius: 4,
+  monthBarPill: {
+    width: 10,
+    borderRadius: 5,
   },
-  barLabel: {
+  monthLabelText: {
     fontSize: 10,
+    fontWeight: '500',
     color: mineralInk.tertiary,
     fontVariant: ['tabular-nums'],
   },
-  barLabelPeak: {
+  monthLabelPeak: {
     color: mineralGlaze.cinnabar,
     fontWeight: '700',
   },
-  lowDataCard: {
-    backgroundColor: mineralCanvas.surfacePure,
-    borderRadius: 18,
-    padding: 16,
-    gap: 4,
+  seasonStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: mineralCanvas.recessedOnWhite,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
-  lowDataEyebrow: {
-    fontSize: 11,
-    fontWeight: '600',
+  seasonItems: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  seasonText: {
+    fontSize: 11.5,
     color: mineralInk.tertiary,
-    letterSpacing: 0.6,
+    fontWeight: '500',
   },
-  lowDataMain: {
-    fontSize: 17,
+  seasonCount: {
     fontWeight: '700',
     color: mineralInk.primary,
+    fontVariant: ['tabular-nums'],
   },
-  lowDataSub: {
-    fontSize: 12.5,
+  seasonCountHot: {
+    color: mineralGlaze.indigoInk,
+  },
+  weekendText: {
+    fontSize: 11,
+    fontWeight: '600',
     color: mineralInk.secondary,
     fontVariant: ['tabular-nums'],
   },
-  // Card 03
-  momentsCard: {
-    flex: 1,
-    backgroundColor: mineralCanvas.surfacePure,
-    padding: 22,
-    justifyContent: 'space-between',
-    gap: 14,
+  // Category & Mood
+  catList: {
+    gap: 9,
   },
-  momentsGrid: {
-    flex: 1,
-    gap: 10,
-  },
-  heroMoment: {
-    flex: 1.4,
-    borderRadius: 16,
-    overflow: 'hidden',
-    padding: 14,
-    justifyContent: 'space-between',
-    backgroundColor: '#1E2538',
-  },
-  subMomentRow: {
-    flex: 1,
+  catNameWrap: {
+    width: 48,
     flexDirection: 'row',
-    gap: 10,
-  },
-  subMoment: {
-    flex: 1,
-    borderRadius: 14,
-    overflow: 'hidden',
-    padding: 11,
-    justifyContent: 'space-between',
-    backgroundColor: '#1E2538',
-  },
-  momentTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
     gap: 6,
   },
-  momentDate: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.82)',
-    fontVariant: ['tabular-nums'],
+  catDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
-  momentMood: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.9)',
-  },
-  momentBottom: {
-    gap: 3,
-  },
-  momentTitlePrimary: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  momentTitleSub: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  momentQuote: {
-    fontSize: 11.5,
-    color: 'rgba(255,255,255,0.82)',
-    lineHeight: 16,
-  },
-  spectrumWrap: {
-    gap: 8,
-  },
-  spectrumTrack: {
-    flexDirection: 'row',
-    height: 6,
-    borderRadius: 3,
-    overflow: 'hidden',
-    gap: 2,
-  },
-  spectrumCaption: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: mineralInk.secondary,
-    fontVariant: ['tabular-nums'],
-  },
-  // Card 04
-  stubOuterCard: {
-    flex: 1,
-    backgroundColor: mineralCanvas.canvas,
-    padding: 20,
-    justifyContent: 'space-between',
-  },
-  ticketStub: {
-    backgroundColor: mineralCanvas.surfacePure,
-    borderRadius: 22,
-    marginVertical: 8,
-    overflow: 'hidden',
-    ...shadows.surfaceCard,
-  },
-  ticketTop: {
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 14,
-    gap: 12,
-  },
-  ticketHeading: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: mineralInk.primary,
-    fontVariant: ['tabular-nums'],
-  },
-  manifestList: {
-    gap: 8,
-  },
-  manifestRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  manifestDate: {
-    width: 40,
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralInk.tertiary,
-    fontVariant: ['tabular-nums'],
-  },
-  manifestTitle: {
-    flex: 1,
+  catName: {
     fontSize: 12.5,
     fontWeight: '600',
     color: mineralInk.primary,
   },
-  manifestCity: {
+  moodWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingTop: 2,
+  },
+  moodPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
+  moodPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: mineralInk.primary,
+  },
+  moodPillCount: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: mineralInk.tertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  // Duo Bento D
+  duoRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  duoCard: {
+    flex: 1,
+    backgroundColor: mineralCanvas.surfacePure,
+    borderRadius: 20,
+    padding: 16,
+    gap: 6,
+    ...shadows.surfaceCard,
+  },
+  duoEyebrow: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: mineralInk.tertiary,
+  },
+  duoMainTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: mineralInk.primary,
+    lineHeight: 20,
+  },
+  duoMainNum: {
+    fontSize: 20,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  duoSub: {
+    fontSize: 11.5,
+    color: mineralInk.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  // Full Chronicle Timeline
+  chronicleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+  },
+  chronicleTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+  },
+  sectionHeading: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: mineralInk.primary,
+  },
+  sectionCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: mineralInk.tertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  groupSwitch: {
+    flexDirection: 'row',
+    backgroundColor: mineralCanvas.recessedOnCanvas,
+    borderRadius: radii.pill,
+    padding: 2,
+  },
+  groupBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+      : null),
+  },
+  groupBtnActive: {
+    backgroundColor: mineralCanvas.surfacePure,
+    ...shadows.segmentedThumb,
+  },
+  groupBtnText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: mineralInk.tertiary,
+  },
+  groupBtnTextActive: {
+    color: mineralInk.primary,
+  },
+  filterRail: {
+    gap: 7,
+    alignItems: 'center',
+    paddingVertical: 2,
+  },
+  filterSep: {
+    width: 1,
+    height: 16,
+    backgroundColor: 'rgba(18,20,27,0.12)',
+    marginHorizontal: 2,
+  },
+  filterEmptyBox: {
+    paddingVertical: 30,
+    alignItems: 'center',
+  },
+  filterEmptyText: {
+    fontSize: 13,
+    color: mineralInk.tertiary,
+  },
+  groupBlock: {
+    gap: 8,
+    marginTop: 2,
+  },
+  groupHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  groupTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: mineralInk.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  groupSubtitle: {
+    fontSize: 11.5,
+    color: mineralInk.tertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  stripList: {
+    gap: 10,
+  },
+  ticketStripCard: {
+    flexDirection: 'row',
+    backgroundColor: mineralCanvas.surfacePure,
+    borderRadius: 18,
+    padding: 12,
+    gap: 12,
+    ...shadows.surfaceCard,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+      : null),
+  },
+  ticketStripPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.988 }],
+  },
+  thumbBox: {
+    width: 60,
+    height: 76,
+    borderRadius: 12,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1E2538',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(18,20,27,0.06)',
+  },
+  thumbDay: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.82)',
+    fontVariant: ['tabular-nums'],
+  },
+  stripBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+    justifyContent: 'center',
+  },
+  stripTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  stripDateText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: mineralInk.tertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  hollowSealOuter: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: 'rgba(196,67,54,0.52)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '-6deg' }],
+  },
+  hollowSealInner: {
+    width: 17,
+    height: 17,
+    borderRadius: 8.5,
+    borderWidth: 0.6,
+    borderColor: 'rgba(196,67,54,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hollowSealText: {
+    ...typeScale.sealGlyph,
+    fontSize: 10,
+    color: mineralGlaze.cinnabar,
+  },
+  stripTitle: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: mineralInk.primary,
+    lineHeight: 19,
+  },
+  stripMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  stripVenue: {
+    flex: 1,
     fontSize: 11.5,
     color: mineralInk.secondary,
   },
-  manifestMore: {
-    fontSize: 11.5,
-    color: mineralInk.tertiary,
+  stripMoodTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
+  stripMoodText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
+  },
+  quoteRow: {
+    flexDirection: 'row',
+    gap: 7,
     marginTop: 2,
+    alignItems: 'stretch',
   },
-  perfWrap: {
-    position: 'relative',
-    height: 18,
+  quoteBar: {
+    width: 2,
+    borderRadius: 1,
+    backgroundColor: '#DDE1E9',
+  },
+  quoteText: {
+    flex: 1,
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: mineralInk.secondary,
+  },
+  // Poster Mode
+  posterScroll: {
+    flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: spacing.page,
+    paddingTop: 8,
+    paddingBottom: 16,
   },
-  perfLine: {
+  posterCard: {
+    borderRadius: 24,
+    padding: 22,
+    overflow: 'hidden',
+    gap: 16,
+  },
+  posterCardLightShadow: {
+    ...shadows.surfaceCard,
+  },
+  posterCardDarkEdge: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  posterMasthead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  posterEyebrow: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+    color: mineralInk.tertiary,
+  },
+  posterCode: {
+    ...typeScale.telemetry,
+    fontSize: 10.5,
+    letterSpacing: 1.1,
+    color: mineralInk.tertiary,
+  },
+  posterEyebrowDark: {
+    color: 'rgba(255,255,255,0.48)',
+  },
+  posterHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  posterHeroLeft: {
+    flex: 1,
+    gap: 4,
+  },
+  posterYear: {
+    fontSize: 44,
+    fontWeight: '800',
+    letterSpacing: -1.6,
+    color: mineralInk.primary,
+    fontVariant: ['tabular-nums'],
+    lineHeight: 48,
+  },
+  posterArchetype: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+  },
+  posterMiniStats: {
+    marginTop: 8,
+    gap: 2,
+  },
+  posterStatLine: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: mineralInk.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  posterStatSub: {
+    fontSize: 11,
+    color: mineralInk.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  posterTextDark: {
+    color: '#FFFFFF',
+  },
+  posterSubDark: {
+    color: 'rgba(255,255,255,0.72)',
+  },
+  posterMapFrame: {
+    width: 116,
+    height: 116,
+    borderRadius: 16,
+    overflow: 'hidden',
+    padding: 4,
+  },
+  posterMapFrameLight: {
+    backgroundColor: '#E5E9F1',
+  },
+  posterMapFrameDark: {
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  posterWaveRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    height: 28,
+    paddingHorizontal: 2,
+  },
+  posterWaveCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  posterManifest: {
+    gap: 7,
+    paddingTop: 2,
+  },
+  posterManifestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  posterRowDate: {
+    width: 38,
+    fontSize: 11,
+    fontWeight: '600',
+    color: mineralInk.tertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  posterRowTitle: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: mineralInk.primary,
+  },
+  posterRowCity: {
+    fontSize: 11,
+    color: mineralInk.secondary,
+  },
+  posterPerfWrap: {
+    position: 'relative',
+    height: 16,
+    justifyContent: 'center',
+    marginHorizontal: -22,
+    paddingHorizontal: 16,
+  },
+  posterPerfLine: {
     borderBottomWidth: 1,
     borderStyle: 'dashed',
-    borderColor: 'rgba(18,20,27,0.12)',
+    borderColor: 'rgba(18,20,27,0.14)',
   },
-  stubNotch: {
+  posterPerfLineDark: {
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  posterNotch: {
     position: 'absolute',
     width: 16,
     height: 16,
     borderRadius: 8,
     backgroundColor: mineralCanvas.canvas,
-    top: 1,
+    top: 0,
   },
-  stubNotchL: {
+  posterNotchDark: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    top: 2,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+  },
+  posterNotchL: {
     left: -8,
   },
-  stubNotchR: {
+  posterNotchR: {
     right: -8,
   },
-  ticketBottom: {
+  posterFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 16,
+    gap: 12,
   },
-  ticketCodeCol: {
-    gap: 2,
+  posterFooterLeft: {
+    flex: 1,
+    gap: 3,
   },
-  archiveCode: {
-    ...typeScale.telemetry,
-    fontSize: 11.5,
-    letterSpacing: 1.1,
+  posterFooterLabel: {
+    fontSize: 12,
+    fontWeight: '600',
     color: mineralInk.primary,
-    fontWeight: '700',
   },
-  ticketSummaryMeta: {
-    fontSize: 11.5,
+  posterFooterSub: {
+    fontSize: 10.5,
     color: mineralInk.tertiary,
-    fontVariant: ['tabular-nums'],
   },
-  stubSeal: {
+  posterSeal: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: mineralGlaze.cinnabar,
     alignItems: 'center',
     justifyContent: 'center',
     transform: [{ rotate: '-8deg' }],
   },
-  stubSealText: {
+  posterSealText: {
     ...typeScale.sealGlyph,
     fontSize: 19,
     color: '#FFF9F7',
   },
-  privacyHint: {
-    textAlign: 'center',
-    fontSize: 11,
-    color: mineralInk.tertiary,
-  },
-  // Bottom Controls
-  bottomBar: {
+  // Poster Bottom Bar
+  posterBottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.page,
+    paddingTop: 10,
+    backgroundColor: mineralCanvas.canvas,
   },
-  prevSlot: {
-    width: 44,
-    alignItems: 'flex-start',
+  themePills: {
+    flexDirection: 'row',
+    gap: 8,
   },
-  prevOrb: {
-    width: 38,
+  themeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
     height: 38,
-    borderRadius: 19,
-    backgroundColor: mineralCanvas.recessedOnSheet,
+    borderRadius: radii.pill,
+    backgroundColor: mineralCanvas.recessedOnCanvas,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+      : null),
+  },
+  themeBtnActive: {
+    backgroundColor: mineralCanvas.surfacePure,
+    ...shadows.segmentedThumb,
+  },
+  themeDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(18,20,27,0.2)',
+  },
+  themeBtnText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+  },
+  themeBtnTextActive: {
+    color: mineralInk.primary,
+  },
+  posterActionGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  copyMiniOrb: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: mineralCanvas.recessedOnCanvas,
     alignItems: 'center',
     justifyContent: 'center',
     ...(Platform.OS === 'web'
       ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
       : null),
   },
-  counterText: {
-    ...typeScale.telemetry,
-    fontSize: 12,
-    color: mineralInk.secondary,
+  copyMiniOrbDone: {
+    backgroundColor: mineralGlaze.emeraldDot,
   },
-  nextBtn: {
+  shareBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1448,23 +2458,24 @@ const styles = StyleSheet.create({
       ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
       : null),
   },
-  nextBtnCopied: {
+  shareBtnCopied: {
     backgroundColor: mineralGlaze.emeraldDot,
   },
-  nextBtnText: {
+  shareBtnText: {
     fontSize: 13.5,
     fontWeight: '600',
     color: '#FFFFFF',
   },
   // Empty state
-  emptyBody: {
+  emptyWrap: {
+    flex: 1,
+    justifyContent: 'center',
     paddingHorizontal: spacing.page,
-    paddingTop: 12,
   },
-  emptyStub: {
+  emptyCard: {
     backgroundColor: mineralCanvas.surfacePure,
     borderRadius: 26,
-    paddingVertical: 44,
+    paddingVertical: 48,
     paddingHorizontal: 24,
     alignItems: 'center',
     gap: 12,
@@ -1497,11 +2508,11 @@ const styles = StyleSheet.create({
     color: 'rgba(196,67,54,0.44)',
   },
   emptyYear: {
-    fontSize: 32,
-    fontWeight: '300',
+    fontSize: 34,
+    fontWeight: '800',
     color: mineralInk.primary,
     fontVariant: ['tabular-nums'],
-    letterSpacing: -0.8,
+    letterSpacing: -1,
   },
   emptyTitle: {
     fontSize: 15,
@@ -1515,7 +2526,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
-  emptyActions: {
+  emptyAction: {
     marginTop: 8,
   },
 });

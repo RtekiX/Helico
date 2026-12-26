@@ -1,19 +1,44 @@
 import { EventItem } from '../types/event';
-import { clusterEventsIntoTrips } from '../utils/trips';
+import { formatShortDate, parseDateParts } from '../utils/date';
+import { clusterEventsIntoTrips, formatCitiesLabel } from '../utils/trips';
 
 export type MapFilterScope = 'all' | 'attended' | 'upcoming';
 export type MapRegionKey = 'all' | 'kanto' | 'kansai';
+
+export type JapanMacroRegion =
+  | 'hokkaido'
+  | 'tohoku'
+  | 'kanto'
+  | 'chubu'
+  | 'kansai'
+  | 'chugoku_shikoku'
+  | 'kyushu_okinawa';
+
+export const JAPAN_MACRO_REGION_META: Record<
+  JapanMacroRegion,
+  { label: string; shortLabel: string; order: number }
+> = {
+  hokkaido: { label: '北海道', shortLabel: '北海道', order: 1 },
+  tohoku: { label: '东北', shortLabel: '东北', order: 2 },
+  kanto: { label: '关东', shortLabel: '关东', order: 3 },
+  chubu: { label: '中部', shortLabel: '中部', order: 4 },
+  kansai: { label: '关西', shortLabel: '关西', order: 5 },
+  chugoku_shikoku: { label: '中国・四国', shortLabel: '中四国', order: 6 },
+  kyushu_okinawa: { label: '九州・冲绳', shortLabel: '九州冲绳', order: 7 },
+};
 
 export interface CityGeo {
   key: string;
   label: string;
   aliases: string[];
+  /** True WGS-84 coordinates used for Haversine inter-city distance */
+  lat: number;
+  lon: number;
   /** Projected SVG coords inside 340×340 viewBox */
   x: number;
   y: number;
-  /** Slight visual separation for dense metro clusters in regional view */
   region: 'kanto' | 'kansai' | 'other';
-  /** Fixed quadrant label offsets in regional zoom so names never collide */
+  macroRegion: JapanMacroRegion;
   labelDx: number;
   labelDy: number;
   labelAnchor: 'start' | 'middle' | 'end';
@@ -23,7 +48,6 @@ export interface MapViewBoxConfig {
   key: MapRegionKey;
   label: string;
   viewBox: string;
-  /** Scale factor relative to 340-wide base viewBox so strokes/pins stay optically crisp */
   zoom: number;
 }
 
@@ -73,7 +97,6 @@ function buildClosedPath(coords: [number, number][]): string {
   return `${d} Z`;
 }
 
-// Simplified, accurate geographic coastline polygons for editorial ceramic relief cartography
 const HOKKAIDO_COORDS: [number, number][] = [
   [140.0, 41.5],
   [140.5, 42.1],
@@ -94,41 +117,38 @@ const HOKKAIDO_COORDS: [number, number][] = [
 ];
 
 const HONSHU_COORDS: [number, number][] = [
-  // Aomori north
   [140.2, 41.2],
   [141.4, 41.4],
-  // Pacific east coast going south
   [141.9, 40.2],
   [141.9, 39.2],
   [141.3, 38.3],
   [141.0, 37.2],
   [140.6, 36.2],
-  [140.9, 35.7], // Choshi
-  [140.3, 35.0], // Chiba/Boso
-  [139.8, 35.5], // Tokyo Bay
-  [139.1, 34.7], // Izu
-  [138.3, 34.9], // Shizuoka
-  [137.1, 34.6], // Atsumi
-  [136.8, 34.2], // Kii east
-  [135.8, 33.45], // Wakayama south
-  [135.1, 34.2], // Osaka bay south
-  [135.5, 34.65], // Osaka
-  [134.8, 34.75], // Kobe/Akashi
-  [133.5, 34.45], // Okayama
-  [132.2, 34.15], // Hiroshima
-  [131.0, 33.95], // Shimonoseki
-  // Sea of Japan coast going northeast
+  [140.9, 35.7],
+  [140.3, 35.0],
+  [139.8, 35.5],
+  [139.1, 34.7],
+  [138.3, 34.9],
+  [137.1, 34.6],
+  [136.8, 34.2],
+  [135.8, 33.45],
+  [135.1, 34.2],
+  [135.5, 34.65],
+  [134.8, 34.75],
+  [133.5, 34.45],
+  [132.2, 34.15],
+  [131.0, 33.95],
   [131.5, 34.6],
-  [132.8, 35.4], // Shimane
-  [134.2, 35.6], // Tottori
-  [135.4, 35.7], // Tango
-  [136.1, 36.1], // Fukui
-  [136.7, 36.9], // Ishikawa/Noto
-  [137.3, 36.8], // Toyama
-  [138.3, 37.2], // Niigata south
-  [139.2, 38.2], // Niigata north
-  [139.8, 39.1], // Yamagata
-  [139.9, 40.3], // Akita
+  [132.8, 35.4],
+  [134.2, 35.6],
+  [135.4, 35.7],
+  [136.1, 36.1],
+  [136.7, 36.9],
+  [137.3, 36.8],
+  [138.3, 37.2],
+  [139.2, 38.2],
+  [139.8, 39.1],
+  [139.9, 40.3],
   [139.9, 41.1],
 ];
 
@@ -154,7 +174,6 @@ const KYUSHU_COORDS: [number, number][] = [
   [130.2, 33.7],
 ];
 
-// Okinawa placed as an inset in top-left Sea of Japan negative space
 const OKINAWA_INSET_PATH =
   'M 42 74 Q 44 68 50 61 Q 54 55 59 47 Q 62 42 66 38 Q 68 41 64 47 Q 58 55 54 63 Q 50 71 45 76 Z';
 
@@ -168,6 +187,17 @@ export const JAPAN_ISLAND_PATHS = {
 
 export const OKINAWA_BRACKET_PATH = 'M 22 86 L 78 86 L 78 24';
 
+export type IslandKey = 'hokkaido' | 'honshu' | 'shikoku' | 'kyushu' | 'okinawa';
+export type IslandTintStatus = 'none' | 'upcoming' | 'attended' | 'attended_dense';
+
+function resolveIslandForCity(city: CityGeo): IslandKey {
+  if (city.macroRegion === 'hokkaido') return 'hokkaido';
+  if (city.key === 'okinawa') return 'okinawa';
+  if (city.macroRegion === 'kyushu_okinawa') return 'kyushu';
+  if (city.key === 'takamatsu') return 'shikoku';
+  return 'honshu';
+}
+
 function makeCity(
   key: string,
   label: string,
@@ -175,6 +205,7 @@ function makeCity(
   lon: number,
   lat: number,
   region: CityGeo['region'],
+  macroRegion: JapanMacroRegion,
   labelDx = 0,
   labelDy = -8,
   labelAnchor: CityGeo['labelAnchor'] = 'middle',
@@ -186,47 +217,51 @@ function makeCity(
     key,
     label,
     aliases,
+    lat,
+    lon,
     x: xOverride ?? px,
     y: yOverride ?? py,
     region,
+    macroRegion,
     labelDx,
     labelDy,
     labelAnchor,
   };
 }
 
-// 20+ Japan event cities with subtle visual micro-separation in dense Kanto/Kansai zooms
 export const JAPAN_CITIES: CityGeo[] = [
-  makeCity('tokyo', '东京', ['东京', '東京', 'tokyo', '渋谷', '新宿', '池袋', '有明', 'お台場'], 139.69, 35.69, 'kanto', -8, -6, 'end', 202.5, 212.5),
-  makeCity('yokohama', '横滨', ['横滨', '横浜', 'yokohama'], 139.64, 35.44, 'kanto', -4, 11, 'middle', 199.5, 224.5),
-  makeCity('chiba', '千叶', ['千叶', '千葉', '幕张', '幕張', 'chiba'], 140.12, 35.61, 'kanto', 8, 3, 'start', 214.5, 215.5),
-  makeCity('saitama', '埼玉', ['埼玉', 'さいたま', 'saitama'], 139.65, 35.86, 'kanto', 0, -8, 'middle', 200.5, 200.5),
+  makeCity('tokyo', '东京', ['东京', '東京', 'tokyo', '渋谷', '新宿', '池袋', '有明', 'お台場'], 139.6917, 35.6895, 'kanto', 'kanto', -8, -6, 'end', 202.5, 212.5),
+  makeCity('yokohama', '横滨', ['横滨', '横浜', 'yokohama'], 139.638, 35.4437, 'kanto', 'kanto', -4, 11, 'middle', 199.5, 224.5),
+  makeCity('chiba', '千叶', ['千叶', '千葉', '幕张', '幕張', 'chiba'], 140.1233, 35.6074, 'kanto', 'kanto', 8, 3, 'start', 214.5, 215.5),
+  makeCity('saitama', '埼玉', ['埼玉', 'さいたま', 'saitama'], 139.6455, 35.8617, 'kanto', 'kanto', 0, -8, 'middle', 200.5, 200.5),
 
-  makeCity('osaka', '大阪', ['大阪', 'osaka'], 135.5, 34.69, 'kansai', 8, 8, 'start', 141.5, 232.0),
-  makeCity('kyoto', '京都', ['京都', 'kyoto'], 135.77, 35.01, 'kansai', 6, -7, 'start', 147.0, 220.0),
-  makeCity('kobe', '神户', ['神户', '神戸', 'kobe'], 135.2, 34.69, 'kansai', -7, 8, 'end', 129.5, 231.5),
-  makeCity('nara', '奈良', ['奈良', 'nara'], 135.8, 34.69, 'kansai', 8, 2, 'start', 152.5, 232.5),
+  makeCity('osaka', '大阪', ['大阪', 'osaka'], 135.5023, 34.6937, 'kansai', 'kansai', 8, 8, 'start', 141.5, 232.0),
+  makeCity('kyoto', '京都', ['京都', 'kyoto'], 135.7681, 35.0116, 'kansai', 'kansai', 6, -7, 'start', 147.0, 220.0),
+  makeCity('kobe', '神户', ['神户', '神戸', 'kobe'], 135.1955, 34.6901, 'kansai', 'kansai', -7, 8, 'end', 129.5, 231.5),
+  makeCity('nara', '奈良', ['奈良', 'nara'], 135.805, 34.6851, 'kansai', 'kansai', 8, 2, 'start', 152.5, 232.5),
 
-  makeCity('nagoya', '名古屋', ['名古屋', '愛知', '爱知', 'nagoya'], 136.91, 35.18, 'other'),
-  makeCity('shizuoka', '静冈', ['静冈', '静岡', 'shizuoka'], 138.38, 34.98, 'other'),
-  makeCity('nagano', '长野', ['长野', '長野', 'nagano'], 138.19, 36.65, 'other'),
-  makeCity('kanazawa', '金泽', ['金泽', '金沢', '石川', 'kanazawa'], 136.66, 36.56, 'other'),
-  makeCity('niigata', '新潟', ['新潟', 'niigata'], 139.04, 37.92, 'other'),
-  makeCity('sendai', '仙台', ['仙台', '宮城', '宫城', 'sendai'], 140.87, 38.27, 'other'),
-  makeCity('sapporo', '札幌', ['札幌', '北海道', 'sapporo'], 141.35, 43.06, 'other'),
-  makeCity('hiroshima', '广岛', ['广岛', '広島', 'hiroshima'], 132.46, 34.4, 'other'),
-  makeCity('takamatsu', '高松', ['高松', '香川', 'takamatsu'], 134.05, 34.34, 'other'),
-  makeCity('fukuoka', '福冈', ['福冈', '福岡', '博多', 'fukuoka'], 130.4, 33.59, 'other'),
-  makeCity('kumamoto', '熊本', ['熊本', 'kumamoto'], 130.71, 32.8, 'other'),
-  makeCity('kagoshima', '鹿儿岛', ['鹿儿岛', '鹿児島', 'kagoshima'], 130.56, 31.6, 'other'),
-  // Okinawa matches inset island center
+  makeCity('nagoya', '名古屋', ['名古屋', '愛知', '爱知', 'nagoya'], 136.9066, 35.1815, 'other', 'chubu'),
+  makeCity('shizuoka', '静冈', ['静冈', '静岡', 'shizuoka'], 138.3831, 34.9756, 'other', 'chubu'),
+  makeCity('nagano', '长野', ['长野', '長野', 'nagano'], 138.181, 36.6513, 'other', 'chubu'),
+  makeCity('kanazawa', '金泽', ['金泽', '金沢', '石川', 'kanazawa'], 136.6562, 36.5613, 'other', 'chubu'),
+  makeCity('niigata', '新潟', ['新潟', 'niigata'], 139.0364, 37.9162, 'other', 'chubu'),
+  makeCity('sendai', '仙台', ['仙台', '宮城', '宫城', 'sendai'], 140.8694, 38.2682, 'other', 'tohoku'),
+  makeCity('sapporo', '札幌', ['札幌', '北海道', 'sapporo'], 141.3545, 43.0618, 'other', 'hokkaido'),
+  makeCity('hiroshima', '广岛', ['广岛', '広島', 'hiroshima'], 132.4553, 34.3853, 'other', 'chugoku_shikoku'),
+  makeCity('takamatsu', '高松', ['高松', '香川', 'takamatsu'], 134.0466, 34.3428, 'other', 'chugoku_shikoku'),
+  makeCity('fukuoka', '福冈', ['福冈', '福岡', '博多', 'fukuoka'], 130.4017, 33.5902, 'other', 'kyushu_okinawa'),
+  makeCity('kumamoto', '熊本', ['熊本', 'kumamoto'], 130.7079, 32.8031, 'other', 'kyushu_okinawa'),
+  makeCity('kagoshima', '鹿儿岛', ['鹿儿岛', '鹿児島', 'kagoshima'], 130.5571, 31.5966, 'other', 'kyushu_okinawa'),
   {
     key: 'okinawa',
     label: '冲绳',
     aliases: ['冲绳', '沖繩', '沖縄', '那覇', '那霸', 'okinawa'],
+    lat: 26.2124,
+    lon: 127.6809,
     x: 54,
     y: 59,
     region: 'other',
+    macroRegion: 'kyushu_okinawa',
     labelDx: 0,
     labelDy: -9,
     labelAnchor: 'middle',
@@ -247,6 +282,112 @@ export function resolveCityGeo(rawCity: string): CityGeo | null {
   return null;
 }
 
+const EARTH_RADIUS_KM = 6371.0088;
+
+export function haversineDistanceKm(
+  a: Pick<CityGeo, 'lat' | 'lon' | 'key'>,
+  b: Pick<CityGeo, 'lat' | 'lon' | 'key'>
+): number {
+  if (a.key === b.key) return 0;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLon = toRad(b.lon - a.lon);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return (
+    2 *
+    EARTH_RADIUS_KM *
+    Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)))
+  );
+}
+
+export type DistanceScope = 'none' | 'local_only' | 'cross_city';
+
+export interface PilgrimageDistanceResult {
+  totalDistanceKm: number;
+  inTripDistanceKm: number;
+  distanceScope: DistanceScope;
+  crossCityLegs: number;
+  unresolvedCityCount: number;
+  regionsCovered: JapanMacroRegion[];
+  totalJapanRegions: 7;
+}
+
+export function computePilgrimageDistance(
+  events: EventItem[],
+  trips: EventItem[][]
+): PilgrimageDistanceResult {
+  if (events.length === 0) {
+    return {
+      totalDistanceKm: 0,
+      inTripDistanceKm: 0,
+      distanceScope: 'none',
+      crossCityLegs: 0,
+      unresolvedCityCount: 0,
+      regionsCovered: [],
+      totalJapanRegions: 7,
+    };
+  }
+
+  const sorted = [...events].sort((a, b) => {
+    const ka = `${a.date} ${a.startTime || a.openTime || '23:59'}`;
+    const kb = `${b.date} ${b.startTime || b.openTime || '23:59'}`;
+    return ka.localeCompare(kb);
+  });
+
+  let rawTotalKm = 0;
+  let crossCityLegs = 0;
+  let unresolvedCityCount = 0;
+  const regionSet = new Set<JapanMacroRegion>();
+  let prevGeo: CityGeo | null = null;
+
+  for (const ev of sorted) {
+    const geo = resolveCityGeo(ev.city);
+    if (!geo) {
+      unresolvedCityCount += 1;
+      continue;
+    }
+    regionSet.add(geo.macroRegion);
+    if (prevGeo && prevGeo.key !== geo.key) {
+      rawTotalKm += haversineDistanceKm(prevGeo, geo);
+      crossCityLegs += 1;
+    }
+    prevGeo = geo;
+  }
+
+  let rawInTripKm = 0;
+  for (const trip of trips) {
+    let tripPrev: CityGeo | null = null;
+    for (const ev of trip) {
+      const geo = resolveCityGeo(ev.city);
+      if (!geo) continue;
+      if (tripPrev && tripPrev.key !== geo.key) {
+        rawInTripKm += haversineDistanceKm(tripPrev, geo);
+      }
+      tripPrev = geo;
+    }
+  }
+
+  const totalDistanceKm = Math.round(rawTotalKm);
+  const inTripDistanceKm = Math.round(rawInTripKm);
+  const regionsCovered = Array.from(regionSet).sort(
+    (a, b) => JAPAN_MACRO_REGION_META[a].order - JAPAN_MACRO_REGION_META[b].order
+  );
+
+  return {
+    totalDistanceKm,
+    inTripDistanceKm,
+    distanceScope: totalDistanceKm > 0 ? 'cross_city' : 'local_only',
+    crossCityLegs,
+    unresolvedCityCount,
+    regionsCovered,
+    totalJapanRegions: 7,
+  };
+}
+
 export interface CityPinAggregate {
   key: string;
   label: string;
@@ -258,12 +399,36 @@ export interface CityPinAggregate {
   events: EventItem[];
 }
 
-export interface TripArc {
+export interface MapTripArc {
   id: string;
+  tripId: string;
+  fromKey: string;
+  toKey: string;
   pathD: string;
   kind: 'attended' | 'upcoming';
   midX: number;
   midY: number;
+  distanceKm: number;
+  orderInTrip: number;
+}
+
+export interface MapTripLensItem {
+  id: string;
+  kind: 'attended' | 'upcoming';
+  label: string;
+  dateRange: string;
+  year: number | null;
+  spanDays: number;
+  eventCount: number;
+  cityKeys: string[];
+  cityLabels: string[];
+  unmappedCities: string[];
+  arcIds: string[];
+  events: EventItem[];
+  distanceKm: number;
+  isMultiCity: boolean;
+  isMultiEvent: boolean;
+  recommendedRegion: MapRegionKey;
 }
 
 export interface MetroClusterBubble {
@@ -281,7 +446,14 @@ export interface MapAggregateResult {
   mappedPins: CityPinAggregate[];
   unmappedPins: CityPinAggregate[];
   clusters: MetroClusterBubble[];
-  tripArcs: TripArc[];
+  /** Deduplicated undirected arcs for calm overview mode */
+  tripArcs: MapTripArc[];
+  /** Full per-trip ordered arcs for Trip Lens spotlight mode */
+  allTripArcs: MapTripArc[];
+  allTrips: MapTripLensItem[];
+  tripLensItems: MapTripLensItem[];
+  islandStatus: Record<IslandKey, IslandTintStatus>;
+  distance: PilgrimageDistanceResult;
   totalEvents: number;
   litCities: number;
   kantoCityCount: number;
@@ -298,16 +470,13 @@ function buildArcPath(
   const dy = y2 - y1;
   const dist = Math.hypot(dx, dy);
   const arch = Math.max(12, Math.min(34, dist * 0.24));
-  // Arch toward Pacific side (southeast offset)
   const mx = (x1 + x2) / 2;
   const my = (y1 + y2) / 2;
   const nx = dist > 0 ? -dy / dist : 0;
   const ny = dist > 0 ? dx / dist : 0;
-  // Bias normal toward +x/+y (Pacific coast)
   const sign = nx + ny >= 0 ? 1 : -1;
   const cx = Math.round((mx + nx * arch * sign) * 10) / 10;
   const cy = Math.round((my + ny * arch * sign) * 10) / 10;
-  // Quadratic midpoint at t=0.5
   const midX = Math.round((0.25 * x1 + 0.5 * cx + 0.25 * x2) * 10) / 10;
   const midY = Math.round((0.25 * y1 + 0.5 * cy + 0.25 * y2) * 10) / 10;
   return {
@@ -315,6 +484,15 @@ function buildArcPath(
     midX,
     midY,
   };
+}
+
+function diffDaysUtc(earlier: string, later: string): number {
+  const p1 = parseDateParts(earlier);
+  const p2 = parseDateParts(later);
+  if (!p1 || !p2) return 0;
+  const m1 = Date.UTC(p1.year, p1.month - 1, p1.day);
+  const m2 = Date.UTC(p2.year, p2.month - 1, p2.day);
+  return Math.max(0, Math.round((m2 - m1) / 86_400_000));
 }
 
 function resolvePinKind(
@@ -328,14 +506,25 @@ function resolvePinKind(
 
 export function aggregateMapData(
   allEvents: EventItem[],
-  filter: MapFilterScope
+  filter: MapFilterScope,
+  yearFilter?: number | null
 ): MapAggregateResult {
   const filtered = allEvents.filter((e) => {
-    if (filter === 'all') return true;
-    return e.status === filter;
+    if (filter !== 'all' && e.status !== filter) return false;
+    if (yearFilter !== null && yearFilter !== undefined) {
+      if (parseDateParts(e.date)?.year !== yearFilter) return false;
+    }
+    return true;
   });
 
   const pinMap = new Map<string, CityPinAggregate>();
+  const islandCounts: Record<IslandKey, { attended: number; upcoming: number }> = {
+    hokkaido: { attended: 0, upcoming: 0 },
+    honshu: { attended: 0, upcoming: 0 },
+    shikoku: { attended: 0, upcoming: 0 },
+    kyushu: { attended: 0, upcoming: 0 },
+    okinawa: { attended: 0, upcoming: 0 },
+  };
 
   for (const event of filtered) {
     const geo = resolveCityGeo(event.city);
@@ -357,12 +546,28 @@ export function aggregateMapData(
     }
     if (event.status === 'attended') {
       entry.attendedCount += 1;
+      if (geo) islandCounts[resolveIslandForCity(geo)].attended += 1;
     } else {
       entry.upcomingCount += 1;
+      if (geo) islandCounts[resolveIslandForCity(geo)].upcoming += 1;
     }
     entry.totalCount += 1;
     entry.events.push(event);
   }
+
+  const islandStatus: Record<IslandKey, IslandTintStatus> = {
+    hokkaido: 'none',
+    honshu: 'none',
+    shikoku: 'none',
+    kyushu: 'none',
+    okinawa: 'none',
+  };
+  (Object.keys(islandCounts) as IslandKey[]).forEach((ik) => {
+    const c = islandCounts[ik];
+    if (c.attended >= 3) islandStatus[ik] = 'attended_dense';
+    else if (c.attended > 0) islandStatus[ik] = 'attended';
+    else if (c.upcoming > 0) islandStatus[ik] = 'upcoming';
+  });
 
   const pins = Array.from(pinMap.values())
     .map((p) => {
@@ -406,8 +611,10 @@ export function aggregateMapData(
     });
   }
 
-  // Build dashed Bezier trip arcs from chronologically clustered events
-  const tripArcs: TripArc[] = [];
+  const tripArcs: MapTripArc[] = [];
+  const allTripArcs: MapTripArc[] = [];
+  const allTrips: MapTripLensItem[] = [];
+  const rawTripClustersForDistance: EventItem[][] = [];
   const seenPairs = new Set<string>();
   const statusBuckets: ('attended' | 'upcoming')[] =
     filter === 'all' ? ['attended', 'upcoming'] : [filter];
@@ -415,26 +622,114 @@ export function aggregateMapData(
   for (const status of statusBuckets) {
     const bucketEvents = filtered.filter((e) => e.status === status);
     const trips = clusterEventsIntoTrips(bucketEvents, 5);
-    for (const trip of trips) {
-      for (let i = 0; i < trip.length - 1; i += 1) {
-        const g1 = resolveCityGeo(trip[i].city);
-        const g2 = resolveCityGeo(trip[i + 1].city);
-        if (!g1 || !g2 || g1.key === g2.key) continue;
-        const [a, b] = [g1.key, g2.key].sort();
-        const pairKey = `${status}:${a}<->${b}`;
-        if (seenPairs.has(pairKey)) continue;
-        seenPairs.add(pairKey);
-        const { pathD, midX, midY } = buildArcPath(g1.x, g1.y, g2.x, g2.y);
-        tripArcs.push({
-          id: pairKey,
-          pathD,
-          kind: status,
-          midX,
-          midY,
-        });
+    trips.forEach((trip, clusterIdx) => {
+      rawTripClustersForDistance.push(trip);
+      const firstDate = trip[0].date;
+      const lastDate = trip[trip.length - 1].date;
+      const tripId = `${status}:${firstDate}:${clusterIdx}`;
+      const startMM = formatShortDate(firstDate).monthDay;
+      const endMM = formatShortDate(lastDate).monthDay;
+      const dateRange = startMM === endMM ? startMM : `${startMM}–${endMM}`;
+
+      const cityKeys: string[] = [];
+      const cityLabels: string[] = [];
+      const unmappedCities: string[] = [];
+      const regionsInTrip = new Set<CityGeo['region']>();
+      const arcIds: string[] = [];
+      let rawTripKm = 0;
+      let orderInTrip = 0;
+
+      let prevGeo: CityGeo | null = null;
+      for (const ev of trip) {
+        const geo = resolveCityGeo(ev.city);
+        const trimmedCity = ev.city.trim();
+        if (geo) {
+          regionsInTrip.add(geo.region);
+          if (!cityKeys.includes(geo.key)) cityKeys.push(geo.key);
+          if (!cityLabels.includes(geo.label)) cityLabels.push(geo.label);
+          if (prevGeo && prevGeo.key !== geo.key) {
+            orderInTrip += 1;
+            const segKm = Math.round(haversineDistanceKm(prevGeo, geo));
+            rawTripKm += segKm;
+            const { pathD, midX, midY } = buildArcPath(
+              prevGeo.x,
+              prevGeo.y,
+              geo.x,
+              geo.y
+            );
+            const arcId = `${tripId}:seg:${orderInTrip}`;
+            const arcObj: MapTripArc = {
+              id: arcId,
+              tripId,
+              fromKey: prevGeo.key,
+              toKey: geo.key,
+              pathD,
+              kind: status,
+              midX,
+              midY,
+              distanceKm: segKm,
+              orderInTrip,
+            };
+            allTripArcs.push(arcObj);
+            arcIds.push(arcId);
+
+            const [a, b] = [prevGeo.key, geo.key].sort();
+            const pairKey = `${status}:${a}<->${b}`;
+            if (!seenPairs.has(pairKey)) {
+              seenPairs.add(pairKey);
+              tripArcs.push(arcObj);
+            }
+          }
+          prevGeo = geo;
+        } else if (trimmedCity) {
+          if (!cityLabels.includes(trimmedCity)) cityLabels.push(trimmedCity);
+          if (!unmappedCities.includes(trimmedCity)) {
+            unmappedCities.push(trimmedCity);
+          }
+        }
       }
-    }
+
+      let recommendedRegion: MapRegionKey = 'all';
+      if (regionsInTrip.size === 1) {
+        if (regionsInTrip.has('kanto') && cityKeys.length >= 2) {
+          recommendedRegion = 'kanto';
+        } else if (regionsInTrip.has('kansai') && cityKeys.length >= 2) {
+          recommendedRegion = 'kansai';
+        }
+      }
+
+      const isMultiCity = cityKeys.length >= 2;
+      const isMultiEvent = trip.length >= 2;
+      const label = isMultiCity
+        ? formatCitiesLabel(trip)
+        : `${cityLabels[0] ?? '日本'} ${trip.length}场`;
+
+      allTrips.push({
+        id: tripId,
+        kind: status,
+        label,
+        dateRange,
+        year: parseDateParts(firstDate)?.year ?? null,
+        spanDays: diffDaysUtc(firstDate, lastDate) + 1,
+        eventCount: trip.length,
+        cityKeys,
+        cityLabels,
+        unmappedCities,
+        arcIds,
+        events: trip,
+        distanceKm: rawTripKm,
+        isMultiCity,
+        isMultiEvent,
+        recommendedRegion,
+      });
+    });
   }
+
+  const tripLensItems = allTrips
+    .filter((t) => t.isMultiCity || t.isMultiEvent)
+    .sort((a, b) => b.events[0].date.localeCompare(a.events[0].date));
+
+  const distance = computePilgrimageDistance(filtered, rawTripClustersForDistance);
 
   return {
     pins,
@@ -442,6 +737,11 @@ export function aggregateMapData(
     unmappedPins,
     clusters,
     tripArcs,
+    allTripArcs,
+    allTrips,
+    tripLensItems,
+    islandStatus,
+    distance,
     totalEvents: filtered.length,
     litCities: pins.length,
     kantoCityCount: kantoPins.length,

@@ -17,6 +17,7 @@ import { createSeedEvents } from '../data/seed';
 
 const STORAGE_EVENTS_KEY = '@flashguide_events_v3';
 const STORAGE_SEEDED_KEY = '@flashguide_seeded_v3';
+const STORAGE_SEED_VER_KEY = '@flashguide_seed_ver_v4';
 const LEGACY_EVENTS_KEY = '@flashguide_events_v2';
 
 function sanitizePersistedEvents(items: EventItem[]): EventItem[] {
@@ -88,15 +89,39 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const [rawEvents, seededFlag] = await Promise.all([
+        const [rawEvents, seededFlag, seedVerFlag] = await Promise.all([
           AsyncStorage.getItem(STORAGE_EVENTS_KEY),
           AsyncStorage.getItem(STORAGE_SEEDED_KEY),
+          AsyncStorage.getItem(STORAGE_SEED_VER_KEY),
         ]);
 
         if (rawEvents) {
           const parsed = JSON.parse(rawEvents) as EventItem[];
-          if (active) {
-            setEvents(Array.isArray(parsed) ? sanitizePersistedEvents(parsed) : []);
+          const safeList = Array.isArray(parsed)
+            ? sanitizePersistedEvents(parsed)
+            : [];
+          // Non-destructive enrichment: ONLY upgrade untouched 8-item all-sample store
+          const isUntouchedV3SampleSet =
+            !seedVerFlag &&
+            safeList.length === 8 &&
+            safeList.every(
+              (item) =>
+                item.isSample === true &&
+                item.createdAt === item.updatedAt &&
+                !item.photoUri
+            );
+          if (isUntouchedV3SampleSet) {
+            const enriched = createSeedEvents();
+            await Promise.all([
+              AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(enriched)),
+              AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '4'),
+            ]);
+            if (active) setEvents(enriched);
+          } else {
+            if (!seedVerFlag) {
+              await AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '4');
+            }
+            if (active) setEvents(safeList);
           }
         } else if (!seededFlag) {
           let userEvents: EventItem[] = [];
@@ -115,6 +140,7 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
           await Promise.all([
             AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(seeded)),
             AsyncStorage.setItem(STORAGE_SEEDED_KEY, '1'),
+            AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '4'),
           ]);
           if (active) {
             setEvents(seeded);
