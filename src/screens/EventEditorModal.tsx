@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   Keyboard,
   Platform,
   Pressable,
@@ -41,11 +43,13 @@ import {
   parseBulkJapanEvents,
   parseJapanEventText,
 } from '../utils/smartPaste';
+import { isValidCoord } from '../data/japanGeo';
+import { USE_NATIVE_DRIVER } from '../theme/motion';
 import {
   VenueSuggestion,
   inferCityFromVenueText,
-  searchCuratedVenues,
-  searchPhotonVenues,
+  searchUserVenueHistory,
+  searchVenuesLive,
 } from '../utils/venueSearch';
 import * as haptics from '../utils/haptics';
 import { BottomSheet } from '../components/motion/BottomSheet';
@@ -79,6 +83,8 @@ interface DraftState {
   date: string;
   city: string;
   venue: string;
+  lat?: number;
+  lon?: number;
   category: EventCategory;
   openTime: string;
   startTime: string;
@@ -101,6 +107,7 @@ interface EventEditorModalProps {
   initialOpenPaste?: boolean;
   initialDial?: ActiveDial;
   initialIntent?: 'plan' | 'memory';
+  events?: EventItem[];
   eventDates?: Set<string>;
   hasUserEvents?: boolean;
   onShowToast?: (msg: string) => void;
@@ -118,6 +125,7 @@ export function EventEditorModal({
   initialOpenPaste = false,
   initialDial = null,
   initialIntent = 'plan',
+  events = [],
   eventDates,
   onShowToast,
   onRequestBulkImport,
@@ -134,8 +142,11 @@ export function EventEditorModal({
   const [city, setCity] = useState(() => editingEvent?.city ?? '');
   const [cityEditOpen, setCityEditOpen] = useState(false);
   const [venue, setVenue] = useState('');
+  const [lat, setLat] = useState<number | undefined>(undefined);
+  const [lon, setLon] = useState<number | undefined>(undefined);
   const [venueFocused, setVenueFocused] = useState(false);
-  const [photonResults, setPhotonResults] = useState<VenueSuggestion[]>([]);
+  const [liveResults, setLiveResults] = useState<VenueSuggestion[]>([]);
+  const [searchingShimmer, setSearchingShimmer] = useState(false);
   const [category, setCategory] = useState<EventCategory>('live');
   const [openTime, setOpenTime] = useState('');
   const [startTime, setStartTime] = useState('');
@@ -153,14 +164,44 @@ export function EventEditorModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [dirty, setDirty] = useState(false);
 
+  const titleInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const pasteInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const cityInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const cityManualRef = useRef(false);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestIdRef = useRef(0);
+  const skipNextQueryRef = useRef<string | null>(null);
+  const shimmerAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!searchingShimmer) {
+      shimmerAnim.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmerAnim, {
+          toValue: 1,
+          duration: 850,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(shimmerAnim, {
+          toValue: 0,
+          duration: 850,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [searchingShimmer, shimmerAnim]);
 
   useEffect(() => {
     return () => {
       if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+      requestIdRef.current += 1;
     };
   }, []);
   const wasVisibleRef = useRef(false);
@@ -178,7 +219,10 @@ export function EventEditorModal({
     setVenueFocused(false);
     setCityEditOpen(false);
     cityManualRef.current = false;
-    setPhotonResults([]);
+    skipNextQueryRef.current = null;
+    requestIdRef.current += 1;
+    setLiveResults([]);
+    setSearchingShimmer(false);
     setPasteText('');
     setPasteOpen(Boolean(initialOpenPaste));
 
@@ -187,10 +231,12 @@ export function EventEditorModal({
       setDate(editingEvent.date);
       setCity(
         editingEvent.city ||
-          inferCityFromVenueText(editingEvent.venue || '') ||
+          inferCityFromVenueText(editingEvent.venue || '', events) ||
           ''
       );
       setVenue(editingEvent.venue || '');
+      setLat(isValidCoord(editingEvent.lat, editingEvent.lon) ? editingEvent.lat : undefined);
+      setLon(isValidCoord(editingEvent.lat, editingEvent.lon) ? editingEvent.lon : undefined);
       setCategory(editingEvent.category);
       setOpenTime(editingEvent.openTime || '');
       setStartTime(editingEvent.startTime || '');
@@ -216,10 +262,12 @@ export function EventEditorModal({
       setDate(prefillDraft.date || addDaysToDate(todayStr, 1));
       setCity(
         prefillDraft.city ||
-          inferCityFromVenueText(prefillDraft.venue || '') ||
+          inferCityFromVenueText(prefillDraft.venue || '', events) ||
           ''
       );
       setVenue(prefillDraft.venue || '');
+      setLat(isValidCoord(prefillDraft.lat, prefillDraft.lon) ? prefillDraft.lat : undefined);
+      setLon(isValidCoord(prefillDraft.lat, prefillDraft.lon) ? prefillDraft.lon : undefined);
       setCategory(prefillDraft.category || 'live');
       setOpenTime(prefillDraft.openTime || '');
       setStartTime(prefillDraft.startTime || '');
@@ -238,6 +286,8 @@ export function EventEditorModal({
       setDate(d.date);
       setCity(d.city);
       setVenue(d.venue);
+      setLat(d.lat);
+      setLon(d.lon);
       setCategory(d.category);
       setOpenTime(d.openTime);
       setStartTime(d.startTime);
@@ -255,6 +305,8 @@ export function EventEditorModal({
       setDate(addDaysToDate(todayStr, 1));
       setCity('');
       setVenue('');
+      setLat(undefined);
+      setLon(undefined);
       setCategory('live');
       setOpenTime('');
       setStartTime('');
@@ -268,41 +320,76 @@ export function EventEditorModal({
       setPhotoUri(undefined);
       setActiveSection(null);
     }
-  }, [editingEvent, initialDial, initialOpenPaste, prefillDraft, todayStr, visible]);
+  }, [editingEvent, events, initialDial, initialOpenPaste, prefillDraft, todayStr, visible]);
 
-  // Smart venue search: instant offline curated JP/HK/KR index + debounced OpenStreetMap Photon fallback
-  const curatedMatches = useMemo(
-    () => (venue.trim().length > 0 ? searchCuratedVenues(venue, 4) : []),
-    [venue]
+  // L1: 0ms offline user venue history (zero hardcoded venue table!)
+  const historyMatches = useMemo(
+    () => (isFlight ? [] : searchUserVenueHistory(venue, events, 4)),
+    [events, isFlight, venue]
   );
 
+  // L2/L3: Free Open-Source OpenStreetMap (Photon -> Nominatim fallback) with 180ms-delayed hairline shimmer
   useEffect(() => {
     const q = venue.trim();
-    if (!venueFocused || q.length < 3 || curatedMatches.length >= 1 || isFlight) {
-      setPhotonResults([]);
+    if (!visible || !venueFocused || isFlight || q.length < 2) {
+      requestIdRef.current += 1;
+      setLiveResults([]);
+      setSearchingShimmer(false);
       return;
     }
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => {
-      void searchPhotonVenues(q, ctrl.signal).then((items) => {
-        if (!ctrl.signal.aborted) {
-          const seen = new Set(curatedMatches.map((c) => c.venue.toLowerCase()));
-          setPhotonResults(
-            items.filter((it) => !seen.has(it.venue.toLowerCase())).slice(0, 3)
-          );
-        }
-      });
-    }, 360);
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [curatedMatches, isFlight, venue, venueFocused]);
+    if (skipNextQueryRef.current && skipNextQueryRef.current === q) {
+      setLiveResults([]);
+      setSearchingShimmer(false);
+      return;
+    }
 
-  const venueDropdownItems = useMemo(() => {
-    if (!venueFocused || isFlight) return [];
-    return [...curatedMatches, ...photonResults].slice(0, 4);
-  }, [curatedMatches, isFlight, photonResults, venueFocused]);
+    const reqId = requestIdRef.current + 1;
+    requestIdRef.current = reqId;
+    const ctrl = new AbortController();
+    let shimmerTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const debounceTimer = setTimeout(() => {
+      shimmerTimer = setTimeout(() => {
+        if (requestIdRef.current === reqId) setSearchingShimmer(true);
+      }, 180);
+
+      void searchVenuesLive(q, {
+        cityHint: cityManualRef.current ? city : undefined,
+        limit: 4,
+        signal: ctrl.signal,
+      })
+        .then((items) => {
+          if (requestIdRef.current !== reqId || ctrl.signal.aborted) return;
+          const seen = new Set(historyMatches.map((h) => h.venue.toLowerCase()));
+          setLiveResults(
+            items.filter((it) => !seen.has(it.venue.toLowerCase())).slice(0, 4)
+          );
+        })
+        .finally(() => {
+          if (shimmerTimer) clearTimeout(shimmerTimer);
+          if (requestIdRef.current === reqId) setSearchingShimmer(false);
+        });
+    }, 360);
+
+    return () => {
+      clearTimeout(debounceTimer);
+      if (shimmerTimer) clearTimeout(shimmerTimer);
+      ctrl.abort();
+      setSearchingShimmer(false);
+    };
+  }, [city, historyMatches, isFlight, venue, venueFocused, visible]);
+
+  const venueDropdownGroups = useMemo(() => {
+    if (!venueFocused || isFlight) return { history: [], live: [] };
+    const q = venue.trim();
+    const maxHistory = q.length === 0 ? 3 : liveResults.length > 0 ? 2 : 4;
+    const hist = historyMatches.slice(0, maxHistory);
+    const live = liveResults.slice(0, Math.max(0, 4 - hist.length));
+    return { history: hist, live };
+  }, [historyMatches, isFlight, liveResults, venue, venueFocused]);
+
+  const hasDropdownItems =
+    venueDropdownGroups.history.length > 0 || venueDropdownGroups.live.length > 0;
 
   const handleCloseAttempt = useCallback((): boolean => {
     if (pasteOpen) {
@@ -319,6 +406,8 @@ export function EventEditorModal({
         date,
         city,
         venue,
+        lat,
+        lon,
         category,
         openTime,
         startTime,
@@ -349,6 +438,8 @@ export function EventEditorModal({
     externalUrl,
     flightNo,
     isCreateMode,
+    lat,
+    lon,
     note,
     onClose,
     openTime,
@@ -403,6 +494,11 @@ export function EventEditorModal({
       if (parsed.date) setDate(parsed.date);
       if (parsed.city) setCity(parsed.city);
       if (parsed.venue) setVenue(parsed.venue);
+      if (parsed.venue || parsed.city) {
+        setLat(undefined);
+        setLon(undefined);
+        skipNextQueryRef.current = null;
+      }
       if (parsed.category) setCategory(parsed.category);
       if (parsed.openTime) setOpenTime(parsed.openTime);
       if (parsed.startTime) setStartTime(parsed.startTime);
@@ -462,13 +558,22 @@ export function EventEditorModal({
 
   const handleSelectVenue = (item: VenueSuggestion) => {
     haptics.selection();
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+    skipNextQueryRef.current = item.venue.trim();
+    requestIdRef.current += 1;
     setDirty(true);
     setVenue(item.venue);
     setCity(item.city);
+    setLat(isValidCoord(item.lat, item.lon) ? item.lat : undefined);
+    setLon(isValidCoord(item.lat, item.lon) ? item.lon : undefined);
     cityManualRef.current = false;
     setCityEditOpen(false);
     setVenueFocused(false);
-    setPhotonResults([]);
+    setLiveResults([]);
+    setSearchingShimmer(false);
     Keyboard.dismiss();
   };
 
@@ -476,6 +581,7 @@ export function EventEditorModal({
     const cleanTitle = title.trim();
     if (!cleanTitle && !isFlight) {
       setErrorMsg('请输入活动名称');
+      titleInputRef.current?.focus();
       return;
     }
     const finalTitle =
@@ -505,10 +611,12 @@ export function EventEditorModal({
     const resolvedCity =
       city.trim() ||
       (!isFlight
-        ? inferCityFromVenueText(venue) ||
-          inferCityFromVenueText(finalTitle) ||
+        ? inferCityFromVenueText(venue, events) ||
+          inferCityFromVenueText(finalTitle, events) ||
           ''
         : '');
+
+    const hasValid = !isFlight && isValidCoord(lat, lon);
 
     const payload: EventInput = {
       title: finalTitle,
@@ -519,6 +627,8 @@ export function EventEditorModal({
           ? `${departure.trim()} → ${arrival.trim()}`
           : venue.trim()
         : venue.trim(),
+      lat: hasValid ? lat : undefined,
+      lon: hasValid ? lon : undefined,
       category,
       openTime: normOpen || undefined,
       startTime: normStart || undefined,
@@ -712,24 +822,43 @@ export function EventEditorModal({
           )
         ) : null}
 
-        {/* Borderless Title Input (universal quiet pen icon + minimal dots) */}
-        <View style={styles.titleBlock}>
-          <AppIcon name="edit" size={15} color={soraInk.cedarMist} />
-          <TextInput
-            value={title}
-            accessibilityLabel={isFlight ? '航班名称' : '活动名称'}
-            onChangeText={(val) => {
-              setDirty(true);
-              if (errorMsg) setErrorMsg('');
-              if (isCreateMode && val.includes('\n') && val.trim().length > 18) {
-                if (applyParsedText(val)) return;
+        {/* Borderless Title Input (quiet native label + inline error directly beneath) */}
+        <View style={styles.titleSection}>
+          <View
+            style={[
+              styles.titleBlock,
+              errorMsg === '请输入活动名称' && styles.titleBlockError,
+            ]}
+          >
+            <AppIcon
+              name="edit"
+              size={15}
+              color={
+                errorMsg === '请输入活动名称'
+                  ? '#B85366'
+                  : soraInk.cedarMist
               }
-              setTitle(val);
-            }}
-            placeholder="···"
-            placeholderTextColor={soraInk.placeholder}
-            style={[styles.titleInput, { flex: 1 }, webInputReset]}
-          />
+            />
+            <TextInput
+              ref={titleInputRef}
+              value={title}
+              accessibilityLabel={isFlight ? '航班名称' : '活动名称'}
+              onChangeText={(val) => {
+                setDirty(true);
+                if (errorMsg) setErrorMsg('');
+                if (isCreateMode && val.includes('\n') && val.trim().length > 18) {
+                  if (applyParsedText(val)) return;
+                }
+                setTitle(val);
+              }}
+              placeholder={isFlight ? '航班名称' : '活动名称'}
+              placeholderTextColor={soraInk.placeholder}
+              style={[styles.titleInput, { flex: 1 }, webInputReset]}
+            />
+          </View>
+          {errorMsg === '请输入活动名称' ? (
+            <Text style={styles.inlineErrorText}>{errorMsg}</Text>
+          ) : null}
         </View>
 
         {/* Date Row + Swipeable Seven-Luminaries Calendar */}
@@ -939,8 +1068,12 @@ export function EventEditorModal({
                 onChangeText={(val) => {
                   setDirty(true);
                   setVenue(val);
+                  skipNextQueryRef.current = null;
+                  // Clear stale ghost coords immediately when user edits venue text
+                  setLat(undefined);
+                  setLon(undefined);
                   if (!cityManualRef.current) {
-                    const inferred = inferCityFromVenueText(val);
+                    const inferred = inferCityFromVenueText(val, events);
                     if (inferred) {
                       setCity(inferred);
                     } else if (!val.trim()) {
@@ -954,9 +1087,29 @@ export function EventEditorModal({
                 placeholderTextColor={soraInk.placeholder}
                 style={[styles.venueInput, webInputReset]}
               />
+              {venue.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="清空地点"
+                  hitSlop={6}
+                  onPress={() => {
+                    haptics.selection();
+                    setDirty(true);
+                    setVenue('');
+                    setLat(undefined);
+                    setLon(undefined);
+                    setLiveResults([]);
+                    skipNextQueryRef.current = null;
+                    if (!cityManualRef.current) setCity('');
+                  }}
+                  style={styles.venueClearBtn}
+                >
+                  <AppIcon name="close" size={12.5} color={soraInk.cedarMist} />
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="修改城市"
+                accessibilityLabel={city ? `修改城市 ${city}` : '填写城市'}
                 hitSlop={6}
                 onPress={() => {
                   haptics.selection();
@@ -979,31 +1132,56 @@ export function EventEditorModal({
                   pressed && styles.pressedSoft,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.cityTag,
-                    city ? styles.cityTagFilled : styles.cityTagEmpty,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {city || '城市'}
-                </Text>
+                {city ? (
+                  <Text
+                    style={[styles.cityTag, styles.cityTagFilled]}
+                    numberOfLines={1}
+                  >
+                    {city}
+                  </Text>
+                ) : (
+                  <AppIcon
+                    name="map"
+                    size={12.5}
+                    color={soraInk.cedarMist}
+                  />
+                )}
                 <AppIcon
                   name={cityEditOpen ? 'chevron-up' : 'chevron-down'}
                   size={11}
                   color={city ? soraAccent.irisPrimary : soraInk.cedarMist}
                 />
               </Pressable>
+
+              {searchingShimmer ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.shimmerRail,
+                    {
+                      opacity: shimmerAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.22, 0.85],
+                      }),
+                    },
+                  ]}
+                />
+              ) : null}
             </View>
 
             {cityEditOpen ? (
               <FadeSlideIn distance={4} style={styles.cityOverrideBar}>
+                <AppIcon name="map" size={14} color={soraInk.cedarMist} />
                 <TextInput
                   ref={cityInputRef}
                   value={city}
+                  accessibilityLabel="城市"
                   onChangeText={(val) => {
                     setDirty(true);
                     setCity(val);
+                    // Clear stale coords when manually changing city
+                    setLat(undefined);
+                    setLon(undefined);
                     cityManualRef.current = Boolean(val.trim());
                   }}
                   placeholder="城市"
@@ -1012,6 +1190,23 @@ export function EventEditorModal({
                   onSubmitEditing={() => setCityEditOpen(false)}
                   style={[styles.cityOverrideInput, webInputReset]}
                 />
+                {city ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="清空城市"
+                    hitSlop={6}
+                    onPress={() => {
+                      haptics.selection();
+                      setCity('');
+                      setLat(undefined);
+                      setLon(undefined);
+                      cityManualRef.current = false;
+                    }}
+                    style={styles.cityClearBtn}
+                  >
+                    <AppIcon name="close" size={12} color={soraInk.cedarMist} />
+                  </Pressable>
+                ) : null}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="确认城市"
@@ -1028,34 +1223,122 @@ export function EventEditorModal({
               </FadeSlideIn>
             ) : null}
 
-            {venueDropdownItems.length > 0 ? (
+            {hasDropdownItems ? (
               <View style={styles.dropdown}>
-                {venueDropdownItems.map((item, idx) => (
+                {venueDropdownGroups.history.map((item, idx) => (
                   <Pressable
-                    key={`${item.venue}-${idx}`}
+                    key={item.id}
                     onPress={() => handleSelectVenue(item)}
                     style={({ pressed }) => [
                       styles.dropdownRow,
-                      idx < venueDropdownItems.length - 1 &&
+                      (idx < venueDropdownGroups.history.length - 1 ||
+                        venueDropdownGroups.live.length > 0) &&
                         styles.dropdownBorder,
                       pressed && styles.pressedSoft,
                     ]}
                   >
+                    <AppIcon
+                      name="clock"
+                      size={13}
+                      color={soraAccent.irisPrimary}
+                    />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.dropdownTitle} numberOfLines={1}>
                         {item.venue}
                       </Text>
-                      <Text style={styles.dropdownSub} numberOfLines={1}>
-                        {[item.city, item.area].filter(Boolean).join(' · ')}
-                      </Text>
+                      {item.city ? (
+                        <Text style={styles.dropdownSub} numberOfLines={1}>
+                          {item.city}
+                        </Text>
+                      ) : null}
                     </View>
-                    <AppIcon
-                      name="chevron-right"
-                      size={13}
-                      color={soraInk.cedarMist}
-                    />
+                    {item.usageCount && item.usageCount >= 2 ? (
+                      <Text style={styles.dropdownCount}>{`×${item.usageCount}`}</Text>
+                    ) : null}
                   </Pressable>
                 ))}
+
+                {venueDropdownGroups.live.map((item, idx) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => handleSelectVenue(item)}
+                    style={({ pressed }) => [
+                      styles.dropdownRow,
+                      (idx < venueDropdownGroups.live.length - 1 ||
+                        (venue.trim().length >= 2 &&
+                          !venueDropdownGroups.history.some(
+                            (h) => h.venue.toLowerCase() === venue.trim().toLowerCase()
+                          ) &&
+                          !venueDropdownGroups.live.some(
+                            (l) => l.venue.toLowerCase() === venue.trim().toLowerCase()
+                          ))) &&
+                        styles.dropdownBorder,
+                      pressed && styles.pressedSoft,
+                    ]}
+                  >
+                    <AppIcon
+                      name="location"
+                      size={13}
+                      color={soraCanvas.silverMetallic}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.dropdownTitle} numberOfLines={1}>
+                        {item.venue}
+                      </Text>
+                      {item.city || item.area ? (
+                        <Text style={styles.dropdownSub} numberOfLines={1}>
+                          {[item.city, item.area].filter(Boolean).join(' · ')}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ))}
+
+                {venue.trim().length >= 2 &&
+                venueDropdownGroups.live.length > 0 &&
+                !venueDropdownGroups.history.some(
+                  (h) => h.venue.toLowerCase() === venue.trim().toLowerCase()
+                ) &&
+                !venueDropdownGroups.live.some(
+                  (l) => l.venue.toLowerCase() === venue.trim().toLowerCase()
+                ) ? (
+                  <Pressable
+                    key="keep-exact-typed"
+                    onPress={() =>
+                      handleSelectVenue({
+                        id: 'exact-typed',
+                        venue: venue.trim(),
+                        city:
+                          city.trim() ||
+                          venueDropdownGroups.live[0].city ||
+                          '',
+                        lat: venueDropdownGroups.live[0].lat,
+                        lon: venueDropdownGroups.live[0].lon,
+                        source: 'photon',
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.dropdownRow,
+                      pressed && styles.pressedSoft,
+                    ]}
+                  >
+                    <AppIcon
+                      name="check"
+                      size={13}
+                      color={soraSemantics.pine.dot}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.dropdownTitle} numberOfLines={1}>
+                        {venue.trim()}
+                      </Text>
+                      {city.trim() || venueDropdownGroups.live[0].city ? (
+                        <Text style={styles.dropdownSub} numberOfLines={1}>
+                          {city.trim() || venueDropdownGroups.live[0].city}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
           </View>
@@ -1137,7 +1420,9 @@ export function EventEditorModal({
           </Pressable>
         ) : null}
 
-        {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+        {errorMsg && errorMsg !== '请输入活动名称' ? (
+          <Text style={styles.errorText}>{errorMsg}</Text>
+        ) : null}
       </ScrollView>
 
       {/* Sticky Primary CTA (generous safe area) */}
@@ -1311,10 +1596,32 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: soraInk.stageIvory,
   },
+  titleSection: {
+    gap: 4,
+  },
   titleBlock: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  titleBlockError: {
+    borderBottomWidth: 1.2,
+    borderBottomColor: '#B85366',
+    paddingBottom: 2,
+  },
+  inlineErrorText: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 12,
+    color: '#B85366',
+    paddingLeft: 25,
+  },
+  venueClearBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...noOutline,
   },
   titleInput: {
     fontFamily: soraFonts.displaySemiBold,
@@ -1430,6 +1737,17 @@ const styles = StyleSheet.create({
     height: 46,
     borderRadius: 12,
     backgroundColor: soraCanvas.recessedSoft,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  shimmerRail: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    bottom: 0,
+    height: 1.5,
+    borderRadius: 1,
+    backgroundColor: soraAccent.irisPrimary,
   },
   venueInput: {
     flex: 1,
@@ -1487,6 +1805,14 @@ const styles = StyleSheet.create({
     color: soraInk.cedarInk,
     paddingVertical: 4,
   },
+  cityClearBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...noOutline,
+  },
   cityOverrideDoneBtn: {
     width: 28,
     height: 28,
@@ -1523,6 +1849,12 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: soraInk.cedarMist,
     marginTop: 2,
+  },
+  dropdownCount: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 11.5,
+    color: soraInk.cedarMist,
+    fontVariant: ['tabular-nums'],
   },
   dropdownCoord: {
     fontFamily: soraFonts.monoRegular,

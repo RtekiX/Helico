@@ -387,7 +387,10 @@ export function UtilitySheet({
             style={styles.versionFoot}
           >
             <Text style={styles.versionText}>
-              FlashGuide · 空織 v3.0.0
+              FlashGuide · 空織 v5.1
+            </Text>
+            <Text style={[styles.versionText, { fontSize: 10.5, opacity: 0.68, marginTop: 4 }]}>
+              Map data © OpenStreetMap contributors
             </Text>
           </Pressable>
         </ScrollView>

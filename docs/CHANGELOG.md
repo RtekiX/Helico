@@ -251,3 +251,21 @@
   - [EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)：移除新建/预填/保存阶段的硬编码 `'东京'`；输入场馆名时实时自动推断城市；右侧静态文字升级为可点击的 `城市 ⌄` / `福冈 ⌄` 胶囊，轻点原地展开无边框城市输入框支持手动覆盖（正确处理 `blur` 时序避免闪烁关闭）。
 - **验证**：`TSC=0 LINT=0 SUITE=0 BUILD=0`（含 `Zepp Fukuoka`/`Zepp Sapporo`/`KT Zepp Yokohama`/`仙台PIT`/`NHK Hall`/未知场馆断言），浏览器 `390×844` 实测 `ConsoleErrors=0`、`FailedRequests=0`，输入 `Zepp Fukuoka` 即刻自动显示 `福冈 ⌄` 与下拉项，点击胶囊顺利展开手动覆盖输入框。
 - **回滚命令**：`git checkout -b rollback-v5.0.0 v5.0.0-silent-craft` 或 `git revert HEAD`。
+
+---
+
+## `v5.1.0-open-geo` — 淘汰硬编码场馆库：三层开源 OSM 检索 + 事件级 `(lat, lon)` + 全球动态落点
+- **背景与目标**：彻底移除维护成本高且覆盖不全的硬编码 `CURATED_VENUES` 表，升级为基于免费开源 **OpenStreetMap（Photon + Nominatim）+ 本地 0ms 用户历史场馆池** 的三层检索体系，并为每条活动持久化真实 WGS-84 `(lat, lon)`，让任意日本地方小城与全球城市都能实时落点、删除自动撤回。
+- **团队协同与关键决策**：
+  - **产品经理 / 数据架构师 / 设计批评官 / QA 工程师** 联合拍板：L1 历史场馆 0ms 置顶 → L2 Photon `lang=default`（防 `ja/zh` HTTP 400）→ L3 Nominatim 节流兜底（`>= 1100ms`，Web 端不设 `User-Agent` 避开 CORS 预检失败）+ 内存 LRU 缓存 + 熔断冷却（不污染负缓存）；`EAST_ASIA_MAP_BOUNDS` + `MAX_VIEWBOX_SPAN = 680` 防跨洲坐标拉爆日本列岛；`(lat, lon)` 严格禁止进入海报/分享文案。
+- **核心改动**：
+  - [event.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/types/event.ts)、[real2026.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/real2026.ts)：新增可选 `lat?: number; lon?: number;`（100% 兼容存量 AsyncStorage），为 16 条真实非航班记录补齐精确坐标。
+  - [venueSearch.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/venueSearch.ts)：彻底删除 `CURATED_VENUES` / `searchCuratedVenues`；实现 `searchUserVenueHistory`、`extractCleanCityName`（东京 23 区/政令市归并、已知 32 城美化、日本地方城去尾 `市`、欧美原名保留）、`searchPhotonVenues`、`searchNominatimVenues`、`searchVenuesLive`、`resolvePlaceOnce`（保存无坐标自由输入后后台静默补全）及覆盖主要县厅所在地的 `inferCityFromVenueText`。
+  - [japanGeo.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/japanGeo.ts)、[yearReview.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/yearReview.ts)：新增 `isValidCoord` 与 `resolveEventGeo`，支持日本 47 都道府县与东亚城市按真实经纬度动态合成 `CityGeo`；`off_canvas` 跨洲城市归入左下角远航胶囊不破坏海图比例；`isTokyoMetroCore` / `isKansaiMetroCore` 限定密集聚落核心圈（`东京` 与 `水戸` 等外围城市拆为独立标点）。
+  - [EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)、[App.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/App.tsx)、[maps.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/maps.ts)、[JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)、[UtilitySheet.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/UtilitySheet.tsx)、[AppIcon.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/AppIcon.tsx)：
+    - 修复 QA 拦截的 P1 漏洞（`applyParsedText` 覆盖旧场馆/城市时同步清空旧 `lat/lon` 并重置 `skipNextQueryRef`）及 `maps.ts` 移除硬编码 `'日本'`、支持坐标兜底。
+    - 响应全新零记忆盲测反馈：历史行 `✦` 改用清晰 `clock` 图标；搜索栏补 `×` 一键清空键；空城市胶囊改为折叠地图 `[map ⌄]`（消除“切语言”误读）；新增 `[✓] 原名` 选项保护用户手输场馆名（如 `水戸ライトハウス` 不被 OSM 的 `水戸ライブハウス` 强制篡改）；恢复标题 `活动名称` 占位并将校验报错紧贴标题行下方；纯日本态隐藏大陆与韩国切边轮廓；跨年列表显示 `YY.MM.DD`；`1.5px` 呼吸微光加载轨与 `UtilitySheet` 底部 OSM 致谢。
+- **验证与全新零记忆盲测签收**：
+  - `TSC=0`、`LINT=0`（0 errors / 0 warnings）、`SUITE=0`、`BUILD=0`、`ConsoleErrors=0`、`FailedRequests=0`；Photon & Nominatim 均 `200 OK`；实机验证 `Zepp Fukuoka → 福冈`、`水戸ライトハウス → 水戸` 独立落点茨城海岸。
+  - 独立闸门：**`qa-engineer` PASS**｜**`design-critic` PASS**｜首轮全新零记忆盲测发现关键体验真问题（`6.0` / `6.4` HOLD）→ 修复后**二轮全新零记忆盲测**：`Fresh Beta User v5.1 R2` **`7.5 / 10 PASS`**、`Fresh Intl Blind Tester v5.1 R2` **`7.3 / 10`**（无中文 UI 阻塞项已明确归档至后续打磨清单：备注行弱提示、`保留原名` 微标、中简/日文地名一致性及真机 Android IME 实测）。
+- **回滚命令**：`git checkout -b rollback-v5.0.1 v5.0.1-fix-venue-city` 或 `git revert HEAD`。

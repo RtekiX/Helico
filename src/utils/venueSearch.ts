@@ -1,600 +1,331 @@
-import { resolveCityGeo } from '../data/japanGeo';
+import { Platform } from 'react-native';
+import { EventItem } from '../types/event';
+import { isValidCoord, resolveCityGeo } from '../data/japanGeo';
+import { normalizeVenueName } from './venueNormalize';
+
+export type VenueSuggestionSource = 'history' | 'photon' | 'nominatim';
 
 export interface VenueSuggestion {
+  id: string;
   venue: string;
   city: string;
   area?: string;
   lat?: number;
   lon?: number;
-  source: 'curated' | 'photon' | 'recent';
-  aliases?: string[];
+  countryCode?: string;
+  source: VenueSuggestionSource;
+  usageCount?: number;
 }
 
-/**
- * Curated offline 0ms JP / HK / KR live-venue index (zero API key, Expo Go native).
- */
-export const CURATED_VENUES: VenueSuggestion[] = [
-  {
-    venue: 'Zepp Haneda (TOKYO)',
-    city: '东京',
-    area: '大田区羽田空港',
-    lat: 35.5453,
-    lon: 139.7548,
-    source: 'curated',
-    aliases: ['zepp haneda', '羽田', 'haneda', 'zepp羽田', '东京羽田'],
-  },
-  {
-    venue: 'Zepp DiverCity (TOKYO)',
-    city: '东京',
-    area: '江东区台场',
-    lat: 35.625,
-    lon: 139.7755,
-    source: 'curated',
-    aliases: ['zepp divercity', '台场', 'お台場'],
-  },
-  {
-    venue: 'Zepp Shinjuku (TOKYO)',
-    city: '东京',
-    area: '新宿区歌舞伎町',
-    lat: 35.6956,
-    lon: 139.7006,
-    source: 'curated',
-    aliases: ['zepp shinjuku', '新宿'],
-  },
-  {
-    venue: 'Zepp Osaka Bayside',
-    city: '大阪',
-    area: '此花区桜島',
-    lat: 34.6634,
-    lon: 135.4293,
-    source: 'curated',
-    aliases: ['zepp osaka', '大阪'],
-  },
-  {
-    venue: 'Zepp Namba (OSAKA)',
-    city: '大阪',
-    area: '浪速区敷津東',
-    lat: 34.6562,
-    lon: 135.4981,
-    source: 'curated',
-    aliases: ['zepp namba', '难波', '難波'],
-  },
-  {
-    venue: 'Zepp Nagoya',
-    city: '名古屋',
-    area: '中村区平池町',
-    lat: 35.1636,
-    lon: 136.8837,
-    source: 'curated',
-    aliases: ['zepp nagoya', '名古屋'],
-  },
-  {
-    venue: 'Zepp Fukuoka',
-    city: '福冈',
-    area: '中央区地行浜',
-    lat: 33.5919,
-    lon: 130.3635,
-    source: 'curated',
-    aliases: ['zepp fukuoka', '福冈', '福岡', '博多', '唐人町'],
-  },
-  {
-    venue: 'Zepp Sapporo',
-    city: '札幌',
-    area: '中央区南9条西',
-    lat: 43.0475,
-    lon: 141.3519,
-    source: 'curated',
-    aliases: ['zepp sapporo', '札幌', '中岛公园'],
-  },
-  {
-    venue: 'KT Zepp Yokohama',
-    city: '横滨',
-    area: '西区みなとみらい',
-    lat: 35.4623,
-    lon: 139.6263,
-    source: 'curated',
-    aliases: ['kt zepp', 'zepp yokohama', '横滨', '横浜'],
-  },
-  {
-    venue: 'DRUM LOGOS',
-    city: '福冈',
-    area: '中央区舞鶴',
-    lat: 33.5924,
-    lon: 130.3917,
-    source: 'curated',
-    aliases: ['drum logos', '福冈', '福岡', '天神'],
-  },
-  {
-    venue: 'みずほPayPayドーム福岡',
-    city: '福冈',
-    area: '中央区地行浜',
-    lat: 33.5954,
-    lon: 130.3621,
-    source: 'curated',
-    aliases: ['paypay dome', 'fukuoka dome', '福冈巨蛋', '福岡ドーム'],
-  },
-  {
-    venue: '札幌ドーム',
-    city: '札幌',
-    area: '豊平区羊ケ丘',
-    lat: 43.0151,
-    lon: 141.4097,
-    source: 'curated',
-    aliases: ['sapporo dome', '札幌巨蛋', '大和ハウス プレミストドーム'],
-  },
-  {
-    venue: '仙台PIT',
-    city: '仙台',
-    area: '太白区あすと長町',
-    lat: 38.2279,
-    lon: 140.8861,
-    source: 'curated',
-    aliases: ['sendai pit', '仙台'],
-  },
-  {
-    venue: '仙台GIGS',
-    city: '仙台',
-    area: '若林区荒井東',
-    lat: 38.2455,
-    lon: 140.9469,
-    source: 'curated',
-    aliases: ['sendai gigs', '仙台'],
-  },
-  {
-    venue: '広島CLUB QUATTRO',
-    city: '广岛',
-    area: '中区本通',
-    lat: 34.3924,
-    lon: 132.4565,
-    source: 'curated',
-    aliases: ['hiroshima club quattro', 'hiroshima quattro', '广岛', '広島'],
-  },
-  {
-    venue: 'バンテリンドーム ナゴヤ',
-    city: '名古屋',
-    area: '東区大幸南',
-    lat: 35.186,
-    lon: 136.9474,
-    source: 'curated',
-    aliases: ['vantelin dome', 'nagoya dome', '名古屋巨蛋', 'ナゴヤドーム'],
-  },
-  {
-    venue: 'ダイアモンドホール',
-    city: '名古屋',
-    area: '中区新栄',
-    lat: 35.1695,
-    lon: 136.9206,
-    source: 'curated',
-    aliases: ['diamond hall', '名古屋'],
-  },
-  {
-    venue: '横浜アリーナ',
-    city: '横滨',
-    area: '港北区新横浜',
-    lat: 35.5122,
-    lon: 139.6203,
-    source: 'curated',
-    aliases: ['yokohama arena', '横滨体育馆', '横アリ'],
-  },
-  {
-    venue: 'LaLa arena TOKYO-BAY',
-    city: '千叶',
-    area: '船橋市浜町',
-    lat: 35.6851,
-    lon: 139.9927,
-    source: 'curated',
-    aliases: ['lala arena', '南船桥', '船桥'],
-  },
-  {
-    venue: '豊洲PIT',
-    city: '东京',
-    area: '江东区豊洲',
-    lat: 35.6499,
-    lon: 139.7908,
-    source: 'curated',
-    aliases: ['toyosu pit', '丰洲pit', '豊洲'],
-  },
-  {
-    venue: 'EX THEATER ROPPONGI',
-    city: '东京',
-    area: '港区西麻布',
-    lat: 35.6612,
-    lon: 139.7276,
-    source: 'curated',
-    aliases: ['ex theater', '六本木'],
-  },
-  {
-    venue: 'LIQUIDROOM',
-    city: '东京',
-    area: '涩谷区東',
-    lat: 35.6486,
-    lon: 139.7107,
-    source: 'curated',
-    aliases: ['liquidroom', '恵比寿', '惠比寿'],
-  },
-  {
-    venue: 'LINE CUBE SHIBUYA',
-    city: '东京',
-    area: '涩谷区宇田川町',
-    lat: 35.6634,
-    lon: 139.6989,
-    source: 'curated',
-    aliases: ['line cube', '涩谷公会堂', '渋谷公会堂'],
-  },
-  {
-    venue: 'TACHIKAWA STAGE GARDEN',
-    city: '东京',
-    area: '立川市緑町',
-    lat: 35.7026,
-    lon: 139.4136,
-    source: 'curated',
-    aliases: ['tachikawa', '立川'],
-  },
-  {
-    venue: 'NHKホール',
-    city: '东京',
-    area: '涩谷区神南',
-    lat: 35.6656,
-    lon: 139.6959,
-    source: 'curated',
-    aliases: ['nhk hall', 'nhk大厅'],
-  },
-  {
-    venue: '東京ガーデンシアター',
-    city: '东京',
-    area: '江东区有明',
-    lat: 35.6378,
-    lon: 139.7924,
-    source: 'curated',
-    aliases: ['tokyo garden theater', '有明', '花园剧场', 'ガーデンシアター', 'tgt'],
-  },
-  {
-    venue: 'SGCホール有明',
-    city: '东京',
-    area: '江东区有明',
-    lat: 35.6365,
-    lon: 139.7918,
-    source: 'curated',
-    aliases: ['sgc hall ariake', 'ariake', 'sgc', '有明'],
-  },
-  {
-    venue: '有明アリーナ',
-    city: '东京',
-    area: '江东区有明',
-    lat: 35.6435,
-    lon: 139.7844,
-    source: 'curated',
-    aliases: ['ariake arena', '有明'],
-  },
-  {
-    venue: 'Kアリーナ横浜',
-    city: '横滨',
-    area: '西区みなとみらい',
-    lat: 35.4628,
-    lon: 139.6319,
-    source: 'curated',
-    aliases: ['k-arena', 'k arena yokohama', 'karena', '横滨', '横浜'],
-  },
-  {
-    venue: 'ぴあアリーナMM',
-    city: '横滨',
-    area: '西区みなとみらい',
-    lat: 35.4559,
-    lon: 139.6305,
-    source: 'curated',
-    aliases: ['pia arena', '横滨', 'みなとみらい'],
-  },
-  {
-    venue: 'パシフィコ横浜 国立大ホール',
-    city: '横滨',
-    area: '西区みなとみらい',
-    lat: 35.4581,
-    lon: 139.6357,
-    source: 'curated',
-    aliases: ['pacifico yokohama', '横滨'],
-  },
-  {
-    venue: '日本武道館',
-    city: '东京',
-    area: '千代田区北の丸公園',
-    lat: 35.6933,
-    lon: 139.7499,
-    source: 'curated',
-    aliases: ['nippon budokan', 'budokan', '武道馆', '武道館'],
-  },
-  {
-    venue: '東京ドーム',
-    city: '东京',
-    area: '文京区後楽',
-    lat: 35.7056,
-    lon: 139.7519,
-    source: 'curated',
-    aliases: ['tokyo dome', '东京巨蛋', '巨蛋'],
-  },
-  {
-    venue: '東京国際フォーラム ホールA',
-    city: '东京',
-    area: '千代田区丸の内',
-    lat: 35.6769,
-    lon: 139.7639,
-    source: 'curated',
-    aliases: ['tokyo international forum', '国际论坛', '有乐町'],
-  },
-  {
-    venue: 'GARDEN 新木場FACTORY',
-    city: '东京',
-    area: '江东区新木場',
-    lat: 35.6448,
-    lon: 139.8256,
-    source: 'curated',
-    aliases: ['garden', 'shinkiba', '新木场', '新木場'],
-  },
-  {
-    venue: 'duo MUSIC EXCHANGE',
-    city: '东京',
-    area: '涩谷区道玄坂',
-    lat: 35.6584,
-    lon: 139.6962,
-    source: 'curated',
-    aliases: ['duo', 'shibuya', '涩谷', '渋谷'],
-  },
-  {
-    venue: 'Spotify O-EAST',
-    city: '东京',
-    area: '涩谷区道玄坂',
-    lat: 35.6586,
-    lon: 139.6959,
-    source: 'curated',
-    aliases: ['o-east', 'shibuya', '涩谷'],
-  },
-  {
-    venue: 'TOKYO DOME CITY HALL',
-    city: '东京',
-    area: '文京区後楽',
-    lat: 35.7048,
-    lon: 139.7536,
-    source: 'curated',
-    aliases: ['tdch', 'kanadevia', '水道桥'],
-  },
-  {
-    venue: '東京ビッグサイト',
-    city: '东京',
-    area: '江东区有明',
-    lat: 35.6298,
-    lon: 139.7942,
-    source: 'curated',
-    aliases: ['tokyo big sight', 'comiket', 'c105', 'c106', '大展场'],
-  },
-  {
-    venue: '国立代々木競技場 第一体育館',
-    city: '东京',
-    area: '涩谷区神南',
-    lat: 35.6673,
-    lon: 139.7001,
-    source: 'curated',
-    aliases: ['yoyogi', '代代木', '代々木'],
-  },
-  {
-    venue: '武蔵野の森総合スポーツプラザ',
-    city: '东京',
-    area: '调布市西町',
-    lat: 35.6648,
-    lon: 139.5262,
-    source: 'curated',
-    aliases: ['musashino', '武藏野', '调布'],
-  },
-  {
-    venue: '幕張メッセ',
-    city: '千叶',
-    area: '美浜区中瀬',
-    lat: 35.6484,
-    lon: 140.0347,
-    source: 'curated',
-    aliases: ['makuhari messe', '幕张', '幕張', '海滨幕张'],
-  },
-  {
-    venue: 'さいたまスーパーアリーナ',
-    city: '埼玉',
-    area: '中央区新都心',
-    lat: 35.8949,
-    lon: 139.6309,
-    source: 'curated',
-    aliases: ['ssa', 'saitama super arena', '埼玉', '超蛋'],
-  },
-  {
-    venue: 'ベルーナドーム',
-    city: '埼玉',
-    area: '所沢市上山口',
-    lat: 35.7685,
-    lon: 139.4205,
-    source: 'curated',
-    aliases: ['belluna dome', 'metlife dome', '西武巨蛋', '所沢'],
-  },
-  {
-    venue: '大阪国際会議場 メインホール',
-    city: '大阪',
-    area: '北区中之島',
-    lat: 34.6915,
-    lon: 135.4858,
-    source: 'curated',
-    aliases: ['grand cube osaka', '中之岛', '大阪国际会议场'],
-  },
-  {
-    venue: 'BIGCAT',
-    city: '大阪',
-    area: '中央区西心斎橋',
-    lat: 34.6722,
-    lon: 135.4981,
-    source: 'curated',
-    aliases: ['big cat', '心斋桥', '心斎橋', 'アメ村'],
-  },
-  {
-    venue: '大阪城ホール',
-    city: '大阪',
-    area: '中央区大阪城',
-    lat: 34.6897,
-    lon: 135.5303,
-    source: 'curated',
-    aliases: ['osaka-jo hall', '大阪城'],
-  },
-  {
-    venue: '京セラドーム大阪',
-    city: '大阪',
-    area: '西区千代崎',
-    lat: 34.6693,
-    lon: 135.4761,
-    source: 'curated',
-    aliases: ['kyocera dome', '京瓷巨蛋'],
-  },
-  {
-    venue: 'なんばHatch',
-    city: '大阪',
-    area: '浪速区湊町',
-    lat: 34.6669,
-    lon: 135.4963,
-    source: 'curated',
-    aliases: ['namba hatch', '难波'],
-  },
-  {
-    venue: 'インテックス大阪',
-    city: '大阪',
-    area: '住之江区南港北',
-    lat: 34.637,
-    lon: 135.4184,
-    source: 'curated',
-    aliases: ['intex osaka', '南港'],
-  },
-  {
-    venue: 'ロームシアター京都',
-    city: '京都',
-    area: '左京区岡崎',
-    lat: 35.0138,
-    lon: 135.7801,
-    source: 'curated',
-    aliases: ['rohm theatre kyoto', '京都'],
-  },
-  {
-    venue: 'みやこめっせ',
-    city: '京都',
-    area: '左京区岡崎',
-    lat: 35.0124,
-    lon: 135.781,
-    source: 'curated',
-    aliases: ['miyakomesse', '京都'],
-  },
-  {
-    venue: '神戸ワールド記念ホール',
-    city: '神户',
-    area: '中央区港島中町',
-    lat: 34.6626,
-    lon: 135.2116,
-    source: 'curated',
-    aliases: ['kobe world', '神户', '神戸'],
-  },
-  {
-    venue: 'Aichi Sky Expo',
-    city: '名古屋',
-    area: '常滑市セントレア',
-    lat: 34.8634,
-    lon: 136.8174,
-    source: 'curated',
-    aliases: ['中部机场', '名古屋', '常滑'],
-  },
-  {
-    venue: 'マリンメッセ福岡',
-    city: '福冈',
-    area: '博多区沖浜町',
-    lat: 33.6061,
-    lon: 130.402,
-    source: 'curated',
-    aliases: ['marine messe fukuoka', '福冈', '博多'],
-  },
-  {
-    venue: '香港亚洲国际博览馆',
-    city: '香港',
-    area: '赤鱲角 · AsiaWorld-Expo',
-    lat: 22.3216,
-    lon: 113.9415,
-    source: 'curated',
-    aliases: ['asiaworld-expo', 'awe', 'hong kong', '香港', '亚博'],
-  },
-  {
-    venue: 'COEX Hall',
-    city: '首尔',
-    area: '江南区 · Seoul',
-    lat: 37.512,
-    lon: 127.0588,
-    source: 'curated',
-    aliases: ['coex', 'seoul', '首尔', 'korea', 'bushiroad expo'],
-  },
-  {
-    venue: 'KINTEX',
-    city: '首尔',
-    area: '高阳市 · Gyeonggi',
-    lat: 37.6691,
-    lon: 126.7458,
-    source: 'curated',
-    aliases: ['kintex', 'seoul', '首尔', 'korea'],
-  },
-  {
-    venue: '台北小巨蛋',
-    city: '台北',
-    area: '松山区 · Taipei Arena',
-    lat: 25.0511,
-    lon: 121.55,
-    source: 'curated',
-    aliases: ['taipei arena', '台北'],
-  },
+export interface CleanCityAddressInput {
+  city?: string;
+  town?: string;
+  village?: string;
+  county?: string;
+  state?: string;
+  district?: string;
+  city_district?: string;
+  municipality?: string;
+  suburb?: string;
+  countryCode?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Cache, Negative Cache & Circuit Breaker (zero console spam, polite OSM usage)
+// ---------------------------------------------------------------------------
+const CACHE_MAX = 120;
+const POSITIVE_TTL_MS = 24 * 60 * 60 * 1000;
+const NEGATIVE_TTL_MS = 5 * 60 * 1000;
+const BREAKER_COOLDOWN_MS = 60 * 1000;
+const NOMINATIM_MIN_INTERVAL_MS = 1100;
+
+interface CacheEntry {
+  items: VenueSuggestion[];
+  expiresAt: number;
+}
+
+const queryCache = new Map<string, CacheEntry>();
+let lastNominatimAt = 0;
+let photonBreakerUntil = 0;
+let nominatimBreakerUntil = 0;
+
+function readCache(key: string): VenueSuggestion[] | null {
+  const hit = queryCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    queryCache.delete(key);
+    return null;
+  }
+  // LRU bump
+  queryCache.delete(key);
+  queryCache.set(key, hit);
+  return hit.items;
+}
+
+function writeCache(key: string, items: VenueSuggestion[]) {
+  if (queryCache.size >= CACHE_MAX) {
+    const oldestKey = queryCache.keys().next().value;
+    if (oldestKey) queryCache.delete(oldestKey);
+  }
+  queryCache.set(key, {
+    items,
+    expiresAt: Date.now() + (items.length > 0 ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS),
+  });
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: string }).name === 'AbortError'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Whitelist Clean City Name Extraction (shared by Photon & Nominatim)
+// ---------------------------------------------------------------------------
+const JP_METRO_STATE_GUARDS: { re: RegExp; city: string }[] = [
+  { re: /^(?:東京都|tokyo(?:\s+metropolis)?)$/i, city: '东京' },
+  { re: /^(?:大阪府|osaka(?:\s+prefecture)?)$/i, city: '大阪' },
 ];
 
-export function searchCuratedVenues(query: string, limit = 5): VenueSuggestion[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const scored: { item: VenueSuggestion; score: number }[] = [];
-  for (const item of CURATED_VENUES) {
-    const v = item.venue.toLowerCase();
-    const c = item.city.toLowerCase();
-    const a = (item.area ?? '').toLowerCase();
-    const al = (item.aliases ?? []).map((x) => x.toLowerCase());
-    let score = 0;
-    if (v === q) score = 100;
-    else if (v.startsWith(q)) score = 85;
-    else if (v.includes(q)) score = 70;
-    else if (al.some((x) => x === q || x.startsWith(q))) score = 65;
-    else if (al.some((x) => x.includes(q))) score = 55;
-    else if (c.includes(q) || a.includes(q)) score = 40;
-    if (score > 0) scored.push({ item, score });
+const JP_WARD_PARENT_GUARDS: { re: RegExp; city: string }[] = [
+  { re: /^(?:横浜市|yokohama)$/i, city: '横滨' },
+  { re: /^(?:名古屋市|nagoya)$/i, city: '名古屋' },
+  { re: /^(?:福岡市|fukuoka)$/i, city: '福冈' },
+  { re: /^(?:札幌市|sapporo)$/i, city: '札幌' },
+  { re: /^(?:京都市|kyoto)$/i, city: '京都' },
+  { re: /^(?:神戸市|kobe)$/i, city: '神户' },
+  { re: /^(?:仙台市|sendai)$/i, city: '仙台' },
+  { re: /^(?:広島市|hiroshima)$/i, city: '广岛' },
+];
+
+export function extractCleanCityName(addr: CleanCityAddressInput): string {
+  const cc = (addr.countryCode ?? '').toUpperCase();
+  const state = (addr.state ?? '').trim();
+  const rawCity = (
+    addr.city ||
+    addr.town ||
+    addr.village ||
+    addr.municipality ||
+    addr.county ||
+    addr.state ||
+    ''
+  ).trim();
+
+  // City-states / SARs
+  if (cc === 'HK') return '香港';
+  if (cc === 'MO') return '澳门';
+  if (cc === 'SG') return '新加坡';
+
+  // Japan metro / 23-ward guard so 江東区/渋谷区/大田区 collapse into 东京 (never splintering city counts!)
+  if (cc === 'JP' || /都|道|府|県/.test(state)) {
+    for (const guard of JP_METRO_STATE_GUARDS) {
+      if (guard.re.test(state)) {
+        if (
+          !rawCity ||
+          /(?:区|ward)$/i.test(rawCity) ||
+          /tokyo|東京|osaka|大阪/i.test(rawCity)
+        ) {
+          return guard.city;
+        }
+      }
+    }
+    const checkParent = (addr.city || addr.county || '').trim();
+    for (const guard of JP_WARD_PARENT_GUARDS) {
+      if (guard.re.test(checkParent)) {
+        return guard.city;
+      }
+    }
   }
+
+  // Known 32-city normalization (beautification, NOT truncation!)
+  for (const candidate of [rawCity, addr.city, addr.county, state]) {
+    const c = (candidate ?? '').trim();
+    if (!c) continue;
+    const hit = resolveCityGeo(c);
+    if (hit) {
+      // Avoid matching Tokyo state on e.g. Machida? Wait: if state is Tokyo and rawCity is a ward, already handled above.
+      if (c === rawCity || c === addr.city) return hit.label;
+    }
+  }
+
+  if (!rawCity) return '';
+
+  // Clean trailing JP 市 / KR administrative suffixes cleanly while preserving native global city names
+  if (cc === 'JP' && /^[\u3040-\u30ff\u3400-\u9fff]+市$/.test(rawCity) && rawCity.length >= 3) {
+    return rawCity.slice(0, -1);
+  }
+  if (cc === 'KR') {
+    return rawCity
+      .replace(/\s*(?:Special|Metropolitan)\s+City$/i, '')
+      .replace(/(?:특별시|광역시|특별자치시|시)$/, '')
+      .trim();
+  }
+  return rawCity.replace(/\s+(?:City|Prefecture)$/i, '').trim();
+}
+
+function buildCleanArea(
+  cleanCity: string,
+  addr: CleanCityAddressInput,
+  country?: string
+): string | undefined {
+  const parts: string[] = [];
+  const sub = (addr.district || addr.city_district || addr.suburb || '').trim();
+  const state = (addr.state ?? '').trim();
+  const cc = (addr.countryCode ?? '').toUpperCase();
+
+  // Keep at most 1 compact regional cue — ZERO postal codes, ZERO street numbers, ZERO duplicate country
+  if (sub && sub !== cleanCity && !sub.includes(cleanCity) && !/^\d/.test(sub)) {
+    parts.push(sub.replace(/\s*Ward$/i, ''));
+  } else if (
+    state &&
+    state !== cleanCity &&
+    !state.includes(cleanCity) &&
+    !/^(?:tokyo|東京都|osaka|大阪府)$/i.test(state)
+  ) {
+    parts.push(state.replace(/ prefecture$/i, ''));
+  } else if (country && cc !== 'JP' && !country.includes(cleanCity)) {
+    parts.push(country);
+  }
+
+  return parts.length > 0 ? parts.slice(0, 1).join(' · ') : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// L1: 0ms Offline User History Venue Pool (zero hardcoded venues!)
+// ---------------------------------------------------------------------------
+export function searchUserVenueHistory(
+  query: string,
+  events: EventItem[],
+  limit = 4
+): VenueSuggestion[] {
+  const q = query.trim().toLowerCase();
+  const buckets = new Map<
+    string,
+    {
+      venue: string;
+      city: string;
+      lat?: number;
+      lon?: number;
+      usageCount: number;
+      lastDate: string;
+    }
+  >();
+
+  for (const ev of events) {
+    if (ev.category === 'flight') continue;
+    const rawVenue = (ev.venue ?? '').trim();
+    if (!rawVenue) continue;
+    const key = normalizeVenueName(rawVenue)?.key ?? rawVenue.toLowerCase();
+    const valid = isValidCoord(ev.lat, ev.lon);
+    const existing = buckets.get(key);
+    if (!existing) {
+      buckets.set(key, {
+        venue: rawVenue,
+        city: (ev.city ?? '').trim(),
+        lat: valid ? ev.lat : undefined,
+        lon: valid ? ev.lon : undefined,
+        usageCount: 1,
+        lastDate: ev.date,
+      });
+    } else {
+      existing.usageCount += 1;
+      if (ev.date >= existing.lastDate) {
+        existing.lastDate = ev.date;
+        if (ev.city.trim()) existing.city = ev.city.trim();
+        if (valid) {
+          existing.lat = ev.lat;
+          existing.lon = ev.lon;
+        }
+      } else if (!isValidCoord(existing.lat, existing.lon) && valid) {
+        existing.lat = ev.lat;
+        existing.lon = ev.lon;
+      }
+    }
+  }
+
+  const scored: { item: VenueSuggestion; score: number; lastDate: string }[] = [];
+  for (const [key, b] of buckets.entries()) {
+    const vLower = b.venue.toLowerCase();
+    const cLower = b.city.toLowerCase();
+    let score = 0;
+    if (!q) {
+      score = 50 + Math.min(b.usageCount * 10, 40);
+    } else if (vLower === q) {
+      score = 100;
+    } else if (vLower.startsWith(q)) {
+      score = 88;
+    } else if (vLower.includes(q)) {
+      score = 68;
+    } else if (cLower && (cLower === q || cLower.startsWith(q) || cLower.includes(q))) {
+      score = 48;
+    }
+    if (score > 0) {
+      score += Math.min(b.usageCount * 6, 24);
+      scored.push({
+        item: {
+          id: `history:${key}`,
+          venue: b.venue,
+          city: b.city,
+          lat: b.lat,
+          lon: b.lon,
+          source: 'history',
+          usageCount: b.usageCount,
+        },
+        score,
+        lastDate: b.lastDate,
+      });
+    }
+  }
+
   return scored
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score || b.lastDate.localeCompare(a.lastDate))
     .slice(0, limit)
     .map((x) => x.item);
 }
 
-interface PhotonResponse {
-  features?: {
-    properties?: {
-      name?: string;
-      city?: string;
-      state?: string;
-      county?: string;
-      country?: string;
-      countrycode?: string;
-    };
-    geometry?: {
-      coordinates?: [number, number];
-    };
-  }[];
-}
-
+// ---------------------------------------------------------------------------
+// Offline Lightweight City Inference (for free-typed text without dropdown tap)
+// ---------------------------------------------------------------------------
 const EXTRA_WARD_CITY_HINTS: { city: string; tokens: string[] }[] = [
   {
     city: '东京',
-    tokens: ['羽田', '品川', '豊洲', '丰洲', '新木場', '新木场', '下北沢', '下北泽', '代々木', '代代木', '六本木', '恵比寿', '惠比寿', '立川', '有楽町', '有乐町', '舞浜', '台場', '台场', 'お台場', '調布', '调布'],
+    tokens: [
+      '羽田',
+      'haneda',
+      '品川',
+      '豊洲',
+      '丰洲',
+      '新木場',
+      '新木场',
+      '下北沢',
+      '下北泽',
+      '代々木',
+      '代代木',
+      '六本木',
+      '恵比寿',
+      '惠比寿',
+      '立川',
+      '有楽町',
+      '有乐町',
+      '舞浜',
+      '台場',
+      '台场',
+      'お台場',
+      '調布',
+      '调布',
+      'nhk hall',
+      'nhkホール',
+      'budokan',
+      '武道館',
+      '武道馆',
+    ],
   },
   {
     city: '大阪',
-    tokens: ['難波', '难波', '心斎橋', '心斋桥', '梅田', '中之島', '中之岛', '桜島', '南港', 'アメ村'],
+    tokens: ['難波', '难波', '心斎橋', '心斋桥', '梅田', '中之島', '中之岛', '桜島', '南港', 'アメ村', 'bigcat'],
   },
   {
     city: '福冈',
@@ -602,29 +333,68 @@ const EXTRA_WARD_CITY_HINTS: { city: string; tokens: string[] }[] = [
   },
 ];
 
+const JP_REGIONAL_CITY_NAMES = [
+  '水戸',
+  '宇都宮',
+  '前橋',
+  '甲府',
+  '津',
+  '大津',
+  '和歌山',
+  '鳥取',
+  '松江',
+  '岡山',
+  '山口',
+  '徳島',
+  '松山',
+  '高知',
+  '佐賀',
+  '長崎',
+  '大分',
+  '宮崎',
+  '青森',
+  '盛岡',
+  '秋田',
+  '山形',
+  '福島',
+  '富山',
+  '福井',
+  '岐阜',
+  '浜松',
+  '姫路',
+  '倉敷',
+  '北九州',
+];
+
 /**
- * Infers city honestly from free-typed venue text (e.g. "Zepp Fukuoka" -> "福冈").
+ * Infers city offline from user history or clear city/ward tokens.
  * Returns null if unknown — NEVER silently lies and returns "东京".
  */
-export function inferCityFromVenueText(text: string): string | null {
+export function inferCityFromVenueText(
+  text: string,
+  historyEvents?: EventItem[]
+): string | null {
   const q = text.trim().toLowerCase();
   if (!q) return null;
 
-  for (const item of CURATED_VENUES) {
-    const v = item.venue.toLowerCase();
-    if (v === q || (q.length >= 4 && v.includes(q)) || (v.length >= 4 && q.includes(v))) {
-      return item.city;
-    }
-    for (const al of item.aliases ?? []) {
-      const a = al.toLowerCase();
-      if (a.length >= 4 && (q === a || q.includes(a))) {
-        return item.city;
-      }
-    }
+  if (historyEvents && historyEvents.length > 0) {
+    const hits = searchUserVenueHistory(text, historyEvents, 3);
+    const exact = hits.find(
+      (h) =>
+        h.city &&
+        (h.venue.toLowerCase() === q ||
+          (q.length >= 4 && h.venue.toLowerCase().includes(q)) ||
+          (h.venue.length >= 4 && q.includes(h.venue.toLowerCase())))
+    );
+    if (exact?.city) return exact.city;
   }
 
   const geo = resolveCityGeo(q);
   if (geo) return geo.label;
+
+  for (const name of JP_REGIONAL_CITY_NAMES) {
+    if (name.length >= 2 && text.includes(name)) return name;
+  }
 
   for (const hint of EXTRA_WARD_CITY_HINTS) {
     if (hint.tokens.some((tok) => q.includes(tok.toLowerCase()))) {
@@ -635,77 +405,324 @@ export function inferCityFromVenueText(text: string): string | null {
   return null;
 }
 
-function normalizePhotonCity(p: NonNullable<NonNullable<PhotonResponse['features']>[number]['properties']>): string {
-  const raw = p.city || p.county || p.state || '';
-  if (/tokyo|東京/i.test(raw)) return '东京';
-  if (/osaka|大阪/i.test(raw)) return '大阪';
-  if (/yokohama|横浜/i.test(raw)) return '横滨';
-  if (/kyoto|京都/i.test(raw)) return '京都';
-  if (/nara|奈良/i.test(raw)) return '奈良';
-  if (/nagoya|aichi|愛知/i.test(raw)) return '名古屋';
-  if (/fukuoka|福岡/i.test(raw)) return '福冈';
-  if (/sapporo|hokkaido|北海道/i.test(raw)) return '札幌';
-  if (/kobe|神戸/i.test(raw)) return '神户';
-  if (/chiba|千葉/i.test(raw)) return '千叶';
-  if (/saitama|埼玉/i.test(raw)) return '埼玉';
-  if (/sendai|miyagi|宮城/i.test(raw)) return '仙台';
-  if (/hiroshima|広島/i.test(raw)) return '广岛';
-  if (/okinawa|naha|沖縄|那覇/i.test(raw)) return '冲绳';
-  if (/kumamoto|熊本/i.test(raw)) return '熊本';
-  if (/kagoshima|鹿児島/i.test(raw)) return '鹿儿岛';
-  if (/kanazawa|ishikawa|金沢|石川/i.test(raw)) return '金泽';
-  if (/shizuoka|静岡/i.test(raw)) return '静冈';
-  if (/takamatsu|kagawa|高松|香川/i.test(raw)) return '高松';
-  if (/nagano|長野/i.test(raw)) return '长野';
-  if (/niigata|新潟/i.test(raw)) return '新潟';
-  if (/hong kong|香港/i.test(raw)) return '香港';
-  if (/seoul|首尔|서울/i.test(raw)) return '首尔';
-  if (/busan|釜山|부산/i.test(raw)) return '釜山';
-  if (/taipei|台北|臺北/i.test(raw)) return '台北';
-  if (/shanghai|上海/i.test(raw)) return '上海';
-  if (/beijing|北京/i.test(raw)) return '北京';
-  if (/macau|macao|澳门|澳門/i.test(raw)) return '澳门';
-  if (/singapore|新加坡/i.test(raw)) return '新加坡';
-  if (/bangkok|曼谷/i.test(raw)) return '曼谷';
-  return raw;
+// ---------------------------------------------------------------------------
+// L2: Free Open-Source Photon (OSM) — ZERO API key, lang=default (NEVER ja/zh!)
+// ---------------------------------------------------------------------------
+interface PhotonResponse {
+  features?: {
+    properties?: {
+      osm_id?: number;
+      osm_type?: string;
+      osm_key?: string;
+      name?: string;
+      city?: string;
+      town?: string;
+      village?: string;
+      county?: string;
+      state?: string;
+      district?: string;
+      country?: string;
+      countrycode?: string;
+    };
+    geometry?: {
+      coordinates?: [number, number];
+    };
+  }[];
 }
 
-/**
- * Free zero-key OpenStreetMap Photon autocomplete fallback (Expo Go compatible).
- */
+const GLOBAL_NON_JP_RE =
+  /(?:london|paris|new york|los angeles|chicago|toronto|sydney|melbourne|berlin|seoul|서울|首尔|韩国|korea|busan|釜山|hong kong|香港|taipei|台北|臺北|singapore|新加坡|bangkok|曼谷|shanghai|上海|beijing|北京|guangzhou|广州|shenzhen|深圳|macau|澳门)/i;
+
 export async function searchPhotonVenues(
   query: string,
-  signal?: AbortSignal
+  options?: {
+    biasLat?: number;
+    biasLon?: number;
+    limit?: number;
+    signal?: AbortSignal;
+  }
 ): Promise<VenueSuggestion[]> {
   const q = query.trim();
   if (q.length < 2) return [];
+  if (Date.now() < photonBreakerUntil) return [];
+
+  const limit = options?.limit ?? 6;
+  const params = new URLSearchParams({
+    q,
+    limit: String(limit),
+    lang: 'default', // Photon only accepts default|en|de|fr; ja/zh returns HTTP 400!
+  });
+
+  if (typeof options?.biasLat === 'number' && typeof options?.biasLon === 'number') {
+    params.set('lat', String(options.biasLat));
+    params.set('lon', String(options.biasLon));
+    params.set('location_bias_scale', '0.3');
+  } else if (!GLOBAL_NON_JP_RE.test(q)) {
+    // Gentle East-Asia/Japan soft bias so "BIGCAT" or "Zepp" ranks JP venues first without hiding global matches
+    params.set('lat', '35.68');
+    params.set('lon', '139.75');
+    params.set('location_bias_scale', '0.15');
+  }
+
   try {
-    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`;
-    const res = await fetch(url, { signal });
+    const res = await fetch(`https://photon.komoot.io/api/?${params.toString()}`, {
+      signal: options?.signal,
+    });
+    if (res.status === 429 || res.status >= 500) {
+      photonBreakerUntil = Date.now() + BREAKER_COOLDOWN_MS;
+      return [];
+    }
     if (!res.ok) return [];
+
     const data = (await res.json()) as PhotonResponse;
     const out: VenueSuggestion[] = [];
+    const seen = new Set<string>();
     for (const f of data.features ?? []) {
       const p = f.properties;
-      if (!p?.name) continue;
+      if (!p?.name || p.osm_key === 'highway') continue;
       const coords = f.geometry?.coordinates;
+      const lon = typeof coords?.[0] === 'number' ? coords[0] : undefined;
+      const lat = typeof coords?.[1] === 'number' ? coords[1] : undefined;
+      if (!isValidCoord(lat, lon)) continue;
+
+      const cc = (p.countrycode ?? '').toUpperCase() || undefined;
+      const cleanCity = extractCleanCityName({
+        city: p.city,
+        town: p.town,
+        village: p.village,
+        county: p.county,
+        state: p.state,
+        district: p.district,
+        countryCode: cc,
+      });
+      const dedupeKey = `${p.name.trim().toLowerCase()}|${cleanCity.toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
       out.push({
-        venue: p.name,
-        city: normalizePhotonCity(p),
-        area: [p.state, p.country].filter(Boolean).join(' · ') || undefined,
-        lon: coords?.[0],
-        lat: coords?.[1],
+        id: `photon:${p.osm_type ?? 'n'}${p.osm_id ?? dedupeKey}`,
+        venue: p.name.trim(),
+        city: cleanCity,
+        area: buildCleanArea(
+          cleanCity,
+          { district: p.district, state: p.state, countryCode: cc },
+          p.country
+        ),
+        lat,
+        lon,
+        countryCode: cc,
         source: 'photon',
       });
     }
     return out;
-  } catch {
+  } catch (err) {
+    if (isAbortError(err)) return [];
+    photonBreakerUntil = Date.now() + BREAKER_COOLDOWN_MS;
     return [];
   }
 }
 
+// ---------------------------------------------------------------------------
+// L3: Free Open-Source Nominatim (OSM) Fallback — throttled >= 1.1s, Web CORS safe
+// ---------------------------------------------------------------------------
+interface NominatimItem {
+  place_id?: number;
+  name?: string;
+  display_name?: string;
+  lat?: string;
+  lon?: string;
+  address?: {
+    city?: string;
+    town?: string;
+    village?: string;
+    municipality?: string;
+    county?: string;
+    state?: string;
+    city_district?: string;
+    suburb?: string;
+    country?: string;
+    country_code?: string;
+  };
+}
+
+export async function searchNominatimVenues(
+  query: string,
+  options?: { limit?: number; signal?: AbortSignal }
+): Promise<VenueSuggestion[]> {
+  const q = query.trim();
+  if (q.length < 3) return [];
+  const now = Date.now();
+  if (now < nominatimBreakerUntil) return [];
+  if (now - lastNominatimAt < NOMINATIM_MIN_INTERVAL_MS) return [];
+  lastNominatimAt = now;
+
+  const limit = options?.limit ?? 5;
+  const params = new URLSearchParams({
+    q,
+    format: 'jsonv2',
+    addressdetails: '1',
+    limit: String(limit),
+    'accept-language': 'zh-CN,ja,en', // Language preference via URL param, NEVER HTTP header!
+  });
+
+  // Web browsers forbid setting User-Agent and fail CORS preflight on custom headers
+  const fetchInit: RequestInit = {
+    signal: options?.signal,
+    ...(Platform.OS !== 'web'
+      ? { headers: { 'User-Agent': 'FlashGuide/5.1 (event-companion)' } }
+      : {}),
+  };
+
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?${params.toString()}`,
+      fetchInit
+    );
+    if (res.status === 429 || res.status >= 500) {
+      nominatimBreakerUntil = Date.now() + BREAKER_COOLDOWN_MS;
+      return [];
+    }
+    if (!res.ok) return [];
+
+    const data = (await res.json()) as NominatimItem[];
+    const out: VenueSuggestion[] = [];
+    const seen = new Set<string>();
+    for (const row of data) {
+      const venueName = (row.name || row.display_name?.split(',')[0] || '').trim();
+      if (!venueName) continue;
+      const lat = Number(row.lat);
+      const lon = Number(row.lon);
+      if (!isValidCoord(lat, lon)) continue;
+
+      const addr = row.address ?? {};
+      const cc = (addr.country_code ?? '').toUpperCase() || undefined;
+      const cleanCity = extractCleanCityName({
+        city: addr.city,
+        town: addr.town,
+        village: addr.village,
+        municipality: addr.municipality,
+        county: addr.county,
+        state: addr.state,
+        countryCode: cc,
+      });
+      const dedupeKey = `${venueName.toLowerCase()}|${cleanCity.toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      out.push({
+        id: `nom:${row.place_id ?? dedupeKey}`,
+        venue: venueName,
+        city: cleanCity,
+        area: buildCleanArea(
+          cleanCity,
+          { city_district: addr.city_district, suburb: addr.suburb, state: addr.state, countryCode: cc },
+          addr.country
+        ),
+        lat,
+        lon,
+        countryCode: cc,
+        source: 'nominatim',
+      });
+    }
+    return out;
+  } catch (err) {
+    if (isAbortError(err)) return [];
+    nominatimBreakerUntil = Date.now() + BREAKER_COOLDOWN_MS;
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Unified Live Search (L2 Photon -> L3 Nominatim fallback) + Background Resolver
+// ---------------------------------------------------------------------------
+export async function searchVenuesLive(
+  query: string,
+  options?: {
+    cityHint?: string;
+    limit?: number;
+    signal?: AbortSignal;
+  }
+): Promise<VenueSuggestion[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+
+  const limit = options?.limit ?? 4;
+  const cityGeo = options?.cityHint ? resolveCityGeo(options.cityHint) : null;
+  const cacheKey = `${q.toLowerCase()}|${cityGeo?.key ?? 'auto'}`;
+  const cached = readCache(cacheKey);
+  if (cached) return cached.slice(0, limit);
+
+  const photonHits = await searchPhotonVenues(q, {
+    biasLat: cityGeo?.lat,
+    biasLon: cityGeo?.lon,
+    limit: 6,
+    signal: options?.signal,
+  });
+
+  if (options?.signal?.aborted) return [];
+
+  let combined = [...photonHits];
+  if (q.length >= 3 && combined.length < 2) {
+    const nomHits = await searchNominatimVenues(q, {
+      limit: 5,
+      signal: options?.signal,
+    });
+    if (options?.signal?.aborted) return [];
+    const seen = new Set(
+      combined.map((i) => `${i.venue.toLowerCase()}|${i.city.toLowerCase()}`)
+    );
+    for (const item of nomHits) {
+      const k = `${item.venue.toLowerCase()}|${item.city.toLowerCase()}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        combined.push(item);
+      }
+    }
+  }
+
+  combined = combined.slice(0, 6);
+  const inCooldown =
+    Date.now() < photonBreakerUntil || Date.now() < nominatimBreakerUntil;
+  if (!options?.signal?.aborted && !(combined.length === 0 && inCooldown)) {
+    writeCache(cacheKey, combined);
+  }
+  return combined.slice(0, limit);
+}
+
+/**
+ * Single non-blocking background lookup for free-typed venues saved without tapping a dropdown row.
+ */
+export async function resolvePlaceOnce(
+  venue: string,
+  cityHint?: string
+): Promise<{ city: string; lat: number; lon: number } | null> {
+  const q = [venue.trim(), cityHint?.trim()].filter(Boolean).join(' ').trim();
+  if (q.length < 2) return null;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3500);
+  try {
+    const hits = await searchVenuesLive(q, {
+      cityHint,
+      limit: 1,
+      signal: ctrl.signal,
+    });
+    const best = hits[0];
+    if (best && isValidCoord(best.lat, best.lon)) {
+      return {
+        city: best.city || cityHint?.trim() || '',
+        lat: best.lat!,
+        lon: best.lon!,
+      };
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function formatCoordMicro(lat?: number, lon?: number): string | null {
-  if (typeof lat !== 'number' || typeof lon !== 'number') return null;
-  const ns = lat >= 0 ? 'N' : 'S';
-  return `${Math.abs(lat).toFixed(2)}°${ns}`;
+  if (!isValidCoord(lat, lon)) return null;
+  const ns = lat! >= 0 ? 'N' : 'S';
+  return `${Math.abs(lat!).toFixed(2)}°${ns}`;
 }

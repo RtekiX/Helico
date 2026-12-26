@@ -49,6 +49,7 @@ export type AppIconName =
   | 'share'
   | 'photo-plus'
   | 'restore'
+  | 'globe'
   | 'status-lottery'
   | 'status-won'
   | 'status-issued';
@@ -254,6 +255,14 @@ function renderGlyph(
             d="M4.6 16.4l4.4-4a1.4 1.4 0 0 1 1.9 0l2.5 2.2 2-1.7a1.2 1.2 0 0 1 1.6 0l2.2 2"
             {...sp}
           />
+        </>
+      );
+    case 'globe':
+      return (
+        <>
+          <Circle cx="12" cy="12" r="8.2" {...sp} />
+          <Path d="M12 3.8c2.2 2.3 3.4 5.1 3.4 8.2s-1.2 5.9-3.4 8.2c-2.2-2.3-3.4-5.1-3.4-8.2S9.8 6.1 12 3.8z" {...sp} strokeWidth={strokeWidth * 0.85} />
+          <Line x1="4.1" y1="12" x2="19.9" y2="12" {...sp} strokeWidth={strokeWidth * 0.85} />
         </>
       );
     case 'photo-plus':

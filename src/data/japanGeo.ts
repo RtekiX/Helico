@@ -29,20 +29,62 @@ export const JAPAN_MACRO_REGION_META: Record<
 
 export type CityScope = 'japan' | 'overseas';
 
+export type MapPlacement = 'japan_canvas' | 'east_asia_canvas' | 'off_canvas';
+
+export const EAST_ASIA_MAP_BOUNDS = {
+  minLon: 108.0,
+  maxLon: 148.0,
+  minLat: 18.0,
+  maxLat: 46.5,
+} as const;
+
+export const MAX_VIEWBOX_SPAN = 680;
+
+export function isValidCoord(lat?: number, lon?: number): boolean {
+  return (
+    typeof lat === 'number' &&
+    typeof lon === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180 &&
+    !(lat === 0 && lon === 0)
+  );
+}
+
+function isWithinJapanBounds(lat: number, lon: number): boolean {
+  const mainland = lat >= 30.0 && lat <= 45.8 && lon >= 128.5 && lon <= 146.5;
+  const okinawa = lat >= 24.0 && lat <= 29.9 && lon >= 122.5 && lon <= 132.0;
+  return mainland || okinawa;
+}
+
+function inferJapanMacroRegion(lat: number, lon: number): JapanMacroRegion {
+  if (lat >= 41.3) return 'hokkaido';
+  if (lat >= 37.0 && lon >= 139.0) return 'tohoku';
+  if (lat >= 34.8 && lat <= 37.1 && lon >= 138.4 && lon <= 141.2) return 'kanto';
+  if (lat >= 33.4 && lat <= 35.8 && lon >= 134.8 && lon <= 136.6) return 'kansai';
+  if (lat >= 34.4 && lat <= 38.4 && lon >= 136.2 && lon <= 139.4) return 'chubu';
+  if (lat <= 34.5 && lon <= 132.2) return 'kyushu_okinawa';
+  return 'chugoku_shikoku';
+}
+
 export interface CityGeo {
   key: string;
   label: string;
   aliases: string[];
   scope: CityScope;
-  countryCode: 'JP' | 'HK' | 'KR' | 'TW' | 'CN' | 'SG' | 'TH' | 'MO';
+  countryCode: 'JP' | 'HK' | 'KR' | 'TW' | 'CN' | 'SG' | 'TH' | 'MO' | 'OTHER';
   /** True WGS-84 coordinates used for Haversine inter-city distance */
   lat: number;
   lon: number;
-  /** Projected SVG coords inside 340×340 viewBox (only meaningful when scope === 'japan') */
+  /** Projected SVG coords inside 340×340 viewBox */
   x: number;
   y: number;
   region: 'kanto' | 'kansai' | 'other' | 'overseas';
   macroRegion: JapanMacroRegion | null;
+  mapPlacement?: MapPlacement;
   labelDx: number;
   labelDy: number;
   labelAnchor: 'start' | 'middle' | 'end';
@@ -281,7 +323,9 @@ export const EAST_ASIA_PATHS = {
 export function computeDynamicMapViewBox(
   pins: { geo: CityGeo | null }[]
 ): string {
-  const geoPins = pins.map((p) => p.geo).filter((g): g is CityGeo => g !== null);
+  const geoPins = pins
+    .map((p) => p.geo)
+    .filter((g): g is CityGeo => g !== null && g.mapPlacement !== 'off_canvas');
   const hasOverseas = geoPins.some((g) => g.scope === 'overseas');
   if (!hasOverseas) {
     return '44 18 262 284';
@@ -298,10 +342,18 @@ export function computeDynamicMapViewBox(
   }
   const padX = 46;
   const padY = 38;
-  const x0 = Math.round(minX - padX);
-  const y0 = Math.round(minY - padY);
-  const w = Math.round(maxX - minX + padX * 2);
-  const h = Math.round(maxY - minY + padY * 2);
+  let x0 = Math.round(minX - padX);
+  let y0 = Math.round(minY - padY);
+  let w = Math.round(maxX - minX + padX * 2);
+  let h = Math.round(maxY - minY + padY * 2);
+  if (w > MAX_VIEWBOX_SPAN) {
+    x0 += Math.round((w - MAX_VIEWBOX_SPAN) / 2);
+    w = MAX_VIEWBOX_SPAN;
+  }
+  if (h > MAX_VIEWBOX_SPAN) {
+    y0 += Math.round((h - MAX_VIEWBOX_SPAN) / 2);
+    h = MAX_VIEWBOX_SPAN;
+  }
   return `${x0} ${y0} ${w} ${h}`;
 }
 
@@ -346,6 +398,7 @@ function makeCity(
     y: yOverride ?? py,
     region,
     macroRegion,
+    mapPlacement: 'japan_canvas',
     labelDx,
     labelDy,
     labelAnchor,
@@ -361,6 +414,11 @@ function makeOverseasCity(
   lat: number
 ): CityGeo {
   const [px, py] = project(lon, lat);
+  const inEastAsia =
+    lon >= EAST_ASIA_MAP_BOUNDS.minLon &&
+    lon <= EAST_ASIA_MAP_BOUNDS.maxLon &&
+    lat >= EAST_ASIA_MAP_BOUNDS.minLat &&
+    lat <= EAST_ASIA_MAP_BOUNDS.maxLat;
   return {
     key,
     label,
@@ -373,6 +431,7 @@ function makeOverseasCity(
     y: py,
     region: 'overseas',
     macroRegion: null,
+    mapPlacement: inEastAsia ? 'east_asia_canvas' : 'off_canvas',
     labelDx: 0,
     labelDy: 0,
     labelAnchor: 'middle',
@@ -456,6 +515,82 @@ export function resolveCityGeo(rawCity: string): CityGeo | null {
   return null;
 }
 
+/**
+ * Unified event-level geo resolver:
+ * 1. Matches built-in 32 cities (preserves stable keys, dense metro visual offsets & 0 km same-city rule).
+ * 2. Synthesizes dynamic CityGeo from real persisted WGS-84 (lat, lon) for ANY city worldwide (47 JP prefectures + global).
+ *    - Within Japan bounds -> japan_canvas + inferred macroRegion (e.g. Mito -> kanto)
+ *    - Within East-Asia bounds -> east_asia_canvas
+ *    - Beyond East-Asia (e.g. London/NY/Bangkok) -> off_canvas (never breaks viewBox!)
+ */
+export function resolveEventGeo(
+  event: Pick<EventItem, 'city' | 'venue' | 'lat' | 'lon'>
+): CityGeo | null {
+  const builtIn = resolveCityGeo(event.city);
+  if (builtIn) return builtIn;
+
+  if (!isValidCoord(event.lat, event.lon)) return null;
+  const lat = event.lat!;
+  const lon = event.lon!;
+  const label = (event.city || event.venue || '').trim();
+  const key = `custom:${label.toLowerCase() || `${lat.toFixed(2)},${lon.toFixed(2)}`}`;
+  const [px, py] = project(lon, lat);
+
+  if (isWithinJapanBounds(lat, lon)) {
+    const macro = inferJapanMacroRegion(lat, lon);
+    const isOkinawa = lat < 30.0 && lon < 132.0;
+    const isTokyoMetroCore =
+      lat >= 35.25 && lat <= 35.95 && lon >= 139.35 && lon <= 140.25;
+    const isKansaiMetroCore =
+      lat >= 34.45 && lat <= 35.15 && lon >= 135.05 && lon <= 135.95;
+    return {
+      key,
+      label: label || '日本',
+      aliases: label ? [label.toLowerCase()] : [],
+      scope: 'japan',
+      countryCode: 'JP',
+      lat,
+      lon,
+      x: isOkinawa ? 54 : px,
+      y: isOkinawa ? 59 : py,
+      region: isTokyoMetroCore
+        ? 'kanto'
+        : isKansaiMetroCore
+          ? 'kansai'
+          : 'other',
+      macroRegion: macro,
+      mapPlacement: 'japan_canvas',
+      labelDx: 0,
+      labelDy: -8,
+      labelAnchor: 'middle',
+    };
+  }
+
+  const inEastAsia =
+    lon >= EAST_ASIA_MAP_BOUNDS.minLon &&
+    lon <= EAST_ASIA_MAP_BOUNDS.maxLon &&
+    lat >= EAST_ASIA_MAP_BOUNDS.minLat &&
+    lat <= EAST_ASIA_MAP_BOUNDS.maxLat;
+
+  return {
+    key,
+    label: label || '海外',
+    aliases: label ? [label.toLowerCase()] : [],
+    scope: 'overseas',
+    countryCode: 'OTHER',
+    lat,
+    lon,
+    x: px,
+    y: py,
+    region: 'overseas',
+    macroRegion: null,
+    mapPlacement: inEastAsia ? 'east_asia_canvas' : 'off_canvas',
+    labelDx: 0,
+    labelDy: 0,
+    labelAnchor: 'middle',
+  };
+}
+
 const EARTH_RADIUS_KM = 6371.0088;
 
 export function haversineDistanceKm(
@@ -519,7 +654,7 @@ export function computePilgrimageDistance(
   let prevGeo: CityGeo | null = null;
 
   for (const ev of sorted) {
-    const geo = resolveCityGeo(ev.city);
+    const geo = resolveEventGeo(ev);
     if (!geo) {
       unresolvedCityCount += 1;
       continue;
@@ -538,7 +673,7 @@ export function computePilgrimageDistance(
   for (const trip of trips) {
     let tripPrev: CityGeo | null = null;
     for (const ev of trip) {
-      const geo = resolveCityGeo(ev.city);
+      const geo = resolveEventGeo(ev);
       if (!geo) continue;
       if (tripPrev && tripPrev.key !== geo.key) {
         rawInTripKm += haversineDistanceKm(tripPrev, geo);
@@ -620,7 +755,10 @@ export interface MetroClusterBubble {
 export interface MapAggregateResult {
   pins: CityPinAggregate[];
   mappedPins: CityPinAggregate[];
+  /** On-canvas East-Asia overseas pins (e.g. Seoul, Hong Kong, Taipei, Shanghai) */
   overseasPins: CityPinAggregate[];
+  /** Cross-continent / off-canvas pins (e.g. London, New York, Bangkok) — kept off SVG to preserve East-Asia framing */
+  distantOverseasPins: CityPinAggregate[];
   unmappedPins: CityPinAggregate[];
   clusters: MetroClusterBubble[];
   /** Deduplicated undirected arcs for calm overview mode */
@@ -707,7 +845,7 @@ export function aggregateMapData(
   };
 
   for (const event of filtered) {
-    const geo = resolveCityGeo(event.city);
+    const geo = resolveEventGeo(event);
     const key = geo ? geo.key : `custom:${event.city.trim() || '未知城市'}`;
     const label = geo ? geo.label : event.city.trim() || '其他';
     let entry = pinMap.get(key);
@@ -759,8 +897,15 @@ export function aggregateMapData(
     })
     .sort((a, b) => b.totalCount - a.totalCount || a.label.localeCompare(b.label));
 
-  const mappedPins = pins.filter((p) => p.geo !== null && p.geo.scope === 'japan');
-  const overseasPins = pins.filter((p) => p.geo !== null && p.geo.scope === 'overseas');
+  const mappedPins = pins.filter(
+    (p) => p.geo !== null && p.geo.scope === 'japan' && p.geo.mapPlacement !== 'off_canvas'
+  );
+  const overseasPins = pins.filter(
+    (p) => p.geo !== null && p.geo.scope === 'overseas' && p.geo.mapPlacement !== 'off_canvas'
+  );
+  const distantOverseasPins = pins.filter(
+    (p) => p.geo !== null && p.geo.mapPlacement === 'off_canvas'
+  );
   const unmappedPins = pins.filter((p) => p.geo === null);
 
   const kantoPins = mappedPins.filter((p) => p.geo?.region === 'kanto');
@@ -824,7 +969,7 @@ export function aggregateMapData(
 
       let prevGeo: CityGeo | null = null;
       for (const ev of trip) {
-        const geo = resolveCityGeo(ev.city);
+        const geo = resolveEventGeo(ev);
         const trimmedCity = ev.city.trim();
         if (geo) {
           regionsInTrip.add(geo.region);
@@ -920,6 +1065,7 @@ export function aggregateMapData(
     pins,
     mappedPins,
     overseasPins,
+    distantOverseasPins,
     unmappedPins,
     clusters,
     tripArcs,
@@ -931,7 +1077,7 @@ export function aggregateMapData(
     totalEvents: filtered.length,
     litCities: pins.length,
     japanCityCount: mappedPins.length,
-    overseasCityCount: overseasPins.length,
+    overseasCityCount: overseasPins.length + distantOverseasPins.length,
     kantoCityCount: kantoPins.length,
     kansaiCityCount: kansaiPins.length,
   };

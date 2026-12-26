@@ -34,7 +34,8 @@ import { UtilitySheet } from './src/components/UtilitySheet';
 import { JapanMapModal } from './src/components/JapanMapModal';
 import { YearReviewModal } from './src/components/YearReviewModal';
 import { BulkImportModal } from './src/components/BulkImportModal';
-import type { MapFilterScope } from './src/data/japanGeo';
+import { isValidCoord, type MapFilterScope } from './src/data/japanGeo';
+import { resolvePlaceOnce } from './src/utils/venueSearch';
 import type { ParsedEventResult } from './src/utils/smartPaste';
 import type { ReviewScope } from './src/utils/yearReview';
 import { Toast, ToastPayload } from './src/components/Toast';
@@ -439,12 +440,14 @@ function FlashGuideApp() {
   };
 
   const handleSave = (input: EventInput, existingId?: string) => {
+    let targetId = existingId;
     if (existingId) {
       updateEvent(existingId, input);
       showToast('已保存修改');
       handleCloseEditor();
     } else {
       const created = addEvent(input);
+      targetId = created.id;
       if (created.status === 'attended') {
         setActiveTab('memories');
         showToast('已收入足迹');
@@ -458,6 +461,24 @@ function FlashGuideApp() {
       setEditorOpenPaste(false);
       setEditorInitialDial(null);
       setEditorOpen(false);
+    }
+
+    // Fire-and-forget silent geo enrichment if user saved a free-typed venue without tapping a dropdown row
+    if (
+      targetId &&
+      input.category !== 'flight' &&
+      !isValidCoord(input.lat, input.lon) &&
+      (input.venue?.trim() || input.city.trim())
+    ) {
+      const idToPatch = targetId;
+      void resolvePlaceOnce(input.venue || input.city, input.city).then((hit) => {
+        if (!hit) return;
+        updateEvent(idToPatch, {
+          lat: hit.lat,
+          lon: hit.lon,
+          ...(input.city.trim() ? {} : { city: hit.city }),
+        });
+      });
     }
   };
 
@@ -700,6 +721,7 @@ function FlashGuideApp() {
           initialOpenPaste={editorOpenPaste}
           initialDial={editorInitialDial}
           initialIntent={editorInitialIntent}
+          events={events}
           eventDates={eventDates}
           hasUserEvents={hasUserEvents}
           onShowToast={(msg) => showToast(msg)}

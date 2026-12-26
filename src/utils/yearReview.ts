@@ -6,7 +6,7 @@ import {
   JapanMacroRegion,
   computePilgrimageDistance,
   haversineDistanceKm,
-  resolveCityGeo,
+  resolveEventGeo,
 } from '../data/japanGeo';
 import { formatShortDate, parseDateParts } from './date';
 import { clusterEventsIntoTrips, formatCitiesLabel } from './trips';
@@ -302,8 +302,12 @@ function isWeekendDate(dateStr: string): boolean {
   return dow === 0 || dow === 6;
 }
 
-function normalizeCityBucket(rawCity: string) {
-  const geo = resolveCityGeo(rawCity);
+function normalizeCityBucket(eventOrCity: EventItem | string) {
+  const rawCity = typeof eventOrCity === 'string' ? eventOrCity : eventOrCity.city;
+  const geo =
+    typeof eventOrCity === 'string'
+      ? resolveEventGeo({ city: eventOrCity })
+      : resolveEventGeo(eventOrCity);
   if (geo) return { key: geo.key, label: geo.label, geo };
   const trimmed = rawCity.trim();
   if (trimmed) return { key: `custom:${trimmed}`, label: trimmed, geo: null };
@@ -493,7 +497,7 @@ export function buildYearReview(
     let rawTripKm = 0;
     let prevGeo = null;
     for (const ev of trip) {
-      const nb = normalizeCityBucket(ev.city);
+      const nb = normalizeCityBucket(ev);
       if (nb.key !== 'unknown') citiesInTrip.add(nb.key);
       if (nb.geo) {
         if (prevGeo && prevGeo.key !== nb.geo.key) {
@@ -592,7 +596,7 @@ export function buildYearReview(
 
   // Visited cities & regions cover core + sightseeing (excluding flights)
   for (const e of placeScoped) {
-    const nb = normalizeCityBucket(e.city);
+    const nb = normalizeCityBucket(e);
     if (nb.key !== 'unknown') {
       if (!visitedCityBuckets.has(nb.key)) {
         visitedCityBuckets.set(nb.key, {
@@ -618,7 +622,7 @@ export function buildYearReview(
 
   // Shows/cities breakdown/categories/venues/cadence/series cover ONLY core events
   for (const e of coreScoped) {
-    const nb = normalizeCityBucket(e.city);
+    const nb = normalizeCityBucket(e);
     if (nb.key !== 'unknown') {
       let cb = cityBuckets.get(nb.key);
       if (!cb) {

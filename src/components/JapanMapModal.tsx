@@ -189,6 +189,15 @@ export function JapanMapModal({
     });
   }, [activePins, selectedPin, selectedTrip]);
 
+  const spansMultipleYears = useMemo(() => {
+    const yrs = new Set(
+      displayedEvents
+        .map((e) => parseDateParts(e.date)?.year)
+        .filter((y): y is number => typeof y === 'number')
+    );
+    return yrs.size > 1;
+  }, [displayedEvents]);
+
   const tripDayBaseMs = useMemo(() => {
     if (!selectedTrip || selectedTrip.events.length === 0) return 0;
     const p = parseDateParts(selectedTrip.events[0].date);
@@ -506,7 +515,7 @@ export function JapanMapModal({
                 preserveAspectRatio="xMidYMid meet"
                 pointerEvents="none"
               >
-                {region === 'all' ? (
+                {region === 'all' && mapData.overseasPins.length > 0 ? (
                   <Defs>
                     <SvgLinearGradient
                       id="mapChinaFade"
@@ -536,7 +545,7 @@ export function JapanMapModal({
                   </Defs>
                 ) : null}
 
-                {region === 'all' ? (
+                {region === 'all' && mapData.overseasPins.length > 0 ? (
                   <G>
                     <Path
                       d={EAST_ASIA_PATHS.chinaCoast}
@@ -887,6 +896,17 @@ export function JapanMapModal({
                 })}
             </View>
 
+            {mapData.distantOverseasPins.length > 0 ? (
+              <View style={styles.overseasCornerStrip}>
+                <AppIcon name="flight" size={11} color={soraAccent.irisPrimary} />
+                <Text style={styles.overseasCornerText} numberOfLines={1}>
+                  {mapData.distantOverseasPins
+                    .map((p) => `${p.label} ${p.totalCount}`)
+                    .join(' · ')}
+                </Text>
+              </View>
+            ) : null}
+
             {selectedTrip ? (
               <View style={styles.tripSummaryStrip}>
                 <Text numberOfLines={1} style={styles.tripRouteText}>
@@ -1026,7 +1046,9 @@ export function JapanMapModal({
               {displayedEvents.map((event, idx) => {
                 const pDate = parseDateParts(event.date);
                 const mmdd = pDate
-                  ? `${String(pDate.month).padStart(2, '0')}.${String(pDate.day).padStart(2, '0')}`
+                  ? spansMultipleYears
+                    ? `${String(pDate.year).slice(-2)}.${String(pDate.month).padStart(2, '0')}.${String(pDate.day).padStart(2, '0')}`
+                    : `${String(pDate.month).padStart(2, '0')}.${String(pDate.day).padStart(2, '0')}`
                   : event.date;
                 const wkJp = formatWeekdayJp(event.date);
                 const wkKind = getWeekdayKind(event.date);
@@ -1443,7 +1465,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   eventDateCol: {
-    width: 48,
+    width: 60,
     gap: 1,
   },
   eventDateText: {

@@ -36,6 +36,9 @@ export interface EventItem {
   externalUrl?: string;
   city: string;
   venue?: string;
+  /** Optional WGS-84 coordinates from OSM/history selection (internal geo/distance only; NEVER exported in share/poster text) */
+  lat?: number;
+  lon?: number;
   category: EventCategory;
   ticketStatus: TicketStatus;
   ticketDeadline?: string;
