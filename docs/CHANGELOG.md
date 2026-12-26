@@ -190,3 +190,29 @@
   - `TSC=0`、`LINT=0`、`SUITE=0`、`BUILD=0`、`ConsoleErrors=0`、`FailedRequests=0`。
   - `design-critic`：**PASS**｜`beta-user`：**9.6 / 10 PASS**（历史最高盲测分）。
 - **回滚命令**：`git checkout -b rollback-v3.0.0 v3.0.0-soraori` 或 `git revert HEAD`。
+
+---
+
+## `v4.0.0-borderless-craft` — 「空織 · 无界器物」跨语言直觉语法与星谱年报海报（5-Way PASS · Intl 9.0 · Beta 9.8）
+- **核心命题**：不增加臃肿双语切换按钮、不牺牲中文温暖度，仅凭设计品味与无界印刷原语，让**不懂简体中文的国际乐迷**也能 2 秒看懂 App 用法、年鉴节奏并愿意把海报直接发到 X (`#2026ライブ振り返り`)。
+- **核心新增与升级**：
+  - **无界印刷工具原语**（[cityCodes.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/cityCodes.ts)、[SoraStarScore.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/SoraStarScore.tsx)、[SoraStarMark.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/SoraStarMark.tsx)）：
+    - 新增城市本地原名 + IATA/都会三字码映射（`東京 · TYO`、`大阪 · OSA`、`横浜 · YOK`、`서울 · SEL`、`香港 · HKG` 等）、英文星期缩略（`SAT / SUN / MON`）与机场航站楼通用格式（`PVG T1 → HND T3`）。
+    - 新增 **「年度星谱 · SoraStarScore」** 12 个月（`01`–`12`）几何星座节奏条：单场圆点、同月跨城双点不连线、`<=3` 天真连战紫菱连线、峰值顶星微金，双主题（晴空 / 星夜）自解释。
+    - `SoraMedallion` 年鉴落款圆章升级为带排版撇号的 **`'26`** 年份印记。
+  - **全站单色几何动作锚点与字体一致性**（[PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)、[EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)、[MemoriesScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/MemoriesScreen.tsx)、[JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)）：
+    - 首页 State 1 升级为光学居中 **`D-39`** + `2027.02.03 WED` + `[封面]`/`[场馆]`/`[航班]` 微图标锚定；修复 `360×640` 紧凑屏 `onLayout` 动态高度，彻底消除底部 Dock 压盖；State 0 主标题切至 `uiRegular` 统一中文字重，并将 `5 座城` 改为 `5 个城市`。
+    - 新赴约 Composer 保留零具体示例占位符，补齐 `粘贴识别`、封面相框图标（取代容易误解为 AI 生成的 `✦`）、5 枚品类图标（`Live / 展会 / 展览 / 巡礼 / 航班` 单行无裁切）、日历/航班号/备忘/保存勾选图标。
+    - 足迹页顶栏年鉴胶囊升级为 **`[♪] 14 · [📍] 5 ›`**，统一 `SAT/SUN/MON` 日期纵轨与 **`MU539 PVG T1 → HND T3`** 通用航班条。
+    - 地图弹窗左下角统一为 **`[✈] SEL 1 · HKG 1`**，行尾按钮换用 `external-link` 避免与行程透镜 `navigate` 图标撞车。
+  - **巡礼年鉴与单一巅峰无界海报**（[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)、[posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts)）：
+    - 顶部 `[年鉴 | 海报]` 增加微图标；年鉴头图 KPI 锚定 `[♪] 14 / [📍] 5 / [📅] 3D` 并插入 `年度星谱`；小地图增加西北/西南跨海虚线指针 `SEL` / `HKG`；城市柱状图配三字码（`东京 TYO` 等）；`年度圣地` / `本命企划` 精简为纯 `×4`；`高光与圣地` 统一 `12.12` 点分日期并配 `[🖼] 看全部年报 ›`。
+    - 海报坚持**单一张巅峰设计**（底栏仅留 `[晴空 | 星夜] + [复制] + [保存海报]`，零语言开关噪音）：刊头 `TYO · OSA · YOK · SEL · HKG` + `2026` + `14 SHOWS · 5 CITIES` + 含 `SEL/HKG` 虚线指针微图；紧随紧凑版 `SoraStarScore`；`01`–`12` 章节与 `×2`/`×3` 连战标识；`香港 · HKG / 서울 · SEL` 等本地原名配三字码；底部落款 **`東京ガーデンシアター ×4 · 3D STREAK · 5 CITIES · '26`**，同步至 `1080px` 无损 PNG 导出。
+- **质量门禁与五方盲测签收**：
+  - `TSC=0`、`LINT=0`、`SUITE=0`、`BUILD=0`、`ConsoleErrors=0`、`FailedRequests=0`（50/50 HTTP 200 OK），Expo Go 兼容。
+  - 五方闸门全绿：
+    - **`intl-blind-tester`（零简中东京乐迷盲测）**：**`9.0 / 10` PASS**（较 `v3.1.0` 基线 `5.7 / 10` 提升 **`+3.3`**；年鉴 **`9.1 / 10`**、海报 X 分享意愿 **`9.6 / 10`**）。
+    - **`beta-user`（中文核心用户盲测）**：**`9.8 / 10` PASS**（历史最高分，兼顾温暖度与高级感）。
+    - **`design-critic`（5 条无界器物品味铁律 + 5 秒马赛克）**：**PASS**。
+    - **`qa-engineer`（`390×844` + `360×640` 双视口）**：**PASS**。
+- **回滚命令**：`git checkout -b rollback-v3.1.0 v3.1.0-product-craft` 或 `git revert HEAD`。

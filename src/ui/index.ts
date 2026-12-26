@@ -2,6 +2,7 @@ export * from '../theme/soraori';
 export * from './tokens';
 export { SoraSkyCanvas } from './SoraSkyCanvas';
 export { SoraStarMark, SoraDiamondRule, SoraMedallion } from './SoraStarMark';
+export { SoraStarScore } from './SoraStarScore';
 export { SoraCoverFrame } from './SoraCoverFrame';
 export { SoraText } from './SoraText';
 export type { SoraTextVariant } from './SoraText';

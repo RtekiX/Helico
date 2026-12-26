@@ -47,6 +47,10 @@ import {
   parseDateParts,
 } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
+import {
+  formatFlightRouteUniversal,
+  formatShortWeekdayEn,
+} from '../utils/cityCodes';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
 import type { StatusDiscRect } from '../ui/StatusDisc';
@@ -72,13 +76,10 @@ interface PlanScreenProps {
   onShowToast?: (msg: string) => void;
 }
 
-const WEEKDAYS_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-
 function formatDotDate(dateStr: string): string {
   const p = parseDateParts(dateStr);
   if (!p) return dateStr;
-  const d = new Date(Date.UTC(p.year, p.month - 1, p.day));
-  return `${p.year}.${String(p.month).padStart(2, '0')}.${String(p.day).padStart(2, '0')} ${WEEKDAYS_CN[d.getUTCDay()]}`;
+  return `${p.year}.${String(p.month).padStart(2, '0')}.${String(p.day).padStart(2, '0')} ${formatShortWeekdayEn(dateStr)}`;
 }
 
 function getCityAirportCode(event: EventItem): string {
@@ -191,6 +192,8 @@ export function PlanScreen({
   const todayStr = getJapanTodayString();
   const todayParts = parseDateParts(todayStr) ?? { year: 2026, month: 12, day: 26 };
   const [heroCoverFailed, setHeroCoverFailed] = useState(false);
+  const [measuredH, setMeasuredH] = useState(0);
+  const effectiveH = measuredH > 0 ? measuredH : winH;
 
   // Separate core upcoming shows from flight connectors
   const sortedUpcoming = useMemo(
@@ -346,7 +349,7 @@ export function PlanScreen({
                 style={noOutline}
               >
                 <Text style={styles.state0Stat}>
-                  {`${archiveSummary.shows} 场现场 · ${archiveSummary.cities} 座城`}
+                  {`${archiveSummary.shows} 场现场 · ${archiveSummary.cities} 个城市`}
                 </Text>
               </Pressable>
             ) : null}
@@ -360,7 +363,8 @@ export function PlanScreen({
                   pressed && styles.primaryBtnPressed,
                 ]}
               >
-                <Text style={styles.primaryBtnText}>+ 记下下一场</Text>
+                <AppIcon name="plus" size={15} color={soraInk.stageIvory} />
+                <Text style={styles.primaryBtnText}>记下下一场</Text>
               </Pressable>
 
               <Pressable
@@ -371,6 +375,7 @@ export function PlanScreen({
                   pressed && styles.pressed,
                 ]}
               >
+                <AppIcon name="paste" size={14} color={soraInk.cedarInk} />
                 <Text style={styles.veilBtnText}>粘贴日程</Text>
               </Pressable>
             </View>
@@ -404,17 +409,17 @@ export function PlanScreen({
   const parsedHero = parseDisplayTitle(heroEvent.title);
   const airportCode = getCityAirportCode(heroEvent);
   const hasHeroPhoto = Boolean(heroEvent.photoUri && !heroCoverFailed);
-  const isCompactH = winH <= 700;
+  const isCompactH = effectiveH <= 700;
   const heroHeight = isSingleState
     ? isCompactH
-      ? Math.max(296, Math.round(winH * 0.48))
+      ? Math.max(264, Math.min(320, Math.round(effectiveH * 0.44)))
       : 432
     : isDuoState
       ? isCompactH
-        ? 268
+        ? 248
         : 328
       : isCompactH
-        ? 236
+        ? 220
         : 268;
   const venueUtilityLabel =
     (heroEvent.venue || heroEvent.city || '待补充')
@@ -478,15 +483,15 @@ export function PlanScreen({
           <Text style={styles.heroTonight}>今夜开演</Text>
         ) : (
           <View style={styles.countdownRow}>
+            <Text style={styles.countdownPrefix}>D-</Text>
             <Text
               style={[
                 styles.countdownNum,
-                !isSingleState && styles.countdownNumCompact,
+                (!isSingleState || isCompactH) && styles.countdownNumCompact,
               ]}
             >
               {daysLeft}
             </Text>
-            <Text style={styles.countdownUnit}>天</Text>
           </View>
         )}
         <View style={styles.filamentWrap}>
@@ -526,6 +531,13 @@ export function PlanScreen({
 
   return (
     <SoraSkyCanvas mode="crown">
+      <View
+        style={{ flex: 1 }}
+        onLayout={(e) => {
+          const h = Math.round(e.nativeEvent.layout.height);
+          if (h > 0 && Math.abs(h - measuredH) > 2) setMeasuredH(h);
+        }}
+      >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
@@ -597,8 +609,9 @@ export function PlanScreen({
               pressed && styles.coverActionPillPressed,
             ]}
           >
+            <AppIcon name="photo" size={12} color={soraInk.stageIvory} />
             <Text style={styles.coverActionText}>
-              {hasHeroPhoto ? '换封面' : '+ 添加封面'}
+              {hasHeroPhoto ? '换封面' : '封面'}
             </Text>
           </Pressable>
         </View>
@@ -614,7 +627,10 @@ export function PlanScreen({
             style={styles.utilityCell}
           >
             <SoraCard tone="veil" padding={14} radius={16} style={styles.utilityCard}>
-              <Text style={styles.utilityEyebrow}>场馆</Text>
+              <View style={styles.utilityEyebrowRow}>
+                <AppIcon name="location" size={11.5} color={soraInk.cedarMist} />
+                <Text style={styles.utilityEyebrow}>场馆</Text>
+              </View>
               <Text numberOfLines={1} style={styles.utilityTitle}>
                 {venueUtilityLabel}
               </Text>
@@ -635,7 +651,10 @@ export function PlanScreen({
             style={styles.utilityCell}
           >
             <SoraCard tone="veil" padding={14} radius={16} style={styles.utilityCard}>
-              <Text style={styles.utilityEyebrow}>航班</Text>
+              <View style={styles.utilityEyebrowRow}>
+                <AppIcon name="flight" size={11.5} color={soraInk.cedarMist} />
+                <Text style={styles.utilityEyebrow}>航班</Text>
+              </View>
               <Text numberOfLines={1} style={styles.utilityTitle}>
                 {linkedFlight
                   ? linkedFlight.flightNo || linkedFlight.title
@@ -643,8 +662,11 @@ export function PlanScreen({
               </Text>
               <Text style={styles.utilitySub}>
                 {linkedFlight
-                  ? `${linkedFlight.departure ?? ''} → ${linkedFlight.arrival ?? ''}`
-                  : '+ 添加起飞航段'}
+                  ? formatFlightRouteUniversal(
+                      linkedFlight.departure,
+                      linkedFlight.arrival
+                    ) || `${linkedFlight.departure ?? ''} → ${linkedFlight.arrival ?? ''}`
+                  : '+ 添加航段'}
               </Text>
             </SoraCard>
           </Pressable>
@@ -687,7 +709,7 @@ export function PlanScreen({
                       {item.venue || item.city}
                     </Text>
                   </View>
-                  <Text style={styles.ledgerCountdown}>{`${diff} 天`}</Text>
+                  <Text style={styles.ledgerCountdown}>{`D-${diff}`}</Text>
                 </Pressable>
               );
             })}
@@ -715,6 +737,7 @@ export function PlanScreen({
           </Pressable>
         ) : null}
       </ScrollView>
+      </View>
     </SoraSkyCanvas>
   );
 }
@@ -789,12 +812,11 @@ const styles = StyleSheet.create({
     color: soraInk.cedarSlate,
   },
   state0Headline: {
-    fontFamily: soraFonts.editorialCJK,
-    fontSize: 29,
-    lineHeight: 39,
-    fontWeight: '300',
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 28,
+    lineHeight: 38,
     color: soraInk.cedarInk,
-    letterSpacing: 0.4,
+    letterSpacing: 0.2,
   },
   state0Stat: {
     fontFamily: soraFonts.monoRegular,
@@ -812,6 +834,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     borderRadius: soraRadii.pill,
     backgroundColor: soraInk.cedarInk,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
     ...soraShadows.dock,
@@ -830,6 +854,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     borderRadius: soraRadii.pill,
     backgroundColor: soraCanvas.veilSurface,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
     ...soraShadows.veilCard,
@@ -917,6 +943,9 @@ const styles = StyleSheet.create({
     color: soraInk.stageSecondary,
   },
   coverActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: soraRadii.pill,
@@ -945,7 +974,18 @@ const styles = StyleSheet.create({
   countdownRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 8,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  countdownPrefix: {
+    position: 'absolute',
+    left: -34,
+    bottom: 18,
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 20,
+    letterSpacing: 0.4,
+    color: soraInk.stageTertiary,
+    fontVariant: ['tabular-nums'],
   },
   countdownNum: {
     fontFamily: soraFonts.displayLight,
@@ -959,12 +999,6 @@ const styles = StyleSheet.create({
     fontSize: 70,
     lineHeight: 72,
     letterSpacing: -2.5,
-  },
-  countdownUnit: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 13,
-    letterSpacing: 2,
-    color: soraInk.stageTertiary,
   },
   heroTonight: {
     fontFamily: soraFonts.displaySemiBold,
@@ -1028,6 +1062,11 @@ const styles = StyleSheet.create({
     ...noOutline,
   },
   utilityCard: {
+    gap: 4,
+  },
+  utilityEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
   },
   utilityEyebrow: {

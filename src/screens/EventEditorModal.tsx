@@ -17,7 +17,6 @@ import {
   AppIcon,
   GlassIconButton,
   SoraCoverFrame,
-  SoraStarMark,
   soraAccent,
   soraCanvas,
   soraFonts,
@@ -572,6 +571,7 @@ export function EventEditorModal({
             pressed && styles.pressed,
           ]}
         >
+          <AppIcon name="paste" size={12.5} color={soraAccent.irisPrimary} />
           <Text style={styles.pastePillText}>粘贴识别</Text>
         </Pressable>
       </View>
@@ -651,11 +651,10 @@ export function EventEditorModal({
                 pressed && styles.dropzonePressed,
               ]}
             >
-              <SoraStarMark
+              <AppIcon
+                name="photo"
                 size={18}
                 color={soraAccent.irisPrimary}
-                centerColor={soraSemantics.amber.dot}
-                strokeOnly
               />
               <View style={styles.dropzoneTextCol}>
                 <Text style={styles.dropzoneTitle}>添加封面</Text>
@@ -697,13 +696,12 @@ export function EventEditorModal({
                   }}
                   style={[styles.catPill, active && styles.catPillActive]}
                 >
-                  {active && c.key === 'live' ? (
-                    <SoraStarMark
-                      size={9}
-                      color={soraAccent.irisLuminous}
-                      centerColor={soraSemantics.amber.dot}
-                    />
-                  ) : null}
+                  <AppIcon
+                    name={c.key}
+                    size={12.5}
+                    color={active ? soraInk.stageIvory : soraInk.cedarSlate}
+                    active={active}
+                  />
                   <Text
                     style={[
                       styles.catText,
@@ -729,7 +727,10 @@ export function EventEditorModal({
               }}
               style={styles.dateRowMain}
             >
-              <Text style={styles.rowLabel}>日期</Text>
+              <View style={styles.rowLabelGroup}>
+                <AppIcon name="calendar" size={14} color={soraInk.cedarMist} />
+                <Text style={styles.rowLabel}>日期</Text>
+              </View>
               <Text style={styles.rowMonoVal}>{formatDotDate(date)}</Text>
             </Pressable>
             <Pressable
@@ -824,7 +825,10 @@ export function EventEditorModal({
           <View style={styles.flightBox}>
             <View style={styles.flightTimeRow}>
               <View style={styles.halfField}>
-                <Text style={styles.miniFieldLabel}>航班号</Text>
+                <View style={styles.miniFieldLabelRow}>
+                  <AppIcon name="flight" size={11} color={soraInk.cedarMist} />
+                  <Text style={styles.miniFieldLabel}>航班号</Text>
+                </View>
                 <TextInput
                   value={flightNo}
                   onChangeText={(v) => {
@@ -964,7 +968,10 @@ export function EventEditorModal({
             }}
             style={styles.hairlineRow}
           >
-            <Text style={styles.rowLabel}>备忘</Text>
+            <View style={styles.rowLabelGroup}>
+              <AppIcon name="note" size={14} color={soraInk.cedarMist} />
+              <Text style={styles.rowLabel}>备忘</Text>
+            </View>
             <Text style={styles.noteSummary} numberOfLines={1}>
               {seatInfo || externalUrl || note
                 ? [seatInfo, externalUrl ? '含链接' : null, note ? '已填备注' : null]
@@ -1046,6 +1053,7 @@ export function EventEditorModal({
             pressed && styles.saveBtnPressed,
           ]}
         >
+          <AppIcon name="check" size={16} color={soraInk.stageIvory} />
           <Text style={styles.saveBtnText}>保存行程</Text>
         </Pressable>
       </View>
@@ -1079,7 +1087,10 @@ const styles = StyleSheet.create({
     pointerEvents: 'none',
   },
   pastePill: {
-    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: soraRadii.pill,
     backgroundColor: soraAccent.irisWash,
@@ -1209,14 +1220,14 @@ const styles = StyleSheet.create({
   catRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
     flexWrap: 'nowrap',
   },
   catPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 13,
+    gap: 4.5,
+    paddingHorizontal: 10.5,
     paddingVertical: 6.5,
     borderRadius: soraRadii.pill,
     backgroundColor: soraCanvas.veilRecessed,
@@ -1253,6 +1264,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingRight: 4,
     ...noOutline,
+  },
+  rowLabelGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   rowLabel: {
     fontFamily: soraFonts.uiMedium,
@@ -1365,11 +1381,16 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
   },
+  miniFieldLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingLeft: 2,
+  },
   miniFieldLabel: {
     fontFamily: soraFonts.uiMedium,
     fontSize: 11.5,
     color: soraInk.cedarMist,
-    paddingLeft: 2,
   },
   miniInput: {
     height: 44,
@@ -1420,6 +1441,8 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: soraRadii.pill,
     backgroundColor: soraInk.cedarInk,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
     ...noOutline,

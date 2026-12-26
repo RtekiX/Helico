@@ -5,6 +5,12 @@ import {
 } from '../data/japanGeo';
 import { EventItem } from '../types/event';
 import { parseDateParts } from './date';
+import {
+  formatCityCodeRail,
+  formatPosterCityHeader,
+  formatShortWeekdayEn,
+  getCityCode,
+} from './cityCodes';
 import { copyText } from './clipboard';
 import { parseDisplayTitle } from './titleFormat';
 import { YearReviewSummary, formatYearReviewShareText } from './yearReview';
@@ -92,10 +98,12 @@ function drawColophonStamp(
 
   drawFourPointStar(ctx, cx, cy - r + 1, 7.5, starColor);
 
+  const rawStr = String(yearText).trim();
+  const stamped = /^\d{2,4}$/.test(rawStr) ? `'${rawStr.slice(-2)}` : rawStr.slice(0, 3);
   ctx.textAlign = 'center';
-  ctx.font = `300 ${Math.round(r * 0.72)}px ${fontDisplay}`;
+  ctx.font = `300 ${Math.round(r * 0.68)}px ${fontDisplay}`;
   ctx.fillStyle = inkColor;
-  ctx.fillText(yearText, cx, cy + Math.round(r * 0.24));
+  ctx.fillText(stamped, cx, cy + Math.round(r * 0.23));
   ctx.restore();
 }
 
@@ -187,7 +195,7 @@ export async function exportYearReviewPoster(
         chapterGap,
       0
     );
-    const H = Math.max(1680, 460 + listH + 210);
+    const H = Math.max(1760, 560 + listH + 210);
 
     const canvas = document.createElement('canvas');
     canvas.width = W;
@@ -229,50 +237,48 @@ export async function exportYearReviewPoster(
     const threadCol = isDark ? 'rgba(158, 143, 255, 0.56)' : 'rgba(95, 78, 148, 0.40)';
     const stemCol = isDark ? 'rgba(206, 222, 245, 0.22)' : 'rgba(116, 142, 178, 0.30)';
 
-    // Masthead
-    let curY = 128;
-    ctx.textAlign = 'left';
-    ctx.font = `500 22px ${fontMono}`;
-    ctx.fillStyle = muted;
-    ctx.fillText(
-      summary.scope === 'all' ? '巡礼年报' : `${summary.scope} 巡礼年报`,
-      padX,
-      curY
+    // Universal Borderless Craft Masthead
+    const cityCodeRail = formatCityCodeRail(
+      summary.cityBreakdown.map((c) => c.city)
     );
+    let curY = 126;
+    ctx.textAlign = 'left';
+    ctx.font = `500 21px ${fontMono}`;
+    ctx.fillStyle = muted;
+    ctx.fillText(cityCodeRail || 'ARCHIVE', padX, curY);
 
-    curY += 132;
-    ctx.font = `300 144px ${fontDisplay}`;
+    curY += 136;
+    ctx.font = `300 148px ${fontDisplay}`;
     ctx.fillStyle = ink;
     ctx.fillText(
-      summary.scope === 'all' ? '全部' : String(summary.scope),
+      summary.scope === 'all' ? 'ALL' : String(summary.scope),
       padX - 4,
       curY
     );
 
-    curY += 50;
-    ctx.font = `500 34px ${fontSans}`;
-    ctx.fillStyle = sub;
-    ctx.fillText(isDark ? '星夜巡礼' : '晴空巡礼', padX, curY);
-
-    curY += 40;
+    curY += 54;
     ctx.font = `400 24px ${fontMono}`;
-    ctx.fillStyle = muted;
+    ctx.fillStyle = sub;
     ctx.fillText(
-      `${summary.totalEvents} 场现场 · ${summary.cityBreakdown.length} 座城`,
+      `${summary.totalEvents} SHOWS · ${summary.cityBreakdown.length} CITIES`,
       padX,
       curY
     );
 
-    // Floating Japan Constellation Map (top-right, no gray box)
+    // Floating Japan Constellation Map + overseas sea-edge pointers (SEL / HKG)
     if (typeof Path2D !== 'undefined') {
       ctx.save();
-      const mapSize = 278;
-      const mapScale = mapSize / 260;
-      ctx.translate(W - padX - mapSize + 12, 102);
+      const mapData = aggregateMapData(
+        mapEvents ?? summary.manifestEvents,
+        'attended'
+      );
+      const mapSize = 292;
+      const mapScale = mapSize / 296;
+      ctx.translate(W - padX - mapSize + 10, 96);
       ctx.scale(mapScale, mapScale);
-      ctx.translate(-48, -16);
+      ctx.translate(-14, -16);
 
-      const mFill = isDark ? 'rgba(208, 224, 246, 0.08)' : 'rgba(123, 176, 236, 0.14)';
+      const mFill = isDark ? 'rgba(208, 224, 246, 0.09)' : 'rgba(123, 176, 236, 0.14)';
       const mStroke = isDark ? 'rgba(208, 224, 246, 0.34)' : 'rgba(79, 96, 107, 0.26)';
       for (const ik of ['hokkaido', 'honshu', 'shikoku', 'kyushu'] as const) {
         const p = new Path2D(JAPAN_ISLAND_PATHS[ik]);
@@ -283,15 +289,49 @@ export async function exportYearReviewPoster(
         ctx.stroke(p);
       }
 
-      const mapData = aggregateMapData(
-        mapEvents ?? summary.manifestEvents,
-        'attended'
-      );
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = isDark ? 'rgba(184,198,216,0.40)' : 'rgba(95,78,148,0.34)';
       ctx.lineWidth = 1.2;
       for (const arc of mapData.tripArcs) {
         ctx.stroke(new Path2D(arc.pathD));
+      }
+
+      const ptrColor = isDark ? 'rgba(158,143,255,0.56)' : 'rgba(95,78,148,0.44)';
+      const hasSEL = mapData.overseasPins.some((p) => getCityCode(p.label) === 'SEL');
+      const hasHKG = mapData.overseasPins.some((p) => getCityCode(p.label) === 'HKG');
+      if (hasSEL) {
+        ctx.strokeStyle = ptrColor;
+        ctx.setLineDash([2.5, 3.5]);
+        ctx.beginPath();
+        ctx.moveTo(76, 154);
+        ctx.lineTo(112, 182);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(72, 150, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.textAlign = 'right';
+        ctx.font = `500 12px ${fontMono}`;
+        ctx.fillStyle = sub;
+        ctx.fillText('SEL', 64, 144);
+      }
+      if (hasHKG) {
+        ctx.strokeStyle = ptrColor;
+        ctx.setLineDash([2.5, 3.5]);
+        ctx.beginPath();
+        ctx.moveTo(38, 236);
+        ctx.lineTo(64, 252);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(34, 234, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.font = `500 12px ${fontMono}`;
+        ctx.fillStyle = sub;
+        ctx.fillText('HKG', 34, 223);
       }
       ctx.setLineDash([]);
 
@@ -308,7 +348,7 @@ export async function exportYearReviewPoster(
     }
 
     // Diamond hairline rule
-    curY += 56;
+    curY += 68;
     ctx.strokeStyle = rule;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -326,36 +366,104 @@ export async function exportYearReviewPoster(
     ctx.strokeRect(-6, -6, 12, 12);
     ctx.restore();
 
-    curY += 46;
+    // Compact 12-month 「星譜 · Star-Score」 constellation strip
+    curY += 98;
+    const scoreW = W - padX * 2;
+    const colW = scoreW / 12;
+    const runMonthSet = new Set(
+      monthGroups.filter((g) => g.runDays >= 2).map((g) => g.month)
+    );
+    const peakSet = new Set(summary.peakMonths);
+    const maxDots = Math.min(5, Math.max(3, ...summary.monthlyCounts, 1));
+    const dotSize = 10;
+    const stepGap = 8;
 
-    // Editorial Chapter Month Catalog
-    const dayColX = padX + 26;
-    const stemX = padX + 86;
+    ctx.strokeStyle = rule;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(padX, curY);
+    ctx.lineTo(padX + scoreW, curY);
+    ctx.stroke();
+
+    for (let m = 1; m <= 12; m += 1) {
+      const cx = padX + colW * (m - 0.5);
+      const count = summary.monthlyCounts[m - 1] ?? 0;
+      const isRun = runMonthSet.has(m);
+      const isPeak = peakSet.has(m) && count >= 2;
+      const rendered = Math.min(count, maxDots);
+
+      if (count === 0) {
+        ctx.fillStyle = isDark ? 'rgba(206,222,245,0.16)' : 'rgba(116,142,178,0.26)';
+        ctx.beginPath();
+        ctx.arc(cx, curY - 14, 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        if (isRun && rendered >= 2) {
+          ctx.strokeStyle = threadCol;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(cx, curY - 14);
+          ctx.lineTo(cx, curY - 14 - (rendered - 1) * (dotSize + stepGap));
+          ctx.stroke();
+        }
+        for (let d = 0; d < rendered; d += 1) {
+          const cy = curY - 14 - d * (dotSize + stepGap);
+          const isTopPeak = isPeak && d === rendered - 1;
+          const dc = isTopPeak
+            ? '#D6A54B'
+            : isPeak || isRun
+              ? accent
+              : isDark
+                ? 'rgba(232,241,252,0.86)'
+                : '#4F606B';
+          ctx.fillStyle = dc;
+          if (isRun || isTopPeak) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(Math.PI / 4);
+            ctx.fillRect(-dotSize / 2, -dotSize / 2, dotSize, dotSize);
+            ctx.restore();
+          } else {
+            ctx.beginPath();
+            ctx.arc(cx, cy, dotSize / 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      ctx.textAlign = 'center';
+      ctx.font = `400 18px ${fontMono}`;
+      ctx.fillStyle = isPeak || isRun ? accent : count > 0 ? sub : muted;
+      ctx.fillText(String(m).padStart(2, '0'), cx, curY + 26);
+    }
+
+    curY += 62;
+
+    // Editorial Chapter Month Catalog (universal print notation!)
+    const dayColX = padX + 28;
+    const stemX = padX + 88;
     const bodyX = stemX + 34;
 
     for (const grp of monthGroups) {
       const isRun = grp.runDays >= 2;
-      const monthLabel = `${grp.month}月`;
+      const monthLabel = String(grp.month).padStart(2, '0');
       ctx.textAlign = 'left';
       ctx.font = `300 40px ${fontDisplay}`;
       ctx.fillStyle = isRun ? accent : ink;
       ctx.fillText(monthLabel, padX, curY + 34);
-      let ruleStart = padX + ctx.measureText(monthLabel).width + 18;
+      let ruleStart = padX + ctx.measureText(monthLabel).width + 16;
 
       if (isRun) {
-        const runText = `· 连战 ${grp.runDays} 天`;
-        ctx.font = `500 22px ${fontSans}`;
+        const runText = `×${grp.runDays}`;
+        ctx.font = `500 21px ${fontMono}`;
         ctx.fillStyle = accent;
-        ctx.fillText(runText, ruleStart - 4, curY + 29);
+        ctx.fillText(runText, ruleStart - 2, curY + 29);
         ruleStart += ctx.measureText(runText).width + 14;
       }
 
-      const cityRight =
-        grp.items.length >= 2
-          ? `${grp.cities.join(' · ')} · ${grp.items.length}`
-          : grp.cities.join(' · ');
+      const cityRight = formatPosterCityHeader(grp.cities);
       ctx.textAlign = 'right';
-      ctx.font = `400 22px ${fontSans}`;
+      ctx.font = `400 20px ${fontMono}`;
       ctx.fillStyle = muted;
       ctx.fillText(cityRight, W - padX, curY + 29);
       const ruleEnd = W - padX - ctx.measureText(cityRight).width - 18;
@@ -376,6 +484,7 @@ export async function exportYearReviewPoster(
         const parsed = parseDisplayTitle(it.event.title);
         const rowH = itemHeight(it.event);
         const dd = it.monthDay.split('/')[1] ?? it.monthDay;
+        const wkEn = formatShortWeekdayEn(it.date);
         const isInRun = grp.inRun.has(i);
         const connectedPrev =
           i > 0 && isInRun && grp.inRun.has(i - 1) && dayDiffUtc(grp.items[i - 1].date, it.date) <= 3;
@@ -387,14 +496,14 @@ export async function exportYearReviewPoster(
 
         const midY = curY + 24;
 
-        // Date rail
+        // Date rail (universal mono day + SAT/SUN/MON)
         ctx.textAlign = 'center';
         ctx.font = `500 28px ${fontMono}`;
         ctx.fillStyle = isDark ? 'rgba(232,241,252,0.88)' : '#1D292F';
         ctx.fillText(dd, dayColX, curY + 32);
-        ctx.font = `400 18px ${fontSans}`;
+        ctx.font = `400 16px ${fontMono}`;
         ctx.fillStyle = muted;
-        ctx.fillText(it.weekday, dayColX, curY + 56);
+        ctx.fillText(wkEn, dayColX, curY + 54);
 
         // Silver Chime vertical thread / solo stem
         if (connectedPrev) {
@@ -457,7 +566,11 @@ export async function exportYearReviewPoster(
 
         let lineY = curY + 62;
         if (parsed.secondary) {
-          const subStr = [parsed.secondary, grp.cities.length > 1 ? it.cityLabel : null]
+          const cityBit =
+            grp.cities.length > 1
+              ? getCityCode(it.cityLabel) || it.cityLabel
+              : null;
+          const subStr = [parsed.secondary, cityBit]
             .filter(Boolean)
             .join(' · ');
           ctx.font = `400 23px ${fontSans}`;
@@ -486,7 +599,7 @@ export async function exportYearReviewPoster(
       curY += chapterGap;
     }
 
-    // Colophon Footer
+    // Colophon Footer (universal print notation!)
     const footY = H - 168;
     ctx.strokeStyle = rule;
     ctx.lineWidth = 1.4;
@@ -500,16 +613,17 @@ export async function exportYearReviewPoster(
     ctx.fillStyle = ink;
     const topV = summary.topVenues[0];
     ctx.fillText(
-      topV ? `代表会场 · ${topV.venue}` : `主要城市 · ${summary.topCity ?? '日本'}`,
+      topV ? `${topV.venue} ×${topV.count}` : summary.topCity ?? '—',
       padX,
       footY + 62
     );
     ctx.font = `400 22px ${fontMono}`;
     ctx.fillStyle = muted;
-    const bits = [`周末场 ${summary.cadence.weekendPercent}%`];
+    const bits: string[] = [];
     if (summary.longestStreak && summary.longestStreak.days >= 2) {
-      bits.push(`最长连战 ${summary.longestStreak.days} 天`);
+      bits.push(`${summary.longestStreak.days}D STREAK`);
     }
+    bits.push(`${summary.cityBreakdown.length} CITIES`);
     ctx.fillText(bits.join(' · '), padX, footY + 98);
 
     // Minimalist Circular Colophon Stamp

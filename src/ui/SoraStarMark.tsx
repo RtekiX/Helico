@@ -108,7 +108,8 @@ export function SoraMedallion({
     : 'rgba(79, 96, 107, 0.30)';
   const star = dark ? soraAccent.irisLuminous : soraAccent.irisPrimary;
   const numColor = dark ? soraInk.stageIvory : soraInk.cedarInk;
-  const label = String(year).slice(-2);
+  const rawStr = String(year).trim();
+  const label = /^\d{2,4}$/.test(rawStr) ? `'${rawStr.slice(-2)}` : rawStr.slice(0, 3);
 
   return (
     <Svg width={size} height={size} viewBox="0 0 64 64" fill="none">

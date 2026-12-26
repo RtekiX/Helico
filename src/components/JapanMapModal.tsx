@@ -45,6 +45,7 @@ import {
   spacing,
 } from '../ui';
 import { formatShortDate, parseDateParts } from '../utils/date';
+import { getCityCode } from '../utils/cityCodes';
 import { openVenueInMaps } from '../utils/maps';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
@@ -325,10 +326,10 @@ export function JapanMapModal({
     );
     if (mapData.overseasCityCount > 0) {
       parts.push(
-        `已点亮 ${mapData.litCities} 城（日本 ${mapData.japanCityCount} · 海外 ${mapData.overseasCityCount}${hasSight ? ' · 含观光' : ''}）`
+        `已点亮 ${mapData.litCities} 个城市（日本 ${mapData.japanCityCount} · 海外 ${mapData.overseasCityCount}${hasSight ? ' · 含观光' : ''}）`
       );
     } else {
-      parts.push(`已点亮 ${mapData.litCities} 城`);
+      parts.push(`已点亮 ${mapData.litCities} 个城市`);
     }
     return parts.join(' · ');
   }, [
@@ -938,9 +939,9 @@ export function JapanMapModal({
                   active
                 />
                 <Text numberOfLines={1} style={styles.overseasCornerText}>
-                  {`海外站 · ${mapData.overseasPins
-                    .map((p) => `${p.label} ${p.totalCount}`)
-                    .join(' · ')}`}
+                  {mapData.overseasPins
+                    .map((p) => `${getCityCode(p.label) || p.label} ${p.totalCount}`)
+                    .join(' · ')}
                 </Text>
               </View>
             ) : region !== 'all' ? (
@@ -1133,8 +1134,8 @@ export function JapanMapModal({
                         style={styles.navOrb}
                       >
                         <AppIcon
-                          name="navigate"
-                          size={15}
+                          name="external-link"
+                          size={14}
                           color={soraAccent.irisPrimary}
                         />
                       </Pressable>
@@ -1338,7 +1339,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.90)',
   },
   overseasCornerText: {
-    fontFamily: soraFonts.uiMedium,
+    fontFamily: soraFonts.monoMedium,
     fontSize: 11,
     color: soraAccent.irisPrimary,
   },

@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, G, Path } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
 import { EventItem } from '../types/event';
 import {
   JAPAN_ISLAND_PATHS,
@@ -29,6 +29,7 @@ import {
   SoraDiamondRule,
   SoraMedallion,
   SoraSkyCanvas,
+  SoraStarScore,
   soraAccent,
   soraCanvas,
   soraFonts,
@@ -38,9 +39,16 @@ import {
   radii,
   spacing,
 } from '../ui';
+import type { AppIconName } from '../ui';
 import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
 import { getJapanCurrentYear, parseDateParts } from '../utils/date';
 import { copyText } from '../utils/clipboard';
+import {
+  formatCityCodeRail,
+  formatPosterCityHeader,
+  formatShortWeekdayEn,
+  getCityCode,
+} from '../utils/cityCodes';
 import { exportYearReviewPoster } from '../utils/posterExport';
 import { formatPosterEntryTitle, parseDisplayTitle } from '../utils/titleFormat';
 import {
@@ -55,9 +63,9 @@ import * as haptics from '../utils/haptics';
 type ReviewMode = 'chronicle' | 'poster';
 type PosterTheme = 'light' | 'dark';
 
-const MODE_OPTIONS: { key: ReviewMode; label: string }[] = [
-  { key: 'chronicle', label: '年鉴' },
-  { key: 'poster', label: '海报' },
+const MODE_OPTIONS: { key: ReviewMode; label: string; icon: AppIconName }[] = [
+  { key: 'chronicle', label: '年鉴', icon: 'sparkle' },
+  { key: 'poster', label: '海报', icon: 'photo' },
 ];
 
 interface YearReviewModalProps {
@@ -109,11 +117,26 @@ function SoraMiniMap({
     : 'rgba(95, 78, 148, 0.34)';
   const starColor = dark ? soraAccent.irisLuminous : soraAccent.irisPrimary;
 
+  const hasSEL = useMemo(
+    () => mapData.overseasPins.some((p) => getCityCode(p.label) === 'SEL'),
+    [mapData.overseasPins]
+  );
+  const hasHKG = useMemo(
+    () => mapData.overseasPins.some((p) => getCityCode(p.label) === 'HKG'),
+    [mapData.overseasPins]
+  );
+  const overseasLabelColor = dark
+    ? 'rgba(196, 214, 236, 0.72)'
+    : soraInk.cedarSlate;
+  const pointerColor = dark
+    ? 'rgba(158, 143, 255, 0.56)'
+    : 'rgba(95, 78, 148, 0.44)';
+
   return (
     <Svg
       width="100%"
       height="100%"
-      viewBox="48 16 260 270"
+      viewBox="14 16 296 276"
       preserveAspectRatio="xMidYMid meet"
       pointerEvents="none"
     >
@@ -153,6 +176,56 @@ function SoraMiniMap({
           strokeLinecap="round"
         />
       ))}
+
+      {hasSEL ? (
+        <G>
+          <Line
+            x1={76}
+            y1={154}
+            x2={112}
+            y2={182}
+            stroke={pointerColor}
+            strokeWidth={1.0}
+            strokeDasharray="2.5 3.5"
+          />
+          <Circle cx={72} cy={150} r={3.6} fill={starColor} />
+          <SvgText
+            x={64}
+            y={144}
+            textAnchor="end"
+            fontFamily={soraFonts.monoMedium}
+            fontSize={15}
+            fill={overseasLabelColor}
+          >
+            SEL
+          </SvgText>
+        </G>
+      ) : null}
+
+      {hasHKG ? (
+        <G>
+          <Line
+            x1={38}
+            y1={236}
+            x2={64}
+            y2={252}
+            stroke={pointerColor}
+            strokeWidth={1.0}
+            strokeDasharray="2.5 3.5"
+          />
+          <Circle cx={34} cy={234} r={3.6} fill={starColor} />
+          <SvgText
+            x={34}
+            y={222}
+            textAnchor="middle"
+            fontFamily={soraFonts.monoMedium}
+            fontSize={15}
+            fill={overseasLabelColor}
+          >
+            HKG
+          </SvgText>
+        </G>
+      ) : null}
 
       {mapData.mappedPins.map((pin) => {
         const g = pin.geo!;
@@ -372,6 +445,19 @@ export function YearReviewModal({
     return groups;
   }, [summary.chronicleEvents, summary.peakMonthCount, summary.peakMonths]);
 
+  const runMonths = useMemo(
+    () =>
+      posterMonthGroups
+        .filter((g) => g.runDays >= 2)
+        .map((g) => g.month),
+    [posterMonthGroups]
+  );
+
+  const cityCodeRail = useMemo(
+    () => formatCityCodeRail(summary.cityBreakdown.map((c) => c.city)),
+    [summary.cityBreakdown]
+  );
+
   // Max 4 signature woven-spine highlights for the 年鉴 tab (zero dark "12" boxes!)
   const signatureHighlights = useMemo(() => {
     const out: ChronicleEventItem[] = [];
@@ -515,6 +601,12 @@ export function YearReviewModal({
                   }}
                   style={styles.modeBtn}
                 >
+                  <AppIcon
+                    name={opt.icon}
+                    size={12.5}
+                    color={active ? soraInk.cedarInk : soraInk.cedarMist}
+                    active={active}
+                  />
                   <Text
                     style={[
                       styles.modeLabel,
@@ -648,25 +740,43 @@ export function YearReviewModal({
 
                 <View style={styles.kpiRow}>
                   <View style={styles.kpiCell}>
+                    <AppIcon name="live" size={13} color={soraInk.stageTertiary} />
                     <Text style={styles.kpiVal}>{summary.totalEvents}</Text>
                     <Text style={styles.kpiLbl}>场现场</Text>
                   </View>
                   <View style={styles.kpiDivider} />
                   <View style={styles.kpiCell}>
+                    <AppIcon name="location" size={13} color={soraInk.stageTertiary} />
                     <Text style={styles.kpiVal}>{summary.cityBreakdown.length}</Text>
-                    <Text style={styles.kpiLbl}>座城市</Text>
+                    <Text style={styles.kpiLbl}>个城市</Text>
                   </View>
                   <View style={styles.kpiDivider} />
                   <View style={styles.kpiCell}>
+                    <AppIcon name="calendar" size={13} color={soraInk.stageTertiary} />
                     <Text style={styles.kpiVal}>
-                      {streakDays >= 2 ? `${streakDays}天` : `${summary.tripCount}趟`}
+                      {streakDays >= 2 ? `${streakDays}D` : `${summary.tripCount}`}
                     </Text>
                     <Text style={styles.kpiLbl}>
-                      {streakDays >= 2 ? '最长连战' : '远征'}
+                      {streakDays >= 2 ? '连战' : '趟远征'}
                     </Text>
                   </View>
                 </View>
               </LinearGradient>
+
+              {/* Universal 12-Month Constellation Rhythm Strip (星譜 · Star-Score) */}
+              <SoraCard tone="paper" style={styles.starScoreCard}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>年度星谱</Text>
+                  <Text style={styles.starScoreMeta}>
+                    {`${summary.activeMonthsCount} / 12`}
+                  </Text>
+                </View>
+                <SoraStarScore
+                  monthlyCounts={summary.monthlyCounts}
+                  runMonths={runMonths}
+                  peakMonths={summary.peakMonths}
+                />
+              </SoraCard>
 
               {/* Star Map + Top 5 Cities */}
               <SoraCard tone="paper" style={styles.sectionCard}>
@@ -688,10 +798,15 @@ export function YearReviewModal({
                   <SoraMiniMap events={mapScopedEvents} />
                   {summary.overseasCities.length > 0 ? (
                     <View style={styles.overseasTag}>
+                      <AppIcon
+                        name="flight"
+                        size={10.5}
+                        color={soraAccent.irisPrimary}
+                      />
                       <Text style={styles.overseasTagText}>
-                        {`海外 · ${summary.overseasCities
-                          .map((c) => `${c.label} ${c.count}`)
-                          .join(' · ')}`}
+                        {summary.overseasCities
+                          .map((c) => `${getCityCode(c.label) || c.label} ${c.count}`)
+                          .join(' · ')}
                       </Text>
                     </View>
                   ) : null}
@@ -703,9 +818,15 @@ export function YearReviewModal({
                       8,
                       Math.round((c.count / maxCityCount) * 100)
                     );
+                    const code = getCityCode(c.city);
                     return (
                       <View key={c.key} style={styles.cityBarRow}>
-                        <Text style={styles.cityBarName}>{c.city}</Text>
+                        <View style={styles.cityNameGroup}>
+                          <Text style={styles.cityBarName}>{c.city}</Text>
+                          {code ? (
+                            <Text style={styles.cityBarCode}>{code}</Text>
+                          ) : null}
+                        </View>
                         <View style={styles.cityTrack}>
                           <View
                             style={[
@@ -730,23 +851,29 @@ export function YearReviewModal({
               {/* Dual Bento: Top Venue & Series Affinity */}
               <View style={styles.bentoRow}>
                 <SoraCard tone="paper" style={styles.bentoCell}>
-                  <Text style={styles.bentoEyebrow}>年度圣地</Text>
+                  <View style={styles.bentoEyebrowRow}>
+                    <AppIcon name="location" size={12} color={soraInk.cedarMist} />
+                    <Text style={styles.bentoEyebrow}>年度圣地</Text>
+                  </View>
                   <Text numberOfLines={2} style={styles.bentoMain}>
                     {topVenue ? topVenue.venue : summary.topCity ?? '—'}
                   </Text>
                   <Text style={styles.bentoMeta}>
-                    {topVenue ? `打卡 ×${topVenue.count}` : '主舞台'}
+                    {topVenue ? `×${topVenue.count}` : '主舞台'}
                   </Text>
                 </SoraCard>
 
                 <SoraCard tone="paper" style={styles.bentoCell}>
-                  <Text style={styles.bentoEyebrow}>本命企划</Text>
+                  <View style={styles.bentoEyebrowRow}>
+                    <AppIcon name="sparkle" size={12} color={soraInk.cedarMist} />
+                    <Text style={styles.bentoEyebrow}>本命企划</Text>
+                  </View>
                   <Text numberOfLines={2} style={styles.bentoMain}>
                     {topSeries ? topSeries.label : '多元赴约'}
                   </Text>
                   <Text style={styles.bentoMeta}>
                     {topSeries
-                      ? `同场 ×${topSeries.count}`
+                      ? `×${topSeries.count}`
                       : `周末场 ${summary.cadence.weekendPercent}%`}
                   </Text>
                 </SoraCard>
@@ -764,6 +891,7 @@ export function YearReviewModal({
                     }}
                     style={styles.mapLinkPill}
                   >
+                    <AppIcon name="photo" size={11.5} color={soraAccent.irisPrimary} />
                     <Text style={styles.mapLinkText}>看全部年报 ›</Text>
                   </Pressable>
                 </View>
@@ -782,7 +910,9 @@ export function YearReviewModal({
                         idx > 0 && styles.spineRowBorder,
                       ]}
                     >
-                      <Text style={styles.spineDate}>{item.monthDay}</Text>
+                      <Text style={styles.spineDate}>
+                        {item.monthDay.replace('/', '.')}
+                      </Text>
                       <View style={styles.spineStem} />
                       <View style={styles.spineTextCol}>
                         <Text numberOfLines={1} style={styles.spineTitle}>
@@ -842,12 +972,13 @@ export function YearReviewModal({
                   <View style={styles.posterMasthead}>
                     <View style={styles.posterMastLeft}>
                       <Text
+                        numberOfLines={1}
                         style={[
                           styles.posterEyebrow,
                           !isPosterDark && { color: soraInk.cedarMist },
                         ]}
                       >
-                        {scope === 'all' ? '巡礼年报' : `${scope} 巡礼年报`}
+                        {cityCodeRail || 'ARCHIVE'}
                       </Text>
                       <Text
                         style={[
@@ -859,19 +990,11 @@ export function YearReviewModal({
                       </Text>
                       <Text
                         style={[
-                          styles.posterSubTitle,
+                          styles.posterStatLine,
                           !isPosterDark && { color: soraInk.cedarSlate },
                         ]}
                       >
-                        {isPosterDark ? '星夜巡礼' : '晴空巡礼'}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.posterStatLine,
-                          !isPosterDark && { color: soraInk.cedarMist },
-                        ]}
-                      >
-                        {`${summary.totalEvents} 场现场 · ${summary.cityBreakdown.length} 座城`}
+                        {`${summary.totalEvents} SHOWS · ${summary.cityBreakdown.length} CITIES`}
                       </Text>
                     </View>
 
@@ -882,13 +1005,23 @@ export function YearReviewModal({
 
                   <SoraDiamondRule
                     dark={isPosterDark}
-                    style={{ marginVertical: 14 }}
+                    style={{ marginVertical: 12 }}
                   />
+
+                  <View style={styles.posterScoreWrap}>
+                    <SoraStarScore
+                      monthlyCounts={summary.monthlyCounts}
+                      runMonths={runMonths}
+                      peakMonths={summary.peakMonths}
+                      dark={isPosterDark}
+                      compact
+                    />
+                  </View>
 
                   {/* Editorial Chapter Month Catalog (mirrors & elevates MemoriesScreen!) */}
                   <View style={styles.posterGroups}>
                     {posterMonthGroups.map((grp) => {
-                      const cityRight = grp.cities.join(' · ');
+                      const cityRight = formatPosterCityHeader(grp.cities);
                       const isRunMonth = grp.runDays >= 2;
                       const accent = isPosterDark
                         ? soraAccent.irisLuminous
@@ -921,7 +1054,7 @@ export function YearReviewModal({
                                 },
                               ]}
                             >
-                              {`${grp.month}月`}
+                              {String(grp.month).padStart(2, '0')}
                             </Text>
                             {isRunMonth ? (
                               <Text
@@ -930,7 +1063,7 @@ export function YearReviewModal({
                                   { color: accent },
                                 ]}
                               >
-                                {`· 连战 ${grp.runDays} 天`}
+                                {`×${grp.runDays}`}
                               </Text>
                             ) : null}
                             <View
@@ -949,9 +1082,7 @@ export function YearReviewModal({
                                 { color: muted },
                               ]}
                             >
-                              {grp.items.length >= 2
-                                ? `${cityRight} · ${grp.items.length}`
-                                : cityRight}
+                              {cityRight}
                             </Text>
                           </View>
 
@@ -970,7 +1101,12 @@ export function YearReviewModal({
                                 isInRun &&
                                 grp.inRun.has(idx + 1) &&
                                 dayDiffUtc(grp.items[idx + 1].date, it.date) <= 3;
-                              const subLine = [parsed.secondary, grp.cities.length > 1 ? it.cityLabel : null]
+                              const wkEn = formatShortWeekdayEn(it.date);
+                              const cityBit =
+                                grp.cities.length > 1
+                                  ? getCityCode(it.cityLabel) || it.cityLabel
+                                  : null;
+                              const subLine = [parsed.secondary, cityBit]
                                 .filter(Boolean)
                                 .join(' · ');
 
@@ -1007,7 +1143,7 @@ export function YearReviewModal({
                                         { color: muted },
                                       ]}
                                     >
-                                      {it.weekday}
+                                      {wkEn}
                                     </Text>
                                   </View>
 
@@ -1141,8 +1277,8 @@ export function YearReviewModal({
                         ]}
                       >
                         {topVenue
-                          ? `代表会场 · ${topVenue.venue}`
-                          : `主要城市 · ${summary.topCity ?? '日本'}`}
+                          ? `${topVenue.venue} ×${topVenue.count}`
+                          : summary.topCity ?? '—'}
                       </Text>
                       <Text
                         style={[
@@ -1151,8 +1287,8 @@ export function YearReviewModal({
                         ]}
                       >
                         {[
-                          `周末场 ${summary.cadence.weekendPercent}%`,
-                          streakDays >= 2 ? `最长连战 ${streakDays} 天` : null,
+                          streakDays >= 2 ? `${streakDays}D STREAK` : null,
+                          `${summary.cityBreakdown.length} CITIES`,
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -1299,6 +1435,8 @@ const styles = StyleSheet.create({
   },
   modeBtn: {
     flex: 1,
+    flexDirection: 'row',
+    gap: 4.5,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1,
@@ -1433,6 +1571,17 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: soraInk.stageTertiary,
   },
+  starScoreCard: {
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+    gap: 12,
+  },
+  starScoreMeta: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 11.5,
+    color: soraAccent.irisPrimary,
+    fontVariant: ['tabular-nums'],
+  },
   sectionCard: {
     padding: 18,
     gap: 14,
@@ -1448,6 +1597,9 @@ const styles = StyleSheet.create({
     color: soraInk.cedarInk,
   },
   mapLinkPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radii.pill,
@@ -1470,13 +1622,16 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 10,
     bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radii.pill,
-    backgroundColor: 'rgba(255,255,255,0.88)',
+    backgroundColor: 'rgba(255,255,255,0.90)',
   },
   overseasTagText: {
-    fontFamily: soraFonts.uiMedium,
+    fontFamily: soraFonts.monoMedium,
     fontSize: 10.5,
     color: soraAccent.irisPrimary,
   },
@@ -1488,11 +1643,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  cityNameGroup: {
+    width: 66,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+  },
   cityBarName: {
-    width: 38,
     fontFamily: soraFonts.uiMedium,
     fontSize: 12.5,
     color: soraInk.cedarInk,
+  },
+  cityBarCode: {
+    fontFamily: soraFonts.monoRegular,
+    fontSize: 9.5,
+    color: soraInk.cedarMist,
   },
   cityTrack: {
     flex: 1,
@@ -1521,6 +1686,11 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 16,
     gap: 6,
+  },
+  bentoEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   bentoEyebrow: {
     fontFamily: soraFonts.uiMedium,
@@ -1605,33 +1775,34 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   posterEyebrow: {
-    fontFamily: soraFonts.monoRegular,
-    fontSize: 11,
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 9.5,
+    letterSpacing: 0.4,
     color: soraInk.stageTertiary,
   },
   posterYear: {
     fontFamily: soraFonts.displayLight,
-    fontSize: 52,
-    lineHeight: 56,
-    letterSpacing: -1.6,
+    fontSize: 54,
+    lineHeight: 58,
+    letterSpacing: -1.8,
     color: soraInk.stageIvory,
     fontVariant: ['tabular-nums'],
   },
-  posterSubTitle: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 14,
-    color: soraInk.stageSecondary,
-  },
   posterStatLine: {
     fontFamily: soraFonts.monoRegular,
-    fontSize: 11.5,
+    fontSize: 10.5,
+    letterSpacing: 0.9,
     color: soraInk.stageTertiary,
     marginTop: 4,
   },
   posterMapFloat: {
-    width: 104,
-    height: 108,
-    marginTop: -4,
+    width: 112,
+    height: 110,
+    marginTop: -6,
+  },
+  posterScoreWrap: {
+    marginBottom: 18,
+    paddingHorizontal: 2,
   },
   posterGroups: {
     gap: 16,
@@ -1652,16 +1823,17 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   posterChapterRun: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 11,
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 10.5,
   },
   posterChapterRule: {
     flex: 1,
     height: StyleSheet.hairlineWidth,
   },
   posterChapterCity: {
-    fontFamily: soraFonts.uiRegular,
-    fontSize: 11.5,
+    fontFamily: soraFonts.monoRegular,
+    fontSize: 10,
+    letterSpacing: 0.3,
   },
   posterItemsCol: {
     gap: 0,
@@ -1684,8 +1856,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   posterWeekday: {
-    fontFamily: soraFonts.uiRegular,
-    fontSize: 9.5,
+    fontFamily: soraFonts.monoRegular,
+    fontSize: 8.5,
+    letterSpacing: 0.3,
   },
   posterThreadCol: {
     width: 12,

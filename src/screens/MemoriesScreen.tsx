@@ -31,6 +31,10 @@ import {
   webInputReset,
 } from '../ui';
 import { getJapanCurrentYear, parseDateParts } from '../utils/date';
+import {
+  formatFlightRouteUniversal,
+  formatShortWeekdayEn,
+} from '../utils/cityCodes';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import type { ReviewScope } from '../utils/yearReview';
 import * as haptics from '../utils/haptics';
@@ -61,11 +65,9 @@ interface YearBlock {
   months: MonthBlock[];
 }
 
-const WEEKDAYS_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-
-function isCoreShow(event: EventItem): boolean {
+const isCoreShow = (event: EventItem): boolean => {
   return event.category !== 'flight' && event.category !== 'pilgrimage';
-}
+};
 
 function dayDiffUtc(a: string, b: string): number {
   const pa = parseDateParts(a);
@@ -270,13 +272,19 @@ export function MemoriesScreen({
               }}
               style={styles.reviewPill}
             >
-              <Text style={styles.reviewPillText}>
-                {`${coreTotal} 场 · ${citiesCount} 城`}
-              </Text>
-              <SoraStarMark
-                size={11}
-                color={soraAccent.irisPrimary}
-                centerColor={soraSemantics.amber.dot}
+              <View style={styles.reviewPillStat}>
+                <AppIcon name="live" size={11} color={soraAccent.irisPrimary} />
+                <Text style={styles.reviewPillText}>{coreTotal}</Text>
+              </View>
+              <View style={styles.reviewPillDot} />
+              <View style={styles.reviewPillStat}>
+                <AppIcon name="location" size={11} color={soraAccent.irisPrimary} />
+                <Text style={styles.reviewPillText}>{citiesCount}</Text>
+              </View>
+              <AppIcon
+                name="chevron-right"
+                size={11.5}
+                color={soraInk.cedarMist}
               />
             </Pressable>
           ) : null}
@@ -442,19 +450,14 @@ export function MemoriesScreen({
                       {section.items.map((ev, idx) => {
                         const p = parseDateParts(ev.date);
                         const dayStr = p ? String(p.day).padStart(2, '0') : '--';
-                        const weekday = p
-                          ? WEEKDAYS_CN[
-                              new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay()
-                            ]
-                          : '';
+                        const weekday = formatShortWeekdayEn(ev.date);
 
-                        // Compact Flight Transit Thread (ZERO lottery disc, ZERO copy button on past flight!)
+                        // Compact Flight Transit Thread (universal IATA route code, ZERO lottery disc!)
                         if (ev.category === 'flight') {
                           const code = ev.flightNo || '';
                           const route =
-                            ev.departure && ev.arrival
-                              ? `${ev.departure} → ${ev.arrival}`
-                              : ev.title;
+                            formatFlightRouteUniversal(ev.departure, ev.arrival) ||
+                            ev.title;
                           return (
                             <Pressable
                               key={ev.id}
@@ -465,9 +468,16 @@ export function MemoriesScreen({
                                 pressed && styles.rowPressed,
                               ]}
                             >
-                              <Text style={styles.flightMeta}>
-                                {`✈ ${p ? `${p.month}.${dayStr}` : ''}`}
-                              </Text>
+                              <View style={styles.flightMetaRow}>
+                                <AppIcon
+                                  name="flight"
+                                  size={11.5}
+                                  color={soraSemantics.zenith.ink}
+                                />
+                                <Text style={styles.flightMeta}>
+                                  {p ? `${p.month}.${dayStr}` : ''}
+                                </Text>
+                              </View>
                               {code ? (
                                 <Text style={styles.flightCode}>{code}</Text>
                               ) : null}
@@ -642,7 +652,7 @@ const styles = StyleSheet.create({
   },
   reviewPill: {
     height: 32,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     borderRadius: soraRadii.pill,
     backgroundColor: soraCanvas.veilSurface,
     flexDirection: 'row',
@@ -650,6 +660,17 @@ const styles = StyleSheet.create({
     gap: 6,
     ...soraShadows.veilCard,
     ...noOutline,
+  },
+  reviewPillStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  reviewPillDot: {
+    width: 2.5,
+    height: 2.5,
+    borderRadius: 1.25,
+    backgroundColor: soraCanvas.silverMetallic,
   },
   reviewPillText: {
     fontFamily: soraFonts.monoMedium,
@@ -759,6 +780,11 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     ...noOutline,
   },
+  flightMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   flightMeta: {
     fontFamily: soraFonts.monoMedium,
     fontSize: 10.5,
@@ -811,8 +837,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   dateWeekday: {
-    fontFamily: soraFonts.uiRegular,
-    fontSize: 9.5,
+    fontFamily: soraFonts.monoRegular,
+    fontSize: 8.5,
+    letterSpacing: 0.3,
     color: soraInk.cedarMist,
     marginTop: 1,
   },
