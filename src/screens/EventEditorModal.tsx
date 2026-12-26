@@ -763,6 +763,37 @@ export function EventEditorModal({
     setPhotoUri(undefined);
   }, [markDirty]);
 
+  const handleTapCategory = useCallback(() => {
+    handleSelectDial('place');
+  }, [handleSelectDial]);
+
+  const handleTapTicket = useCallback(() => {
+    handleSelectDial('ticket');
+  }, [handleSelectDial]);
+
+  const handleToggleCoverTray = useCallback(() => {
+    Keyboard.dismiss();
+    setCoverTrayOpen((prev) => !prev);
+  }, []);
+
+  const handleTapDate = useCallback(() => {
+    handleSelectDial('date');
+  }, [handleSelectDial]);
+
+  const handleTapTitle = useCallback(() => {
+    setActiveDial(null);
+    inputRef.current?.focus();
+  }, []);
+
+  const handleTapPlace = useCallback(() => {
+    handleSelectDial('place');
+  }, [handleSelectDial]);
+
+  const handleToggleLogAsAttended = useCallback(() => {
+    markDirty();
+    setLogAsAttended((prev) => !prev);
+  }, [markDirty]);
+
   const handleRejectToken = (key: string) => {
     haptics.selection();
     markDirty();
@@ -1067,18 +1098,12 @@ export function EventEditorModal({
           dateEyebrow={dateEyebrow}
           metaLine={previewMeta}
           flashOpacity={flashOpacity}
-          onTapCategory={() => handleSelectDial('place')}
-          onTapTicket={() => handleSelectDial('ticket')}
-          onToggleCoverTray={() => {
-            Keyboard.dismiss();
-            setCoverTrayOpen((prev) => !prev);
-          }}
-          onTapDate={() => handleSelectDial('date')}
-          onTapTitle={() => {
-            setActiveDial(null);
-            inputRef.current?.focus();
-          }}
-          onTapPlace={() => handleSelectDial('place')}
+          onTapCategory={handleTapCategory}
+          onTapTicket={handleTapTicket}
+          onToggleCoverTray={handleToggleCoverTray}
+          onTapDate={handleTapDate}
+          onTapTitle={handleTapTitle}
+          onTapPlace={handleTapPlace}
         />
 
         {coverTrayOpen ? (
@@ -1224,10 +1249,7 @@ export function EventEditorModal({
             isEditing={Boolean(editingEvent)}
             isPastDate={isPastDate}
             logAsAttended={logAsAttended}
-            onToggleLogAsAttended={() => {
-              markDirty();
-              setLogAsAttended((prev) => !prev);
-            }}
+            onToggleLogAsAttended={handleToggleLogAsAttended}
             openTime={openTime}
             startTime={startTime}
             onSetOpenTime={handleSetOpenTimeLocked}
