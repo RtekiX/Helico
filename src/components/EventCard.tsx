@@ -22,12 +22,15 @@ import {
   getUrgentDeadlineWhisper,
   parseDateParts,
 } from '../utils/date';
+import { parseDisplayTitle } from '../utils/titleFormat';
 import type { StatusDiscRect } from '../ui/StatusDisc';
+import { FlightStrip } from './FlightStrip';
 
 interface EventRowProps {
   event: EventItem;
   onPress: (event: EventItem) => void;
   onOpenStatusPopover?: (event: EventItem, rect: StatusDiscRect) => void;
+  onShowToast?: (msg: string) => void;
   showSeparator?: boolean;
   isSameDayContinuation?: boolean;
   hideDeadlinePill?: boolean;
@@ -40,6 +43,7 @@ export function EventRow({
   event,
   onPress,
   onOpenStatusPopover,
+  onShowToast,
   showSeparator = false,
   isSameDayContinuation = false,
   hideDeadlinePill = false,
@@ -48,14 +52,30 @@ export function EventRow({
   isLastInTrip = false,
 }: EventRowProps) {
   const reduced = useReducedMotion();
+  const scale = useRef(new Animated.Value(1)).current;
+  const washOpacity = useRef(new Animated.Value(0)).current;
+
+  if (event.category === 'flight') {
+    return (
+      <View style={styles.flightWrap}>
+        <FlightStrip
+          event={event}
+          onPress={onPress}
+          onShowToast={onShowToast}
+          inTripChain={inTripChain}
+          isFirstInTrip={isFirstInTrip}
+          isLastInTrip={isLastInTrip}
+        />
+      </View>
+    );
+  }
+
   const parts = parseDateParts(event.date);
   const formatted = formatShortDate(event.date);
   const deadlineWhisper = hideDeadlinePill
     ? null
     : getUrgentDeadlineWhisper(event);
-
-  const scale = useRef(new Animated.Value(1)).current;
-  const washOpacity = useRef(new Animated.Value(0)).current;
+  const parsedTitle = parseDisplayTitle(event.title);
 
   const coreTime = event.startTime || event.openTime || '';
   const placeLabel = event.venue || event.city;
@@ -158,9 +178,23 @@ export function EventRow({
             </View>
 
             <View style={styles.centerCol}>
-              <Text style={styles.title} numberOfLines={1}>
-                {event.title}
-              </Text>
+              <View style={styles.titleRow}>
+                <Text style={styles.title} numberOfLines={2}>
+                  {parsedTitle.primary}
+                </Text>
+                {parsedTitle.badge ? (
+                  <View style={styles.editionBadge}>
+                    <Text style={styles.editionBadgeText}>
+                      {parsedTitle.badge}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              {parsedTitle.secondary ? (
+                <Text style={styles.secondaryTitle} numberOfLines={1}>
+                  {parsedTitle.secondary}
+                </Text>
+              ) : null}
               {whisper || deadlineWhisper ? (
                 <View style={styles.whisperRow}>
                   {whisper ? (
@@ -219,6 +253,9 @@ export { EventRow as EventCard };
 const styles = StyleSheet.create({
   container: {
     backgroundColor: 'transparent',
+  },
+  flightWrap: {
+    paddingVertical: 6,
   },
   separator: {
     height: StyleSheet.hairlineWidth,
@@ -291,16 +328,45 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: 14,
     paddingRight: 10,
+    gap: 2,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   title: {
     ...typeScale.cardTitle,
+    lineHeight: 20,
     color: mineralInk.primary,
-    marginBottom: 2,
+    flexShrink: 1,
+  },
+  editionBadge: {
+    paddingHorizontal: 5.5,
+    paddingVertical: 1.5,
+    borderRadius: 5,
+    backgroundColor: mineralGlaze.indigoBg,
+    marginTop: 1.5,
+  },
+  editionBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: mineralGlaze.indigoInk,
+    letterSpacing: 0.3,
+    fontVariant: ['tabular-nums'],
+  },
+  secondaryTitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    color: mineralInk.secondary,
   },
   whisperRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
+    marginTop: 1,
   },
   whisper: {
     ...typeScale.meta,

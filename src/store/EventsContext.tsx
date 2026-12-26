@@ -14,10 +14,11 @@ import {
   EventItem,
 } from '../types/event';
 import { createSeedEvents } from '../data/seed';
+import { createReal2026Events } from '../data/real2026';
 
 const STORAGE_EVENTS_KEY = '@flashguide_events_v3';
 const STORAGE_SEEDED_KEY = '@flashguide_seeded_v3';
-const STORAGE_SEED_VER_KEY = '@flashguide_seed_ver_v4';
+const STORAGE_SEED_VER_KEY = '@flashguide_seed_ver_v5';
 const LEGACY_EVENTS_KEY = '@flashguide_events_v2';
 
 function sanitizePersistedEvents(items: EventItem[]): EventItem[] {
@@ -64,10 +65,13 @@ interface EventsContextValue {
   addEvent: (input: EventInput) => EventItem;
   updateEvent: (id: string, patch: Partial<EventItem>) => void;
   deleteEvent: (id: string) => void;
+  deleteEvents: (ids: Iterable<string>) => void;
   markAttended: (id: string, payload?: CheckInPayload) => void;
   restoreToUpcoming: (id: string) => void;
   clearSampleData: () => void;
   restoreSampleData: () => void;
+  loadReal2026Data: () => void;
+  importEvents: (inputs: EventInput[], mode?: 'append' | 'replace') => EventItem[];
   replaceAllEvents: (next: EventItem[]) => void;
 }
 
@@ -100,26 +104,26 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
           const safeList = Array.isArray(parsed)
             ? sanitizePersistedEvents(parsed)
             : [];
-          // Non-destructive enrichment: ONLY upgrade untouched 8-item all-sample store
-          const isUntouchedV3SampleSet =
+          // Non-destructive upgrade: ONLY replace untouched all-sample store with real 2026 expedition dataset
+          const isUntouchedSampleSet =
             !seedVerFlag &&
-            safeList.length === 8 &&
+            safeList.length > 0 &&
             safeList.every(
               (item) =>
                 item.isSample === true &&
                 item.createdAt === item.updatedAt &&
                 !item.photoUri
             );
-          if (isUntouchedV3SampleSet) {
-            const enriched = createSeedEvents();
+          if (isUntouchedSampleSet) {
+            const realData = createReal2026Events();
             await Promise.all([
-              AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(enriched)),
-              AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '4'),
+              AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(realData)),
+              AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '5'),
             ]);
-            if (active) setEvents(enriched);
+            if (active) setEvents(realData);
           } else {
             if (!seedVerFlag) {
-              await AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '4');
+              await AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '5');
             }
             if (active) setEvents(safeList);
           }
@@ -136,11 +140,12 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
           } catch {
             userEvents = [];
           }
-          const seeded = [...userEvents, ...createSeedEvents()];
+          const seeded =
+            userEvents.length > 0 ? userEvents : createReal2026Events();
           await Promise.all([
             AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(seeded)),
             AsyncStorage.setItem(STORAGE_SEEDED_KEY, '1'),
-            AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '4'),
+            AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '5'),
           ]);
           if (active) {
             setEvents(seeded);
@@ -148,7 +153,7 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {
         if (active) {
-          setEvents(createSeedEvents());
+          setEvents(createReal2026Events());
         }
       } finally {
         if (active) {
@@ -215,6 +220,15 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
     [updateList]
   );
 
+  const deleteEvents = useCallback(
+    (ids: Iterable<string>) => {
+      const idSet = new Set(ids);
+      if (idSet.size === 0) return;
+      updateList((prev) => prev.filter((item) => !idSet.has(item.id)));
+    },
+    [updateList]
+  );
+
   const markAttended = useCallback(
     (id: string, payload?: CheckInPayload) => {
       const now = new Date().toISOString();
@@ -272,6 +286,30 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
     });
   }, [updateList]);
 
+  const loadReal2026Data = useCallback(() => {
+    const real = createReal2026Events();
+    setEvents(real);
+    void persist(real);
+  }, [persist]);
+
+  const importEvents = useCallback(
+    (inputs: EventInput[], mode: 'append' | 'replace' = 'append'): EventItem[] => {
+      const now = new Date().toISOString();
+      const created: EventItem[] = inputs.map((input, idx) => ({
+        ...input,
+        id: `evt-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: now,
+        updatedAt: now,
+        isSample: false,
+        attendedAt:
+          input.status === 'attended' ? input.attendedAt ?? `${input.date}T12:00:00.000Z` : undefined,
+      }));
+      updateList((prev) => (mode === 'replace' ? created : [...prev, ...created]));
+      return created;
+    },
+    [updateList]
+  );
+
   const replaceAllEvents = useCallback(
     (next: EventItem[]) => {
       setEvents(next);
@@ -305,10 +343,13 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
       addEvent,
       updateEvent,
       deleteEvent,
+      deleteEvents,
       markAttended,
       restoreToUpcoming,
       clearSampleData,
       restoreSampleData,
+      loadReal2026Data,
+      importEvents,
       replaceAllEvents,
     }),
     [
@@ -320,10 +361,13 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
       addEvent,
       updateEvent,
       deleteEvent,
+      deleteEvents,
       markAttended,
       restoreToUpcoming,
       clearSampleData,
       restoreSampleData,
+      loadReal2026Data,
+      importEvents,
       replaceAllEvents,
     ]
   );

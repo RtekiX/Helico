@@ -20,6 +20,7 @@ import {
   GlassIconButton,
   GlassSurface,
   mineralCanvas,
+  mineralGlaze,
   mineralInk,
   radii,
   shadows,
@@ -27,11 +28,12 @@ import {
   typeScale,
   webInputReset,
 } from '../ui';
-import { motion } from '../theme/motion';
 import { getJapanCurrentYear, parseDateParts } from '../utils/date';
-import type { ReviewScope } from '../utils/yearReview';
+import { clusterEventsIntoTrips } from '../utils/trips';
+import { resolveEventLedgerRole, type ReviewScope } from '../utils/yearReview';
 import * as haptics from '../utils/haptics';
-import { MemoryCard } from '../components/MemoryCard';
+import { FlightStrip } from '../components/FlightStrip';
+import { MemoryArchivalStub, MemoryCard } from '../components/MemoryCard';
 import { FadeSlideIn } from '../components/motion/FadeSlideIn';
 
 interface MemoriesScreenProps {
@@ -40,12 +42,25 @@ interface MemoriesScreenProps {
   onSelectEvent: (event: EventItem) => void;
   onOpenMap?: () => void;
   onOpenYearReview?: (scope: ReviewScope) => void;
+  onShowToast?: (msg: string) => void;
+}
+
+interface MonthSection {
+  key: string;
+  year: number;
+  month: number;
+  items: EventItem[];
+  coreCount: number;
+  citiesLabel: string;
 }
 
 interface YearGroup {
   year: number;
-  items: EventItem[];
-  startIndex: number;
+  months: MonthSection[];
+}
+
+function isCoreShow(event: EventItem): boolean {
+  return event.category !== 'flight' && event.category !== 'pilgrimage';
 }
 
 export function MemoriesScreen({
@@ -54,6 +69,7 @@ export function MemoriesScreen({
   onSelectEvent,
   onOpenMap,
   onOpenYearReview,
+  onShowToast,
 }: MemoriesScreenProps) {
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -92,53 +108,120 @@ export function MemoriesScreen({
       if (selectedYear !== 'all' && y !== selectedYear) return false;
       if (normalizedQuery) {
         const hay =
-          `${e.title} ${e.city} ${e.venue ?? ''} ${e.memoryLine ?? ''}`.toLowerCase();
+          `${e.title} ${e.city} ${e.venue ?? ''} ${e.flightNo ?? ''} ${e.memoryLine ?? ''}`.toLowerCase();
         return hay.includes(normalizedQuery);
       }
       return true;
     });
   }, [events, fallbackYear, normalizedQuery, selectedYear]);
 
-  const { total, cities, headingLabel, yearGroups, showYearHeaders } =
-    useMemo(() => {
-      const citySet = new Set(
-        filteredEvents.map((e) => e.city.trim()).filter(Boolean)
+  // Multi-event trip membership map (for subtle 2pt Indigo rail on connected expedition days)
+  const tripMetaById = useMemo(() => {
+    const map = new Map<
+      string,
+      { inTrip: boolean; first: boolean; last: boolean }
+    >();
+    const clusters = clusterEventsIntoTrips(filteredEvents, 4);
+    for (const cluster of clusters) {
+      if (cluster.length < 2) continue;
+      // Display order in MemoriesScreen is descending by date
+      const desc = [...cluster].sort((a, b) =>
+        `${b.date} ${b.startTime || '00:00'}`.localeCompare(
+          `${a.date} ${a.startTime || '00:00'}`
+        )
       );
-      const map = new Map<number, EventItem[]>();
+      desc.forEach((ev, idx) => {
+        map.set(ev.id, {
+          inTrip: true,
+          first: idx === 0,
+          last: idx === desc.length - 1,
+        });
+      });
+    }
+    return map;
+  }, [filteredEvents]);
 
-      for (const e of filteredEvents) {
-        const y = parseDateParts(e.date)?.year ?? fallbackYear;
-        const list = map.get(y);
-        if (list) list.push(e);
-        else map.set(y, [e]);
+  const {
+    coreTotal,
+    flightTotal,
+    sightseeingTotal,
+    cities,
+    headingLabel,
+    yearGroups,
+    showYearHeaders,
+  } = useMemo(() => {
+    const citySet = new Set(
+      filteredEvents
+        .filter((e) => e.category !== 'flight')
+        .map((e) => e.city.trim())
+        .filter(Boolean)
+    );
+    const coreCount = filteredEvents.filter(isCoreShow).length;
+    const flights = filteredEvents.filter((e) => e.category === 'flight').length;
+    const sightCount = filteredEvents.filter(
+      (e) => resolveEventLedgerRole(e) === 'sightseeing'
+    ).length;
+
+    const yearMap = new Map<number, Map<number, EventItem[]>>();
+    for (const e of filteredEvents) {
+      const p = parseDateParts(e.date);
+      const y = p?.year ?? fallbackYear;
+      const m = p?.month ?? 1;
+      let mMap = yearMap.get(y);
+      if (!mMap) {
+        mMap = new Map<number, EventItem[]>();
+        yearMap.set(y, mMap);
       }
+      const list = mMap.get(m);
+      if (list) list.push(e);
+      else mMap.set(m, [e]);
+    }
 
-      const sortedYears = Array.from(map.keys()).sort((a, b) => b - a);
-      const groups: YearGroup[] = [];
-      let runningOffset = 0;
-      for (const year of sortedYears) {
-        const items = map.get(year) ?? [];
-        groups.push({ year, items, startIndex: runningOffset });
-        runningOffset += items.length;
-      }
+    const sortedYears = Array.from(yearMap.keys()).sort((a, b) => b - a);
+    const groups: YearGroup[] = sortedYears.map((year) => {
+      const mMap = yearMap.get(year)!;
+      const sortedMonths = Array.from(mMap.keys()).sort((a, b) => b - a);
+      const months: MonthSection[] = sortedMonths.map((month) => {
+        const items = mMap.get(month) ?? [];
+        const uniqueCities = Array.from(
+          new Set(
+            items
+              .filter((e) => e.category !== 'flight')
+              .map((e) => e.city.trim())
+              .filter(Boolean)
+          )
+        );
+        return {
+          key: `${year}-${month}`,
+          year,
+          month,
+          items,
+          coreCount: items.filter(isCoreShow).length,
+          citiesLabel: uniqueCities.join(' · '),
+        };
+      });
+      return { year, months };
+    });
 
-      const heading =
-        sortedYears.length === 0
-          ? selectedYear !== 'all'
-            ? String(selectedYear)
-            : String(fallbackYear)
-          : sortedYears.length === 1
-            ? String(sortedYears[0])
-            : `${sortedYears[sortedYears.length - 1]}–${sortedYears[0]}`;
+    const heading =
+      sortedYears.length === 0
+        ? selectedYear !== 'all'
+          ? String(selectedYear)
+          : String(fallbackYear)
+        : sortedYears.length === 1
+          ? String(sortedYears[0])
+          : `${sortedYears[sortedYears.length - 1]}–${sortedYears[0]}`;
 
-      return {
-        total: filteredEvents.length,
-        cities: citySet.size,
-        headingLabel: heading,
-        yearGroups: groups,
-        showYearHeaders: sortedYears.length >= 2,
-      };
-    }, [fallbackYear, filteredEvents, selectedYear]);
+    return {
+      coreTotal: coreCount,
+      flightTotal: flights,
+      sightseeingTotal: sightCount,
+      cities: citySet.size,
+      headingLabel: heading,
+      yearGroups: groups,
+      showYearHeaders: sortedYears.length >= 2,
+    };
+  }, [fallbackYear, filteredEvents, selectedYear]);
 
   const isFiltered = Boolean(normalizedQuery) || selectedYear !== 'all';
   const canPickYear = availableYears.length >= 2;
@@ -185,10 +268,10 @@ export function MemoriesScreen({
               <AppIcon
                 name="sparkle"
                 size={11}
-                color={mineralInk.secondary}
+                color={mineralGlaze.indigoInk}
               />
               <Text style={styles.statsInline}>
-                {total > 0 ? `${total} 场 · ${cities} 城` : '年度总结'}
+                {coreTotal > 0 ? `${coreTotal} 场 · ${cities} 城` : '年度总结'}
               </Text>
               <AppIcon
                 name="chevron-right"
@@ -198,25 +281,25 @@ export function MemoriesScreen({
             </Pressable>
           ) : (
             <Text style={styles.statsInline}>
-              {total} 场 · {cities} 城
+              {coreTotal} 场 · {cities} 城
             </Text>
           )}
           {onOpenMap ? (
             <GlassIconButton
               variant="light"
-              size={38}
-              iconSize={17}
+              size={36}
+              iconSize={16.5}
               icon="map"
               iconColor={mineralInk.secondary}
-              accessibilityLabel="日本足迹地图"
+              accessibilityLabel="足迹版图"
               onPress={onOpenMap}
             />
           ) : null}
           {events.length > 0 ? (
             <GlassIconButton
               variant="light"
-              size={38}
-              iconSize={17}
+              size={36}
+              iconSize={16.5}
               icon="search"
               active={searchOpen || Boolean(normalizedQuery)}
               accessibilityLabel="搜索足迹"
@@ -266,7 +349,7 @@ export function MemoriesScreen({
               onChangeText={setSearchQuery}
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setSearchFocused(false)}
-              placeholder="搜索足迹、城市或会场"
+              placeholder="搜索足迹、城市、会场或航班"
               placeholderTextColor={mineralInk.placeholder}
               style={styles.searchInput}
               returnKeyType="search"
@@ -330,21 +413,76 @@ export function MemoriesScreen({
             { paddingBottom: 136 + insets.bottom },
           ]}
         >
+          {flightTotal > 0 || sightseeingTotal > 0 ? (
+            <Text style={styles.ledgerNote}>
+              {`共 ${coreTotal} 场现场 · 另录 ${[
+                flightTotal > 0 ? `${flightTotal} 趟航班` : null,
+                sightseeingTotal > 0 ? `${sightseeingTotal} 次观光` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}`}
+            </Text>
+          ) : null}
+
           {yearGroups.map((group) => (
             <View key={group.year} style={styles.yearSection}>
               {showYearHeaders ? (
                 <Text style={styles.yearEyebrow}>{group.year}</Text>
               ) : null}
-              <View style={styles.cardStack}>
-                {group.items.map((event, idx) => {
-                  const delay = (group.startIndex + idx) * motion.staggerStepMs;
-                  return (
-                    <FadeSlideIn key={event.id} delay={delay}>
-                      <MemoryCard event={event} onPress={onSelectEvent} />
-                    </FadeSlideIn>
-                  );
-                })}
-              </View>
+
+              {group.months.map((section) => (
+                <View key={section.key} style={styles.monthSection}>
+                  <View style={styles.monthHeader}>
+                    <Text style={styles.monthTitle}>{`${section.month}月`}</Text>
+                    <Text style={styles.monthMeta} numberOfLines={1}>
+                      {[
+                        section.coreCount > 0 ? `${section.coreCount} 场` : null,
+                        section.citiesLabel || null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  </View>
+
+                  <View style={styles.cardStack}>
+                    {section.items.map((event) => {
+                      const chain = tripMetaById.get(event.id);
+                      if (event.category === 'flight') {
+                        return (
+                          <FlightStrip
+                            key={event.id}
+                            event={event}
+                            onPress={onSelectEvent}
+                            onShowToast={onShowToast}
+                            inTripChain={chain?.inTrip}
+                            isFirstInTrip={chain?.first}
+                            isLastInTrip={chain?.last}
+                          />
+                        );
+                      }
+                      if (event.photoUri) {
+                        return (
+                          <MemoryCard
+                            key={event.id}
+                            event={event}
+                            onPress={onSelectEvent}
+                          />
+                        );
+                      }
+                      return (
+                        <MemoryArchivalStub
+                          key={event.id}
+                          event={event}
+                          onPress={onSelectEvent}
+                          inTripChain={chain?.inTrip}
+                          isFirstInTrip={chain?.first}
+                          isLastInTrip={chain?.last}
+                        />
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
             </View>
           ))}
         </ScrollView>
@@ -363,52 +501,53 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.page,
-    paddingTop: 12,
-    paddingBottom: 12,
+    paddingTop: 14,
+    paddingBottom: 10,
   },
   yearTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     ...(Platform.OS === 'web'
       ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
       : null),
   },
   yearHeading: {
-    ...typeScale.display,
+    ...typeScale.yearHeading,
+    fontSize: 23,
+    lineHeight: 28,
     color: mineralInk.primary,
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-  },
-  statsInline: {
-    ...typeScale.telemetry,
-    fontSize: 11.5,
-    letterSpacing: 0.4,
-    color: mineralInk.secondary,
+    gap: 8,
   },
   reviewPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: radii.pill,
     backgroundColor: mineralCanvas.recessedOnCanvas,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+  },
+  statsInline: {
+    ...typeScale.telemetry,
+    fontSize: 11.5,
+    letterSpacing: 0.35,
+    color: mineralInk.primary,
   },
   yearBarWrap: {
+    paddingBottom: 8,
+  },
+  yearChips: {
     paddingHorizontal: spacing.page,
-    paddingBottom: 10,
+    gap: 7,
   },
   searchPanel: {
     paddingHorizontal: spacing.page,
-    paddingBottom: 12,
-    gap: 8,
+    paddingBottom: 10,
   },
   searchBar: {
     flexDirection: 'row',
@@ -430,25 +569,53 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     ...webInputReset,
   },
-  yearChips: {
-    gap: 8,
-  },
   scrollContent: {
     paddingHorizontal: spacing.page,
-    paddingTop: 2,
-    gap: 24,
+    paddingTop: 4,
+  },
+  ledgerNote: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: mineralInk.tertiary,
+    marginBottom: 12,
+    fontVariant: ['tabular-nums'],
   },
   yearSection: {
-    gap: 12,
+    gap: 20,
+    marginBottom: 20,
   },
   yearEyebrow: {
     ...typeScale.yearHeading,
-    fontSize: 22,
     color: mineralInk.primary,
-    paddingLeft: 2,
+    marginTop: 6,
+    marginBottom: -8,
+  },
+  monthSection: {
+    gap: 9,
+  },
+  monthHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+    gap: 12,
+  },
+  monthTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: mineralInk.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  monthMeta: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: mineralInk.tertiary,
+    fontVariant: ['tabular-nums'],
   },
   cardStack: {
-    gap: 16,
+    gap: 9,
   },
   centerState: {
     flex: 1,
@@ -468,33 +635,33 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   ghostSealOuter: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    borderWidth: 1.5,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 1.2,
     borderStyle: 'dashed',
-    borderColor: 'rgba(196, 67, 54, 0.34)',
+    borderColor: mineralInk.hairlineStrong,
     alignItems: 'center',
     justifyContent: 'center',
-    transform: [{ rotate: '-6deg' }],
   },
   ghostSealInner: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     borderWidth: 0.75,
-    borderColor: 'rgba(196, 67, 54, 0.22)',
+    borderColor: mineralInk.hairline,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ghostSealText: {
-    ...typeScale.sealGlyph,
     fontSize: 22,
-    color: 'rgba(196, 67, 54, 0.44)',
+    fontWeight: '700',
+    color: mineralInk.placeholder,
   },
   emptyTitle: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '500',
-    color: mineralInk.secondary,
+    color: mineralInk.tertiary,
+    textAlign: 'center',
   },
 });

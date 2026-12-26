@@ -3,6 +3,7 @@ import {
   Alert,
   Image,
   Keyboard,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -47,6 +48,7 @@ import {
 } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
 import { copyText } from '../utils/clipboard';
+import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
 import { StampBadge } from '../components/StampBadge';
 import {
@@ -208,6 +210,8 @@ export function EventDetailModal({
   const formatted = formatShortDate(activeEvent.date);
   const countdown = getDaysUntil(activeEvent.date);
   const isAttended = activeEvent.status === 'attended';
+  const isFlight = activeEvent.category === 'flight';
+  const parsedTitle = parseDisplayTitle(activeEvent.title);
   const mood = activeEvent.mood ? MOOD_META[activeEvent.mood] : null;
   const surface = resolveEventSurface(activeEvent);
   const showUserPhoto = surface.hasUserPhoto && !photoFailed;
@@ -227,13 +231,26 @@ export function EventDetailModal({
 
   const canPromptSeat =
     !isAttended &&
+    !isFlight &&
     !activeEvent.seatInfo &&
     activeEvent.ticketStatus !== 'none';
 
   const canShowDeadline =
     !isAttended &&
+    !isFlight &&
     (activeEvent.ticketStatus === 'lottery' ||
       activeEvent.ticketStatus === 'won');
+
+  const handleOpenExternalUrl = async () => {
+    if (!activeEvent.externalUrl) return;
+    haptics.selection();
+    try {
+      await Linking.openURL(activeEvent.externalUrl);
+    } catch {
+      const ok = await copyText(activeEvent.externalUrl);
+      onShowToast(ok ? '已复制链接' : '无法打开链接');
+    }
+  };
 
   const commitInlineEdit = () => {
     const trimmed = inlineDraft.trim();
@@ -376,10 +393,28 @@ export function EventDetailModal({
           </View>
 
           <View style={styles.photoBottomRow}>
-            <Text style={styles.heroTitle} numberOfLines={2}>
-              {activeEvent.title}
-            </Text>
-            {isAttended ? (
+            <View style={{ flex: 1, gap: 3 }}>
+              {parsedTitle.badge ? (
+                <View style={styles.heroBadge}>
+                  <Text style={styles.heroBadgeText}>{parsedTitle.badge}</Text>
+                </View>
+              ) : null}
+              <Text
+                style={[
+                  styles.heroTitle,
+                  parsedTitle.primary.length > 20 && styles.heroTitleCompact,
+                ]}
+                numberOfLines={3}
+              >
+                {parsedTitle.primary}
+              </Text>
+              {parsedTitle.secondary ? (
+                <Text style={styles.heroSubtitle} numberOfLines={2}>
+                  {parsedTitle.secondary}
+                </Text>
+              ) : null}
+            </View>
+            {isFlight ? null : isAttended ? (
               <StampBadge size="md" onPhoto />
             ) : (
               <Text style={styles.heroCountdown}>
@@ -499,48 +534,77 @@ export function EventDetailModal({
               />
             </Pressable>
 
-            {/* Location row: tap text copies Japanese venue name; right orb navigates */}
-            <View style={styles.iconRow}>
-              <Pressable
-                onPress={handleCopyVenue}
-                style={({ pressed }) => [
-                  styles.copyMainHit,
-                  pressed && styles.rowPressed,
-                ]}
-                accessibilityLabel="复制会场名"
-              >
-                <AppIcon
-                  name="location"
-                  size={16}
-                  color={mineralInk.tertiary}
+            {/* Location row: hidden on flights (Flight Route Card below owns route display) */}
+            {!isFlight ? (
+              <View style={styles.iconRow}>
+                <Pressable
+                  onPress={handleCopyVenue}
+                  style={({ pressed }) => [
+                    styles.copyMainHit,
+                    pressed && styles.rowPressed,
+                  ]}
+                  accessibilityLabel="复制会场名"
+                >
+                  <AppIcon
+                    name="location"
+                    size={16}
+                    color={mineralInk.tertiary}
+                  />
+                  <Text style={[styles.rowValue, styles.flexText]}>
+                    {locationText}
+                  </Text>
+                  <MorphIcon
+                    from="copy"
+                    to="check"
+                    morphed={venueCopied}
+                    size={14}
+                    fromColor={mineralInk.placeholder}
+                    toColor={mineralGlaze.emeraldDot}
+                  />
+                </Pressable>
+                <GlassIconButton
+                  variant="tonal"
+                  size={38}
+                  iconSize={15}
+                  icon="navigate"
+                  accessibilityLabel="地图导航"
+                  onPress={() => {
+                    haptics.impactLight();
+                    void openVenueInMaps(activeEvent.venue, activeEvent.city);
+                  }}
                 />
-                <Text style={[styles.rowValue, styles.flexText]}>
-                  {locationText}
-                </Text>
-                <MorphIcon
-                  from="copy"
-                  to="check"
-                  morphed={venueCopied}
-                  size={14}
-                  fromColor={mineralInk.placeholder}
-                  toColor={mineralGlaze.emeraldDot}
-                />
-              </Pressable>
-              <GlassIconButton
-                variant="tonal"
-                size={38}
-                iconSize={15}
-                icon="navigate"
-                accessibilityLabel="地图导航"
-                onPress={() => {
-                  haptics.impactLight();
-                  void openVenueInMaps(activeEvent.venue, activeEvent.city);
-                }}
-              />
-            </View>
+              </View>
+            ) : null}
 
-            {/* Ticket status selector: hidden on attended memories! */}
-            {!isAttended ? (
+            {/* Flight Route Summary Card */}
+            {isFlight ? (
+              <View style={styles.flightInfoCard}>
+                <View style={styles.flightInfoTop}>
+                  <AppIcon
+                    name="flight"
+                    size={16}
+                    color={mineralGlaze.indigoInk}
+                    active
+                  />
+                  <Text style={styles.flightCodeBig}>
+                    {activeEvent.flightNo || '航班'}
+                  </Text>
+                  <Text style={styles.flightTimeRange}>
+                    {activeEvent.startTime && activeEvent.endTime
+                      ? `${activeEvent.startTime} – ${activeEvent.endTime}`
+                      : activeEvent.startTime || ''}
+                  </Text>
+                </View>
+                <Text style={styles.flightRouteBig}>
+                  {activeEvent.departure && activeEvent.arrival
+                    ? `${activeEvent.departure}  →  ${activeEvent.arrival}`
+                    : activeEvent.venue || activeEvent.city}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Ticket status selector: hidden on attended memories & flights! */}
+            {!isAttended && !isFlight ? (
               <View style={styles.segmentedWrap}>
                 <SegmentedControl
                   options={TICKET_OPTIONS}
@@ -550,6 +614,32 @@ export function EventDetailModal({
                   }
                 />
               </View>
+            ) : null}
+
+            {/* External link (non-flight e+ portal; flights already expose primary bottom CTA) */}
+            {activeEvent.externalUrl && !isFlight ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void handleOpenExternalUrl()}
+                style={({ pressed }) => [
+                  styles.externalLinkRow,
+                  pressed && styles.rowPressed,
+                ]}
+              >
+                <AppIcon
+                  name="external-link"
+                  size={15.5}
+                  color={mineralGlaze.indigoInk}
+                />
+                <Text style={styles.externalLinkText} numberOfLines={1}>
+                  {isFlight ? '打开航班订单（携程 / 航司）' : '打开外部票务链接'}
+                </Text>
+                <AppIcon
+                  name="chevron-right"
+                  size={13}
+                  color={mineralInk.tertiary}
+                />
+              </Pressable>
             ) : null}
 
             {/* Optional Ticket Deadline row (only while lottery/won) */}
@@ -823,7 +913,41 @@ export function EventDetailModal({
             { paddingBottom: Math.max(insets.bottom, 16) },
           ]}
         >
-          {isAttended ? (
+          {isFlight ? (
+            <>
+              <AppButton
+                variant="tonal"
+                size="lg"
+                icon="edit"
+                label="编辑"
+                onPress={() => onEdit(activeEvent)}
+              />
+              {activeEvent.externalUrl ? (
+                <AppButton
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  icon="external-link"
+                  label="打开订单链接"
+                  onPress={() => void handleOpenExternalUrl()}
+                />
+              ) : (
+                <AppButton
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  icon="copy"
+                  label="复制航班号"
+                  onPress={() => {
+                    const code = activeEvent.flightNo || activeEvent.title;
+                    void copyText(code).then((ok) =>
+                      onShowToast(ok ? `已复制 ${code}` : '复制失败')
+                    );
+                  }}
+                />
+              )}
+            </>
+          ) : isAttended ? (
             <>
               <AppButton
                 variant="tonal"
@@ -924,6 +1048,74 @@ const styles = StyleSheet.create({
     lineHeight: 27,
     letterSpacing: -0.35,
     color: mineralInk.onDarkPrimary,
+  },
+  heroTitleCompact: {
+    fontSize: 18,
+    lineHeight: 23,
+  },
+  heroSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.80)',
+  },
+  heroBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    marginBottom: 2,
+  },
+  heroBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: 0.4,
+  },
+  flightInfoCard: {
+    backgroundColor: '#EEF0F5',
+    borderRadius: 16,
+    padding: 14,
+    gap: 6,
+  },
+  flightInfoTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  flightCodeBig: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: mineralGlaze.indigoInk,
+    fontVariant: ['tabular-nums'],
+  },
+  flightTimeRange: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+    fontVariant: ['tabular-nums'],
+    marginLeft: 'auto',
+  },
+  flightRouteBig: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: mineralInk.primary,
+  },
+  externalLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 13,
+    borderRadius: 12,
+    backgroundColor: mineralGlaze.indigoBg,
+  },
+  externalLinkText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
   },
   heroCountdown: {
     ...typeScale.telemetry,

@@ -20,7 +20,9 @@ import { CheckInModal } from './src/components/CheckInModal';
 import { UtilitySheet } from './src/components/UtilitySheet';
 import { JapanMapModal } from './src/components/JapanMapModal';
 import { YearReviewModal } from './src/components/YearReviewModal';
+import { BulkImportModal } from './src/components/BulkImportModal';
 import type { MapFilterScope } from './src/data/japanGeo';
+import type { ParsedEventResult } from './src/utils/smartPaste';
 import type { ReviewScope } from './src/utils/yearReview';
 import { Toast, ToastPayload } from './src/components/Toast';
 import { AnchorRect, StatusPopover } from './src/components/StatusPopover';
@@ -45,10 +47,13 @@ function FlashGuideApp() {
     addEvent,
     updateEvent,
     deleteEvent,
+    deleteEvents,
     markAttended,
     restoreToUpcoming,
     clearSampleData,
     restoreSampleData,
+    loadReal2026Data,
+    importEvents,
     replaceAllEvents,
   } = useEvents();
 
@@ -74,6 +79,10 @@ function FlashGuideApp() {
   const [checkInEventId, setCheckInEventId] = useState<string | null>(null);
   const [checkInMode, setCheckInMode] = useState<'checkin' | 'edit'>('checkin');
   const [utilityOpen, setUtilityOpen] = useState(false);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [bulkInitialItems, setBulkInitialItems] = useState<
+    ParsedEventResult[] | null
+  >(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [mapInitialFilter, setMapInitialFilter] =
     useState<MapFilterScope>('all');
@@ -195,6 +204,7 @@ function FlashGuideApp() {
       editorOpen ||
       checkInEvent ||
       utilityOpen ||
+      bulkImportOpen ||
       mapOpen ||
       reviewOpen
   );
@@ -216,6 +226,11 @@ function FlashGuideApp() {
           setSelectedEventId(returnId);
           setReturnToDetailId(null);
         }
+        return true;
+      }
+      if (bulkImportOpen) {
+        setBulkImportOpen(false);
+        setBulkInitialItems(null);
         return true;
       }
       if (editorOpen && editorCloseRef.current) {
@@ -245,6 +260,7 @@ function FlashGuideApp() {
     });
     return () => sub.remove();
   }, [
+    bulkImportOpen,
     checkInEventId,
     editorOpen,
     mapFromReview,
@@ -524,6 +540,7 @@ function FlashGuideApp() {
           >
             <PlanScreen
               events={upcomingEvents}
+              attendedCount={attendedEvents.length}
               loading={loading}
               onSelectEvent={(e) => {
                 setStatusPopover(null);
@@ -552,6 +569,13 @@ function FlashGuideApp() {
                 setMapInitialTripId(tripId);
                 setMapOpen(true);
               }}
+              onGoToMemories={() => setActiveTab('memories')}
+              onOpenYearReview={() => {
+                setStatusPopover(null);
+                setReviewInitialScope(2026);
+                setReviewOpen(true);
+              }}
+              onShowToast={(msg) => showToast(msg)}
             />
           </View>
           <View
@@ -581,6 +605,7 @@ function FlashGuideApp() {
                 setReviewInitialScope(scope);
                 setReviewOpen(true);
               }}
+              onShowToast={(msg) => showToast(msg)}
             />
           </View>
         </View>
@@ -647,6 +672,10 @@ function FlashGuideApp() {
           eventDates={eventDates}
           hasUserEvents={hasUserEvents}
           onShowToast={(msg) => showToast(msg)}
+          onRequestBulkImport={(items) => {
+            setBulkInitialItems(items);
+            setBulkImportOpen(true);
+          }}
           closeRequestRef={editorCloseRef}
           onClose={handleCloseEditor}
           onSave={handleSave}
@@ -741,10 +770,41 @@ function FlashGuideApp() {
           events={events}
           hasSampleData={hasSampleData}
           onClose={() => setUtilityOpen(false)}
+          onOpenBulkImport={() => {
+            setBulkInitialItems(null);
+            setBulkImportOpen(true);
+          }}
+          onLoadReal2026={() => {
+            loadReal2026Data();
+            setActiveTab('memories');
+          }}
           onClearSamples={clearSampleData}
           onRestoreSamples={restoreSampleData}
           onReplaceAllEvents={replaceAllEvents}
           onShowToast={(msg) => showToast(msg)}
+        />
+
+        <BulkImportModal
+          visible={bulkImportOpen}
+          initialItems={bulkInitialItems}
+          onClose={() => {
+            setBulkImportOpen(false);
+            setBulkInitialItems(null);
+          }}
+          onConfirmImport={(inputs) => {
+            const created = importEvents(inputs, 'append');
+            const createdIds = new Set(created.map((c) => c.id));
+            const allAttended = created.every((c) => c.status === 'attended');
+            setActiveTab(allAttended ? 'memories' : 'plan');
+            showToast({
+              message: `已导入 ${created.length} 条行程`,
+              secondaryLabel: '撤销',
+              onSecondary: () => {
+                haptics.selection();
+                deleteEvents(createdIds);
+              },
+            });
+          }}
         />
 
         <Toast toast={toastPayload} onDismiss={dismissToast} />

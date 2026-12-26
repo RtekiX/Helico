@@ -4,7 +4,9 @@ import {
   OKINAWA_BRACKET_PATH,
   aggregateMapData,
 } from '../data/japanGeo';
+import { EventItem } from '../types/event';
 import { copyText } from './clipboard';
+import { formatPosterTitle } from './titleFormat';
 import { YearReviewSummary, formatYearReviewShareText } from './yearReview';
 
 export type PosterExportTheme = 'light' | 'dark';
@@ -27,14 +29,24 @@ function roundRectPath(
   ctx.closePath();
 }
 
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 3 && ctx.measureText(`${t}…`).width > maxW) {
+    t = t.slice(0, -1);
+  }
+  return `${t}…`;
+}
+
 /**
  * Generates a high-DPI 1080px-wide PNG print poster on Web using offscreen Canvas
- * (100% offline, zero external dependencies, privacy-strict: zero note / seatInfo).
- * On iOS/Android Expo Go, gracefully shares the editorial summary text.
+ * (Swiss 3-Tier Adaptive Print Layout: single column <= 9 shows, Swiss Twin-Column
+ * Directory >= 10 shows so all 14–30 events print cleanly with zero truncation/omission).
  */
 export async function exportYearReviewPoster(
   summary: YearReviewSummary,
-  theme: PosterExportTheme
+  theme: PosterExportTheme,
+  mapEvents?: EventItem[]
 ): Promise<'downloaded' | 'shared' | 'copied' | 'failed'> {
   if (Platform.OS !== 'web' || typeof document === 'undefined') {
     const text = formatYearReviewShareText(summary);
@@ -51,12 +63,19 @@ export async function exportYearReviewPoster(
     const isDark = theme === 'dark';
     const W = 1080;
     const padX = 76;
-    const cardPad = 68;
+    const cardPad = 64;
     const innerW = W - padX * 2 - cardPad * 2;
     const manifestRows = summary.chronicleEvents;
-    const rowH = 54;
-    const manifestH = Math.max(80, manifestRows.length * rowH);
-    const H = 820 + manifestH + 140;
+    const useTwinCol = manifestRows.length >= 10;
+
+    const twinRowCount = Math.ceil(manifestRows.length / 2);
+    const twinCellH = 104;
+    const singleRowH = 60;
+    const manifestH = useTwinCol
+      ? Math.max(120, twinRowCount * twinCellH)
+      : Math.max(80, manifestRows.length * singleRowH);
+
+    const H = Math.min(4096, 800 + manifestH + 170);
 
     const canvas = document.createElement('canvas');
     canvas.width = W;
@@ -67,15 +86,13 @@ export async function exportYearReviewPoster(
     const fontStack =
       '-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Hiragino Sans", sans-serif';
 
-    // Outer mineral canvas
     ctx.fillStyle = '#F1F3F6';
     ctx.fillRect(0, 0, W, H);
 
-    // Poster card surface
     const cardX = padX;
-    const cardY = 64;
+    const cardY = 60;
     const cardW = W - padX * 2;
-    const cardH = H - 128;
+    const cardH = H - 120;
 
     ctx.save();
     if (!isDark) {
@@ -111,53 +128,56 @@ export async function exportYearReviewPoster(
     let curY = cardY + cardPad;
 
     // 1. Masthead
-    ctx.font = `700 24px ${fontStack}`;
+    ctx.font = `700 22px ${fontStack}`;
     ctx.fillStyle = isDark ? 'rgba(255,255,255,0.52)' : '#666D7C';
     ctx.textAlign = 'left';
-    ctx.fillText(summary.scope === 'all' ? '日本巡礼总录' : '日本巡礼年报', leftX, curY + 22);
+    ctx.fillText(summary.scope === 'all' ? '巡礼总录' : '年度巡礼年报', leftX, curY + 20);
     ctx.textAlign = 'right';
-    ctx.fillText(summary.archiveCode, rightX, curY + 22);
+    ctx.fillText(summary.archiveCode, rightX, curY + 20);
 
-    curY += 68;
+    curY += 62;
 
     // 2. Year + Stats (left) and Mini Japan Map (right)
-    const mapSize = 270;
+    const mapSize = 264;
     const mapBoxX = rightX - mapSize;
     const mapBoxY = curY;
 
     ctx.textAlign = 'left';
-    ctx.font = `800 112px ${fontStack}`;
+    ctx.font = `800 108px ${fontStack}`;
     ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
     ctx.fillText(
       summary.scope === 'all' ? '全部' : String(summary.scope),
       leftX,
-      curY + 96
+      curY + 92
     );
 
-    ctx.font = `600 30px ${fontStack}`;
+    ctx.font = `600 28px ${fontStack}`;
     ctx.fillStyle = isDark ? 'rgba(255,255,255,0.74)' : '#575D6B';
-    ctx.fillText(summary.archetypeTitle, leftX, curY + 144);
+    ctx.fillText(summary.archetypeTitle, leftX, curY + 138);
 
-    ctx.font = `700 32px ${fontStack}`;
+    ctx.font = `700 30px ${fontStack}`;
     ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
     ctx.fillText(
-      `${summary.totalEvents} 场 · ${summary.uniqueCities} 城 · ${summary.tripCount} 趟`,
+      `${summary.totalEvents} 场现场 · ${summary.uniqueCities} 城 · ${summary.tripCount} 趟`,
       leftX,
-      curY + 206
+      curY + 196
     );
 
+    const subMetrics: string[] = [];
     if (summary.distanceScope === 'cross_city') {
-      ctx.font = `500 25px ${fontStack}`;
-      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.68)' : '#575D6B';
-      ctx.fillText(
-        `跨城里程约 ${summary.totalDistanceKm.toLocaleString('en-US')} km · ${summary.regionsCoveredCount}/7 大区`,
-        leftX,
-        curY + 248
-      );
+      subMetrics.push(`约 ${summary.totalDistanceKm.toLocaleString('en-US')} km`);
     }
+    if (summary.overseasCityCount > 0) {
+      subMetrics.push(`含海外 ${summary.overseasCityCount} 城`);
+    } else {
+      subMetrics.push(`${summary.regionsCoveredCount}/7 大区`);
+    }
+    ctx.font = `500 24px ${fontStack}`;
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.68)' : '#575D6B';
+    ctx.fillText(subMetrics.join(' · '), leftX, curY + 236);
 
     // Mini Japan map well
-    roundRectPath(ctx, mapBoxX, mapBoxY, mapSize, mapSize, 34);
+    roundRectPath(ctx, mapBoxX, mapBoxY, mapSize, mapSize, 32);
     ctx.fillStyle = isDark ? 'rgba(255,255,255,0.06)' : '#E5E9F1';
     ctx.fill();
 
@@ -171,11 +191,7 @@ export async function exportYearReviewPoster(
       const islandFill = isDark ? 'rgba(255,255,255,0.14)' : '#FFFFFF';
       const islandStroke = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(18,20,27,0.10)';
       const islandKeys: (keyof typeof JAPAN_ISLAND_PATHS)[] = [
-        'hokkaido',
-        'honshu',
-        'shikoku',
-        'kyushu',
-        'okinawa',
+        'hokkaido', 'honshu', 'shikoku', 'kyushu', 'okinawa',
       ];
       for (const ik of islandKeys) {
         const p = new Path2D(JAPAN_ISLAND_PATHS[ik]);
@@ -189,7 +205,10 @@ export async function exportYearReviewPoster(
       ctx.lineWidth = 1.4;
       ctx.stroke(new Path2D(OKINAWA_BRACKET_PATH));
 
-      const mapData = aggregateMapData(summary.manifestEvents, 'attended');
+      const mapData = aggregateMapData(
+        mapEvents ?? summary.manifestEvents,
+        'attended'
+      );
       ctx.setLineDash([6, 6]);
       ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.34)' : 'rgba(18,20,27,0.28)';
       ctx.lineWidth = 2.2;
@@ -217,17 +236,17 @@ export async function exportYearReviewPoster(
       ctx.restore();
     }
 
-    curY += mapSize + 58;
+    curY += mapSize + 52;
 
     // 3. 12-Month Rhythm Strip
     const barGap = innerW / 12;
-    const baseLineY = curY + 70;
+    const baseLineY = curY + 66;
     const isSolePeak =
       summary.peakMonthCount >= 2 && summary.peakMonths.length === 1;
     for (let i = 0; i < 12; i += 1) {
       const ms = summary.monthlyStats[i];
       const barW = 18;
-      const barH = ms.count === 0 ? 6 : Math.max(20, Math.round(ms.ratio * 64));
+      const barH = ms.count === 0 ? 6 : Math.max(18, Math.round(ms.ratio * 60));
       const bx = leftX + barGap * i + (barGap - barW) / 2;
       const by = baseLineY - barH;
       roundRectPath(ctx, bx, by, barW, barH, 9);
@@ -245,37 +264,72 @@ export async function exportYearReviewPoster(
               : '#3D5482';
       ctx.fill();
 
-      ctx.font = `600 20px ${fontStack}`;
+      ctx.font = `600 19px ${fontStack}`;
       ctx.fillStyle = isDark ? 'rgba(255,255,255,0.46)' : '#666D7C';
       ctx.textAlign = 'center';
-      ctx.fillText(String(i + 1), bx + barW / 2, baseLineY + 28);
+      ctx.fillText(String(i + 1), bx + barW / 2, baseLineY + 26);
     }
 
-    curY = baseLineY + 76;
+    curY = baseLineY + 68;
 
-    // 4. Full Chronological Index (strictly no note / seatInfo)
-    for (const item of manifestRows) {
-      ctx.textAlign = 'left';
-      ctx.font = `600 26px ${fontStack}`;
-      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.62)' : '#666D7C';
-      ctx.fillText(item.monthDay, leftX, curY);
+    // 4. Full Chronological Directory (Single vs Swiss Twin-Column)
+    if (useTwinCol) {
+      const colGap = 40;
+      const colW = (innerW - colGap) / 2;
+      manifestRows.forEach((item, idx) => {
+        const col = idx < twinRowCount ? 0 : 1;
+        const row = col === 0 ? idx : idx - twinRowCount;
+        const x = leftX + col * (colW + colGap);
+        const y = curY + row * twinCellH;
+        const pt = formatPosterTitle(item.event.title);
 
-      ctx.font = `600 28px ${fontStack}`;
-      ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
-      const maxTitleW = innerW - 220;
-      let t = item.event.title;
-      while (t.length > 4 && ctx.measureText(t).width > maxTitleW) {
-        t = `${t.slice(0, -1)}`;
+        ctx.textAlign = 'left';
+        ctx.font = `600 19px ${fontStack}`;
+        ctx.fillStyle = isDark ? 'rgba(255,255,255,0.52)' : '#666D7C';
+        const metaLine = [
+          item.monthDay,
+          pt.badge &&
+          (pt.badge.includes(item.cityLabel) ||
+            pt.badge.includes(item.cityLabel.replace('东', '東')))
+            ? null
+            : item.cityLabel,
+          pt.badge,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        ctx.fillText(metaLine, x, y + 20);
+
+        ctx.font = `700 22px ${fontStack}`;
+        ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
+        ctx.fillText(fitText(ctx, pt.line1, colW), x, y + 50);
+
+        if (pt.line2) {
+          ctx.font = `500 19px ${fontStack}`;
+          ctx.fillStyle = isDark ? 'rgba(255,255,255,0.72)' : '#575D6B';
+          ctx.fillText(fitText(ctx, pt.line2, colW), x, y + 78);
+        }
+      });
+      curY += twinRowCount * twinCellH;
+    } else {
+      for (const item of manifestRows) {
+        const pt = formatPosterTitle(item.event.title);
+        ctx.textAlign = 'left';
+        ctx.font = `600 25px ${fontStack}`;
+        ctx.fillStyle = isDark ? 'rgba(255,255,255,0.62)' : '#666D7C';
+        ctx.fillText(item.monthDay, leftX, curY);
+
+        ctx.font = `600 27px ${fontStack}`;
+        ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
+        const label = pt.badge ? `${pt.line1} · ${pt.badge}` : pt.line1;
+        ctx.fillText(fitText(ctx, label, innerW - 220), leftX + 104, curY);
+
+        ctx.textAlign = 'right';
+        ctx.font = `500 24px ${fontStack}`;
+        ctx.fillStyle = isDark ? 'rgba(255,255,255,0.68)' : '#575D6B';
+        ctx.fillText(item.cityLabel, rightX, curY);
+
+        curY += singleRowH;
       }
-      if (t !== item.event.title) t = `${t}…`;
-      ctx.fillText(t, leftX + 104, curY);
-
-      ctx.textAlign = 'right';
-      ctx.font = `500 25px ${fontStack}`;
-      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.68)' : '#575D6B';
-      ctx.fillText(item.cityLabel, rightX, curY);
-
-      curY += rowH;
     }
 
     // 5. Perforated Divider
@@ -290,7 +344,6 @@ export async function exportYearReviewPoster(
     ctx.stroke();
     ctx.restore();
 
-    // Soft side punch marks matching outer canvas without stark harsh rings
     ctx.fillStyle = isDark ? 'rgba(255,255,255,0.08)' : '#F1F3F6';
     ctx.beginPath();
     ctx.arc(cardX, curY, isDark ? 12 : 18, 0, Math.PI * 2);
@@ -300,27 +353,30 @@ export async function exportYearReviewPoster(
     ctx.fill();
 
     // 6. Footer + Cinnabar Seal
-    curY += 72;
+    curY += 68;
     ctx.textAlign = 'left';
-    ctx.font = `600 27px ${fontStack}`;
+    ctx.font = `600 26px ${fontStack}`;
     ctx.fillStyle = isDark ? 'rgba(255,255,255,0.88)' : '#12141B';
+    const topV = summary.topVenues[0];
     ctx.fillText(
-      summary.topVenues[0]
-        ? `代表会场 · ${summary.topVenues[0].venue}`
+      topV
+        ? `年度圣地 · ${topV.venue}${topV.count >= 2 ? ` ×${topV.count}` : ''}`
         : `主要城市 · ${summary.topCity ?? '日本'}`,
       leftX,
       curY
     );
-    ctx.font = `500 22px ${fontStack}`;
+    ctx.font = `500 21px ${fontStack}`;
     ctx.fillStyle = isDark ? 'rgba(255,255,255,0.48)' : '#666D7C';
-    ctx.fillText(
-      `${summary.cadence.weekendPercent}% 周末赴约 · 不含私人备注与座位`,
-      leftX,
-      curY + 38
-    );
+    const footBits = [`${summary.cadence.weekendPercent}% 周末`];
+    if (summary.longestStreak && summary.longestStreak.days >= 2) {
+      footBits.push(`连战 ${summary.longestStreak.days} 天`);
+    }
+    if (summary.flightCount > 0) footBits.push(`另录 ${summary.flightCount} 航班`);
+    if (summary.sightseeingCount > 0) footBits.push(`${summary.sightseeingCount} 观光`);
+    ctx.fillText(footBits.join(' · '), leftX, curY + 36);
 
     ctx.save();
-    ctx.translate(rightX - 42, curY + 8);
+    ctx.translate(rightX - 42, curY + 6);
     ctx.rotate((-8 * Math.PI) / 180);
     ctx.beginPath();
     ctx.arc(0, 0, 44, 0, Math.PI * 2);

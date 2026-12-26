@@ -39,6 +39,7 @@ import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
 import { getJapanCurrentYear } from '../utils/date';
 import { copyText } from '../utils/clipboard';
 import { exportYearReviewPoster } from '../utils/posterExport';
+import { formatPosterTitle } from '../utils/titleFormat';
 import {
   ChronicleEventItem,
   ChronicleGroupMode,
@@ -144,6 +145,10 @@ function MiniCeramicMap({
         return { lx: x - 9, ly: y - 7, anchor: 'end' as const };
       case 'osaka':
         return { lx: x - 9, ly: y + 11, anchor: 'end' as const };
+      case 'kobe':
+        return { lx: x - 9, ly: y + 2, anchor: 'end' as const };
+      case 'nara':
+        return { lx: x + 9, ly: y + 5, anchor: 'start' as const };
       case 'fukuoka':
         return { lx: x, ly: y - 10, anchor: 'middle' as const };
       case 'sapporo':
@@ -397,6 +402,12 @@ export function YearReviewModal({
     [attendedEvents, scope]
   );
 
+  const mapScopedEvents = useMemo(() => {
+    const nonFlight = attendedEvents.filter((e) => e.category !== 'flight');
+    if (scope === 'all') return nonFlight;
+    return nonFlight.filter((e) => e.date.startsWith(`${scope}-`));
+  }, [attendedEvents, scope]);
+
   // Validate active chronicle filters when year changes
   useEffect(() => {
     if (
@@ -453,7 +464,11 @@ export function YearReviewModal({
   }, [coverHighlight?.photoUri]);
 
   const handleExportPoster = async () => {
-    const result = await exportYearReviewPoster(summary, posterTheme);
+    const result = await exportYearReviewPoster(
+      summary,
+      posterTheme,
+      mapScopedEvents
+    );
     if (result === 'downloaded') {
       haptics.notifySuccess();
       setExported(true);
@@ -776,6 +791,21 @@ export function YearReviewModal({
                   <Text style={styles.telemetryLabel}>{distanceLabelText}</Text>
                 </View>
               </View>
+
+              {summary.flightCount > 0 || summary.sightseeingCount > 0 ? (
+                <Text style={styles.mastheadLedgerNote}>
+                  {`另录 ${[
+                    summary.flightCount > 0
+                      ? `${summary.flightCount} 趟航班`
+                      : null,
+                    summary.sightseeingCount > 0
+                      ? `${summary.sightseeingCount} 次观光`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}（已计入趟次与足迹，不计入现场数）`}
+                </Text>
+              ) : null}
             </LinearGradient>
 
             {/* Bento A: 年度足迹 (High-contrast recessed sea + city ranking) */}
@@ -792,7 +822,9 @@ export function YearReviewModal({
                 <View style={styles.bentoTitleRow}>
                   <Text style={styles.bentoTitle}>年度足迹</Text>
                   <Text style={styles.bentoMeta}>
-                    {`覆盖 ${summary.regionsCoveredCount}/${summary.totalJapanRegions} 大区`}
+                    {summary.overseasCityCount > 0
+                      ? `日本 ${summary.regionsCoveredCount}/7 大区 · 海外 ${summary.overseasCityCount} 城`
+                      : `覆盖 ${summary.regionsCoveredCount}/${summary.totalJapanRegions} 大区`}
                   </Text>
                 </View>
                 <View style={styles.expandHint}>
@@ -806,7 +838,22 @@ export function YearReviewModal({
               </View>
 
               <View style={styles.mapSeaWell}>
-                <MiniCeramicMap events={summary.manifestEvents} showLabels />
+                <MiniCeramicMap events={mapScopedEvents} showLabels />
+                {summary.overseasCities.length > 0 ? (
+                  <View style={styles.miniOverseasTag}>
+                    <AppIcon
+                      name="flight"
+                      size={10}
+                      color={mineralGlaze.indigoInk}
+                      active
+                    />
+                    <Text style={styles.miniOverseasText}>
+                      {`海外 · ${summary.overseasCities
+                        .map((c) => `${c.label} ${c.count}`)
+                        .join(' · ')}`}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
 
               <View style={styles.cityRankList}>
@@ -937,7 +984,9 @@ export function YearReviewModal({
 
             {/* Bento C: 品类与情绪 (100% labeled, Mineral Glaze colors) */}
             <View style={styles.bentoCard}>
-              <Text style={styles.bentoTitle}>品类与情绪</Text>
+              <Text style={styles.bentoTitle}>
+                {summary.moodBreakdown.length > 0 ? '品类与情绪' : '品类构成'}
+              </Text>
 
               <View style={styles.catList}>
                 {summary.categoryBreakdown.map((cat) => (
@@ -983,11 +1032,16 @@ export function YearReviewModal({
               ) : null}
             </View>
 
-            {/* Bento D: 本命会场 × 最密远征 */}
+            {/* Bento D: 年度圣地 TOP 3 × 最长连战 / 最密远征 */}
             <View style={styles.duoRow}>
               <View style={styles.duoCard}>
                 <Text style={styles.duoEyebrow}>代表会场</Text>
-                <Text numberOfLines={2} style={styles.duoMainTitle}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.76}
+                  style={styles.duoMainTitle}
+                >
                   {summary.topVenues[0]?.venue ?? summary.topCity ?? '日本现场'}
                 </Text>
                 <Text style={styles.duoSub}>
@@ -999,22 +1053,73 @@ export function YearReviewModal({
 
               <View style={styles.duoCard}>
                 <Text style={styles.duoEyebrow}>
-                  {summary.maxEventsInTrip >= 2 ? '最密远征' : '活跃跨度'}
+                  {summary.longestStreak
+                    ? '最长连战'
+                    : summary.maxEventsInTrip >= 2
+                      ? '最密远征'
+                      : '活跃跨度'}
                 </Text>
                 <Text style={[styles.duoMainNum, { color: mineralGlaze.indigoInk }]}>
-                  {summary.maxEventsInTrip >= 2 && summary.longestTrip
-                    ? `${summary.longestTrip.spanDays}天 ${summary.longestTrip.eventCount}场`
-                    : `${summary.cadence.activeSpanDays}天`}
+                  {summary.longestStreak
+                    ? `连战 ${summary.longestStreak.days} 天`
+                    : summary.maxEventsInTrip >= 2 && summary.longestTrip
+                      ? `${summary.longestTrip.spanDays}天 ${summary.longestTrip.eventCount}场`
+                      : `${summary.cadence.activeSpanDays}天`}
                 </Text>
                 <Text numberOfLines={1} style={styles.duoSub}>
-                  {summary.maxEventsInTrip >= 2 && summary.longestTrip
-                    ? summary.longestTrip.distanceKm > 0
-                      ? `${summary.longestTrip.dateRange} · ${summary.longestTrip.distanceKm} km`
-                      : summary.longestTrip.label
-                    : `共跨越 ${summary.activeMonthsCount} 个月份`}
+                  {summary.longestStreak
+                    ? `${summary.longestStreak.dateRange} · ${summary.longestStreak.cityLabel} ${summary.longestStreak.eventCount}场`
+                    : summary.maxEventsInTrip >= 2 && summary.longestTrip
+                      ? summary.longestTrip.distanceKm > 0
+                        ? `${summary.longestTrip.dateRange} · ${summary.longestTrip.distanceKm} km`
+                        : summary.longestTrip.label
+                      : `共跨越 ${summary.activeMonthsCount} 个月份`}
                 </Text>
               </View>
             </View>
+
+            {/* Bento E: 本命企划 & 年度圣地 TOP 3 (only rendered when recurring data exists) */}
+            {summary.seriesAffinity.length > 0 || summary.topVenues.length >= 2 ? (
+              <View style={styles.bentoCard}>
+                {summary.topVenues.length >= 2 ? (
+                  <View style={styles.insightBlock}>
+                    <Text style={styles.bentoTitle}>年度圣地 TOP 3</Text>
+                    <View style={styles.venueTopList}>
+                      {summary.topVenues.slice(0, 3).map((v, idx) => (
+                        <View key={v.venue} style={styles.venueTopRow}>
+                          <Text style={styles.venueRankNum}>{idx + 1}</Text>
+                          <Text numberOfLines={1} style={styles.venueRankName}>
+                            {v.venue}
+                          </Text>
+                          <Text style={styles.venueRankCount}>
+                            {`${v.count} 次`}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {summary.seriesAffinity.length > 0 ? (
+                  <View
+                    style={[
+                      styles.insightBlock,
+                      summary.topVenues.length >= 2 && styles.insightBlockGap,
+                    ]}
+                  >
+                    <Text style={styles.bentoTitle}>本命企划</Text>
+                    <View style={styles.seriesRow}>
+                      {summary.seriesAffinity.map((s) => (
+                        <View key={s.label} style={styles.seriesPill}>
+                          <Text style={styles.seriesLabel}>{s.label}</Text>
+                          <Text style={styles.seriesCount}>{`×${s.count}`}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
 
             {/* Full Untruncated Chronicle Timeline */}
             <View style={styles.chronicleHeader}>
@@ -1273,12 +1378,15 @@ export function YearReviewModal({
                       </Text>
                       {summary.distanceScope === 'cross_city' ? (
                         <Text
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.82}
                           style={[
                             styles.posterStatSub,
                             isPosterDark && styles.posterSubDark,
                           ]}
                         >
-                          {`跨城里程约 ${summary.totalDistanceKm.toLocaleString('en-US')} km · ${summary.regionsCoveredCount}/7 大区`}
+                          {`约 ${summary.totalDistanceKm.toLocaleString('en-US')} km · ${summary.regionsCoveredCount}/7 大区`}
                         </Text>
                       ) : null}
                     </View>
@@ -1293,7 +1401,7 @@ export function YearReviewModal({
                     ]}
                   >
                     <MiniCeramicMap
-                      events={summary.manifestEvents}
+                      events={mapScopedEvents}
                       dark={isPosterDark}
                     />
                   </View>
@@ -1334,38 +1442,83 @@ export function YearReviewModal({
                   })}
                 </View>
 
-                {/* 4. Full Untruncated Chronological Index (strictly no note / seatInfo) */}
-                <View style={styles.posterManifest}>
-                  {summary.chronicleEvents.map((item) => (
-                    <View key={item.event.id} style={styles.posterManifestRow}>
-                      <Text
-                        style={[
-                          styles.posterRowDate,
-                          isPosterDark && styles.posterSubDark,
-                        ]}
-                      >
-                        {item.monthDay}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.posterRowTitle,
-                          isPosterDark && styles.posterTextDark,
-                        ]}
-                      >
-                        {item.event.title}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.posterRowCity,
-                          isPosterDark && styles.posterSubDark,
-                        ]}
-                      >
-                        {item.cityLabel}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
+                {/* 4. Adaptive Chronological Index (Swiss Twin-Column for 10+ shows) */}
+                {summary.chronicleEvents.length >= 10 ? (
+                  <View style={styles.posterTwinGrid}>
+                    {summary.chronicleEvents.map((item) => {
+                      const pt = formatPosterTitle(item.event.title);
+                      return (
+                        <View key={item.event.id} style={styles.posterTwinCell}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.posterTwinMeta,
+                              isPosterDark && styles.posterSubDark,
+                            ]}
+                          >
+                            {[
+                              item.monthDay,
+                              pt.badge &&
+                              (pt.badge.includes(item.cityLabel) ||
+                                pt.badge.includes(
+                                  item.cityLabel.replace('东', '東')
+                                ))
+                                ? null
+                                : item.cityLabel,
+                              pt.badge,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                          <Text
+                            numberOfLines={2}
+                            style={[
+                              styles.posterTwinTitle,
+                              isPosterDark && styles.posterTextDark,
+                            ]}
+                          >
+                            {pt.line1}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <View style={styles.posterManifest}>
+                    {summary.chronicleEvents.map((item) => {
+                      const pt = formatPosterTitle(item.event.title);
+                      return (
+                        <View key={item.event.id} style={styles.posterManifestRow}>
+                          <Text
+                            style={[
+                              styles.posterRowDate,
+                              isPosterDark && styles.posterSubDark,
+                            ]}
+                          >
+                            {item.monthDay}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.posterRowTitle,
+                              isPosterDark && styles.posterTextDark,
+                            ]}
+                          >
+                            {pt.badge ? `${pt.line1} · ${pt.badge}` : pt.line1}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.posterRowCity,
+                              isPosterDark && styles.posterSubDark,
+                            ]}
+                          >
+                            {item.cityLabel}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
 
                 {/* 5. Perforated Footer + Seal */}
                 <View style={styles.posterPerfWrap}>
@@ -1404,12 +1557,28 @@ export function YearReviewModal({
                         : `主要城市 · ${summary.topCity ?? '日本'}`}
                     </Text>
                     <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
                       style={[
                         styles.posterFooterSub,
                         isPosterDark && styles.posterEyebrowDark,
                       ]}
                     >
-                      {`${summary.cadence.weekendPercent}% 周末赴约 · 不含私人备注与座位`}
+                      {[
+                        `${summary.cadence.weekendPercent}% 周末`,
+                        summary.longestStreak
+                          ? `连战 ${summary.longestStreak.days} 天`
+                          : null,
+                        summary.flightCount > 0
+                          ? `另录 ${summary.flightCount} 航班`
+                          : null,
+                        summary.sightseeingCount > 0
+                          ? `${summary.sightseeingCount} 观光`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </Text>
                   </View>
 
@@ -2292,6 +2461,119 @@ const styles = StyleSheet.create({
   posterManifest: {
     gap: 7,
     paddingTop: 2,
+  },
+  posterTwinGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
+    paddingTop: 4,
+  },
+  posterTwinCell: {
+    width: '48%',
+    gap: 1.5,
+  },
+  posterTwinMeta: {
+    fontSize: 9.5,
+    fontWeight: '600',
+    color: mineralInk.tertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  posterTwinTitle: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '600',
+    color: mineralInk.primary,
+  },
+  mastheadLedgerNote: {
+    marginTop: 10,
+    fontSize: 11,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.56)',
+    fontVariant: ['tabular-nums'],
+  },
+  miniOverseasTag: {
+    position: 'absolute',
+    left: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+  },
+  miniOverseasText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
+  },
+  insightBlock: {
+    gap: 10,
+  },
+  insightBlockGap: {
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(18, 20, 27, 0.06)',
+  },
+  venueTopList: {
+    gap: 8,
+  },
+  venueTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  venueRankNum: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+    textAlign: 'center',
+    lineHeight: 18,
+    fontSize: 11,
+    fontWeight: '700',
+    color: mineralGlaze.indigoInk,
+    fontVariant: ['tabular-nums'],
+  },
+  venueRankName: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: mineralInk.primary,
+  },
+  venueRankCount: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  seriesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  seriesPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6.5,
+    borderRadius: radii.pill,
+    backgroundColor: mineralGlaze.indigoBg,
+  },
+  seriesLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
+  },
+  seriesCount: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: mineralGlaze.cinnabar,
+    fontVariant: ['tabular-nums'],
   },
   posterManifestRow: {
     flexDirection: 'row',

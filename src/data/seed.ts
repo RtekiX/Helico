@@ -44,6 +44,12 @@ export const CATEGORY_META: Record<
     color: colors.catCafe,
     softBg: colors.catCafeSoft,
   },
+  flight: {
+    label: '航班',
+    icon: 'airplane-outline',
+    color: '#3D5482',
+    softBg: '#E2E7F0',
+  },
   other: {
     label: '其他',
     icon: 'bookmark-outline',
@@ -58,6 +64,7 @@ export const CATEGORY_ORDER: EventCategory[] = [
   'exhibition',
   'pilgrimage',
   'cafe',
+  'flight',
   'other',
 ];
 
@@ -119,10 +126,13 @@ export const CITY_PRESETS = [
   '横滨',
   '大阪',
   '京都',
+  '奈良',
   '千叶',
   '名古屋',
   '福冈',
   '札幌',
+  '香港',
+  '首尔',
 ] as const;
 
 export const QUICK_TIME_PRESETS = [

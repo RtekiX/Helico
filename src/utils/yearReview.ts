@@ -10,10 +10,46 @@ import {
 } from '../data/japanGeo';
 import { formatShortDate, parseDateParts } from './date';
 import { clusterEventsIntoTrips, formatCitiesLabel } from './trips';
+import { extractSeriesTags, normalizeVenueName } from './venueNormalize';
 
 export type ReviewScope = number | 'all';
 export type SeasonKey = 'spring' | 'summer' | 'autumn' | 'winter';
 export type ChronicleGroupMode = 'month' | 'trip';
+export type EventLedgerRole = 'core' | 'transit' | 'sightseeing';
+
+export function resolveEventLedgerRole(event: EventItem): EventLedgerRole {
+  if (event.category === 'flight') return 'transit';
+  if (
+    event.category === 'pilgrimage' &&
+    /(?:観光|观光|东大寺|兴福寺|東大寺|興福寺)/i.test(
+      `${event.title} ${event.venue ?? ''}`
+    )
+  ) {
+    return 'sightseeing';
+  }
+  return 'core';
+}
+
+export interface StreakStat {
+  days: number;
+  eventCount: number;
+  startDate: string;
+  endDate: string;
+  dateRange: string;
+  cityLabel: string;
+}
+
+export interface SeriesAffinityItem {
+  label: string;
+  count: number;
+  cities: string[];
+}
+
+export interface OverseasCitySummary {
+  key: string;
+  label: string;
+  count: number;
+}
 
 const CATEGORY_ORDER_TIE: EventCategory[] = [
   'live',
@@ -21,6 +57,7 @@ const CATEGORY_ORDER_TIE: EventCategory[] = [
   'expo',
   'pilgrimage',
   'cafe',
+  'flight',
   'other',
 ];
 
@@ -30,6 +67,7 @@ const CATEGORY_SPECTRUM_COLOR: Record<EventCategory, string> = {
   expo: '#5A6170',
   pilgrimage: '#C44336',
   cafe: '#7A6058',
+  flight: '#3D5482',
   other: '#666D7C',
 };
 
@@ -165,10 +203,17 @@ export interface YearReviewSummary {
   archetypeTitle: string;
 
   totalEvents: number;
+  flightCount: number;
+  sightseeingCount: number;
   uniqueCities: number;
+  japanCityCount: number;
+  overseasCityCount: number;
+  overseasCities: OverseasCitySummary[];
   tripCount: number;
   maxEventsInTrip: number;
   longestTrip: LongestTripStat | null;
+  longestStreak: StreakStat | null;
+  seriesAffinity: SeriesAffinityItem[];
   totalDistanceKm: number;
   inTripDistanceKm: number;
   distanceScope: DistanceScope;
@@ -386,7 +431,7 @@ export function buildYearReview(
   attendedEvents: EventItem[],
   scope: ReviewScope
 ): YearReviewSummary {
-  const scoped = attendedEvents
+  const allScoped = attendedEvents
     .filter((e) => {
       if (e.status !== 'attended') return false;
       if (scope === 'all') return true;
@@ -394,13 +439,32 @@ export function buildYearReview(
     })
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  const scopeLabel = scope === 'all' ? '全部足迹' : String(scope);
-  const totalEvents = scoped.length;
+  const coreScoped = allScoped.filter((e) => resolveEventLedgerRole(e) === 'core');
+  const transitScoped = allScoped.filter(
+    (e) => resolveEventLedgerRole(e) === 'transit'
+  );
+  const sightseeingScoped = allScoped.filter(
+    (e) => resolveEventLedgerRole(e) === 'sightseeing'
+  );
+  const placeScoped = allScoped.filter(
+    (e) => resolveEventLedgerRole(e) !== 'transit'
+  );
+  const scoped = coreScoped;
 
-  const trips = clusterEventsIntoTrips(scoped, 5);
+  const scopeLabel = scope === 'all' ? '全部足迹' : String(scope);
+  const totalEvents = coreScoped.length;
+  const flightCount = transitScoped.length;
+  const sightseeingCount = sightseeingScoped.length;
+
+  // Use all records for trip skeleton clustering (so flights link multi-day trips),
+  // while counting ONLY core shows inside `longestTrip.eventCount` / `maxEventsInTrip`.
+  const allTrips = clusterEventsIntoTrips(allScoped, 5);
+  const trips = allTrips.filter((t) =>
+    t.some((ev) => resolveEventLedgerRole(ev) === 'core')
+  );
   const tripCount = trips.length;
 
-  const distance = computePilgrimageDistance(scoped, trips);
+  const distance = computePilgrimageDistance(placeScoped, allTrips);
 
   // Per-trip metadata lookup
   const tripMetaByEventId = new Map<
@@ -438,12 +502,18 @@ export function buildYearReview(
         prevGeo = nb.geo;
       }
     }
+    const tripCoreEvents = trip.filter(
+      (ev) => resolveEventLedgerRole(ev) === 'core'
+    );
+    const coreCountInTrip = tripCoreEvents.length;
     const tripDistanceKm = Math.round(rawTripKm);
-    const citiesTitle = formatCitiesLabel(trip);
+    const citiesTitle = formatCitiesLabel(
+      trip.filter((ev) => resolveEventLedgerRole(ev) !== 'transit')
+    );
     const tripId = `trip-${idx}-${firstDate}`;
     const tripLabel =
-      trip.length >= 2
-        ? `${citiesTitle} · ${trip.length}场`
+      coreCountInTrip >= 2
+        ? `${citiesTitle} · ${coreCountInTrip}场`
         : citiesTitle;
 
     for (const ev of trip) {
@@ -453,17 +523,17 @@ export function buildYearReview(
         tripLabel,
         tripDateRange: dateRange,
         tripDistanceKm,
-        isMultiEventTrip: trip.length >= 2,
+        isMultiEventTrip: coreCountInTrip >= 2,
       });
     }
 
-    if (trip.length > maxEventsInTrip) maxEventsInTrip = trip.length;
+    if (coreCountInTrip > maxEventsInTrip) maxEventsInTrip = coreCountInTrip;
 
     const candidate: LongestTripStat = {
       tripId,
       label: `${citiesTitle} ${dateRange}`,
       dateRange,
-      eventCount: trip.length,
+      eventCount: coreCountInTrip,
       spanDays,
       cityCount: citiesInTrip.size,
       distanceKm: tripDistanceKm,
@@ -483,6 +553,12 @@ export function buildYearReview(
   });
 
   // Aggregations
+  // visitedCityBuckets: all non-flight destinations (core + sightseeing) for uniqueCities / map counts
+  const visitedCityBuckets = new Map<
+    string,
+    { label: string; macroRegion: JapanMacroRegion | null }
+  >();
+  // cityBuckets: core shows ONLY for X 场 · Y% ranking & chronicle filter pills (zero empty 奈良 pill!)
   const cityBuckets = new Map<
     string,
     {
@@ -498,8 +574,10 @@ export function buildYearReview(
   >();
   const venueMap = new Map<
     string,
-    { count: number; city: string; cats: Set<EventCategory> }
+    { displayName: string; count: number; city: string; cats: Set<EventCategory> }
   >();
+  const seriesMap = new Map<string, { count: number; cities: Set<string> }>();
+  const overseasMap = new Map<string, { label: string; count: number }>();
   const catMap = new Map<EventCategory, number>();
   const moodMap = new Map<MoodTag, number>();
   const monthlyCounts = Array(12).fill(0) as number[];
@@ -512,7 +590,34 @@ export function buildYearReview(
   const dateCounts = new Map<string, number>();
   let weekendCount = 0;
 
-  for (const e of scoped) {
+  // Visited cities & regions cover core + sightseeing (excluding flights)
+  for (const e of placeScoped) {
+    const nb = normalizeCityBucket(e.city);
+    if (nb.key !== 'unknown') {
+      if (!visitedCityBuckets.has(nb.key)) {
+        visitedCityBuckets.set(nb.key, {
+          label: nb.label,
+          macroRegion: nb.geo?.macroRegion ?? null,
+        });
+      }
+      if (nb.geo?.scope === 'overseas') {
+        const oc = overseasMap.get(nb.key) ?? { label: nb.label, count: 0 };
+        oc.count += 1;
+        overseasMap.set(nb.key, oc);
+      } else if (nb.geo?.macroRegion) {
+        const rm = regionMap.get(nb.geo.macroRegion) ?? {
+          count: 0,
+          cities: new Set<string>(),
+        };
+        rm.count += 1;
+        rm.cities.add(nb.label);
+        regionMap.set(nb.geo.macroRegion, rm);
+      }
+    }
+  }
+
+  // Shows/cities breakdown/categories/venues/cadence/series cover ONLY core events
+  for (const e of coreScoped) {
     const nb = normalizeCityBucket(e.city);
     if (nb.key !== 'unknown') {
       let cb = cityBuckets.get(nb.key);
@@ -526,31 +631,32 @@ export function buildYearReview(
         cityBuckets.set(nb.key, cb);
       }
       cb.count += 1;
-      const vTrim = e.venue?.trim();
-      if (vTrim) {
-        cb.venueCounts.set(vTrim, (cb.venueCounts.get(vTrim) ?? 0) + 1);
-      }
-      if (nb.geo) {
-        const rm = regionMap.get(nb.geo.macroRegion) ?? {
-          count: 0,
-          cities: new Set<string>(),
-        };
-        rm.count += 1;
-        rm.cities.add(nb.label);
-        regionMap.set(nb.geo.macroRegion, rm);
+      const nvCity = normalizeVenueName(e.venue);
+      if (nvCity) {
+        cb.venueCounts.set(
+          nvCity.displayName,
+          (cb.venueCounts.get(nvCity.displayName) ?? 0) + 1
+        );
       }
     }
-
-    const vTrim = e.venue?.trim();
-    if (vTrim) {
-      const vm = venueMap.get(vTrim) ?? {
+    const nv = normalizeVenueName(e.venue);
+    if (nv) {
+      const vm = venueMap.get(nv.key) ?? {
+        displayName: nv.displayName,
         count: 0,
         city: nb.label,
         cats: new Set<EventCategory>(),
       };
       vm.count += 1;
       vm.cats.add(e.category);
-      venueMap.set(vTrim, vm);
+      venueMap.set(nv.key, vm);
+    }
+
+    for (const tag of extractSeriesTags(e.title)) {
+      const sm = seriesMap.get(tag) ?? { count: 0, cities: new Set<string>() };
+      sm.count += 1;
+      if (nb.label && nb.key !== 'unknown') sm.cities.add(nb.label);
+      seriesMap.set(tag, sm);
     }
 
     catMap.set(e.category, (catMap.get(e.category) ?? 0) + 1);
@@ -564,6 +670,64 @@ export function buildYearReview(
     dateCounts.set(e.date, (dateCounts.get(e.date) ?? 0) + 1);
     if (isWeekendDate(e.date)) weekendCount += 1;
   }
+
+  // Consecutive calendar-day streak across core events (>= 2 days)
+  const uniqueCoreDates = Array.from(dateCounts.keys()).sort();
+  let longestStreak: StreakStat | null = null;
+  let runStartIdx = 0;
+  for (let i = 0; i < uniqueCoreDates.length; i += 1) {
+    const isEnd =
+      i === uniqueCoreDates.length - 1 ||
+      diffDaysUtc(uniqueCoreDates[i], uniqueCoreDates[i + 1]) !== 1;
+    if (isEnd) {
+      const runLen = i - runStartIdx + 1;
+      if (runLen >= 2) {
+        const sDate = uniqueCoreDates[runStartIdx];
+        const eDate = uniqueCoreDates[i];
+        const evInRun = coreScoped.filter(
+          (ev) => ev.date >= sDate && ev.date <= eDate
+        );
+        const startMM = formatShortDate(sDate).monthDay;
+        const endMM = formatShortDate(eDate).monthDay;
+        const cand: StreakStat = {
+          days: runLen,
+          eventCount: evInRun.length,
+          startDate: sDate,
+          endDate: eDate,
+          dateRange: startMM === endMM ? startMM : `${startMM}–${endMM}`,
+          cityLabel: formatCitiesLabel(evInRun),
+        };
+        if (
+          !longestStreak ||
+          cand.days > longestStreak.days ||
+          (cand.days === longestStreak.days &&
+            cand.eventCount > longestStreak.eventCount)
+        ) {
+          longestStreak = cand;
+        }
+      }
+      runStartIdx = i + 1;
+    }
+  }
+
+  const overseasCities: OverseasCitySummary[] = Array.from(overseasMap.entries())
+    .map(([key, v]) => ({ key, label: v.label, count: v.count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+
+  const japanCityCount = Array.from(visitedCityBuckets.values()).filter(
+    (c) => c.macroRegion !== null
+  ).length;
+  const overseasCityCount = overseasCities.length;
+
+  const seriesAffinity: SeriesAffinityItem[] = Array.from(seriesMap.entries())
+    .filter(([, v]) => v.count >= 2)
+    .map(([label, v]) => ({
+      label,
+      count: v.count,
+      cities: Array.from(v.cities),
+    }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, 3);
 
   const rawCityList = Array.from(cityBuckets.entries())
     .map(([key, v]) => {
@@ -579,9 +743,10 @@ export function buildYearReview(
       };
     })
     .sort((a, b) => b.count - a.count || a.city.localeCompare(b.city));
+  const coreCityTotal = rawCityList.reduce((sum, c) => sum + c.count, 0);
   const cityBreakdown: CityStatItem[] = rawCityList.map((c) => ({
     ...c,
-    percent: totalEvents > 0 ? Math.round((c.count / totalEvents) * 100) : 0,
+    percent: coreCityTotal > 0 ? Math.round((c.count / coreCityTotal) * 100) : 0,
   }));
 
   const regionsCovered: RegionCoverageItem[] = Array.from(regionMap.entries())
@@ -598,12 +763,12 @@ export function buildYearReview(
     );
 
   const venueSorted = Array.from(venueMap.entries())
-    .map(([venue, v]) => {
+    .map(([, v]) => {
       const bestCatIdx = Math.min(
         ...Array.from(v.cats).map((c) => CATEGORY_ORDER_TIE.indexOf(c))
       );
       return {
-        venue,
+        venue: v.displayName,
         city: v.city,
         count: v.count,
         percent: totalEvents > 0 ? Math.round((v.count / totalEvents) * 100) : 0,
@@ -769,15 +934,22 @@ export function buildYearReview(
     archiveCode,
     archetypeTitle: resolveArchetype(
       totalEvents,
-      cityBreakdown.length,
+      visitedCityBuckets.size,
       categoryBreakdown,
       isCategoryTied
     ),
     totalEvents,
-    uniqueCities: cityBreakdown.length,
+    flightCount,
+    sightseeingCount,
+    uniqueCities: visitedCityBuckets.size,
+    japanCityCount,
+    overseasCityCount,
+    overseasCities,
     tripCount,
     maxEventsInTrip,
     longestTrip,
+    longestStreak,
+    seriesAffinity,
     totalDistanceKm: distance.totalDistanceKm,
     inTripDistanceKm: distance.inTripDistanceKm,
     distanceScope: distance.distanceScope,
@@ -837,13 +1009,17 @@ export function formatYearReviewShareText(summary: YearReviewSummary): string {
 
   const statParts = [
     `${summary.totalEvents} 场现场`,
-    `${summary.uniqueCities} 座城市（${summary.regionsCoveredCount}/7 大区）`,
+    summary.overseasCityCount > 0
+      ? `${summary.uniqueCities} 座城市（日本 ${summary.japanCityCount} · 海外 ${summary.overseasCityCount}）`
+      : `${summary.uniqueCities} 座城市（${summary.regionsCoveredCount}/7 大区）`,
     `${summary.tripCount} 趟远征`,
   ];
   if (summary.distanceScope === 'cross_city') {
     statParts.push(`跨城约 ${summary.totalDistanceKm.toLocaleString('en-US')} km`);
   }
-  if (summary.maxEventsInTrip >= 2) {
+  if (summary.longestStreak && summary.longestStreak.days >= 2) {
+    statParts.push(`最长连战 ${summary.longestStreak.days} 天`);
+  } else if (summary.maxEventsInTrip >= 2) {
     statParts.push(`单趟连看 ${summary.maxEventsInTrip} 场`);
   }
 
@@ -864,13 +1040,20 @@ export function formatYearReviewShareText(summary: YearReviewSummary): string {
   if (summary.topVenue && summary.topVenue.count >= 2) {
     metaParts.push(`${summary.topVenue.venue} ×${summary.topVenue.count}`);
   }
+  if (summary.seriesAffinity.length > 0) {
+    metaParts.push(
+      summary.seriesAffinity.map((s) => `${s.label} ×${s.count}`).join(' / ')
+    );
+  }
 
-  const lines: string[] = [
-    title,
-    statParts.join(' · '),
-    metaParts.join(' · '),
-    '',
-  ];
+  const lines: string[] = [title, statParts.join(' · '), metaParts.join(' · ')];
+  if (summary.flightCount > 0 || summary.sightseeingCount > 0) {
+    const extra: string[] = [];
+    if (summary.flightCount > 0) extra.push(`${summary.flightCount} 趟航班`);
+    if (summary.sightseeingCount > 0) extra.push(`${summary.sightseeingCount} 次观光`);
+    lines.push(`另录 ${extra.join(' · ')}（不计入现场数）`);
+  }
+  lines.push('');
 
   // Full chronological month-grouped activity chronicle (zero truncation)
   for (const group of summary.chronicleByMonth) {

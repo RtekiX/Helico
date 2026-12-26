@@ -92,6 +92,7 @@ const STATUS_FILTER_CHIPS: {
 
 interface PlanScreenProps {
   events: EventItem[];
+  attendedCount?: number;
   loading: boolean;
   onSelectEvent: (event: EventItem) => void;
   onCheckInEvent: (event: EventItem) => void;
@@ -102,10 +103,14 @@ interface PlanScreenProps {
   onOpenUtility: () => void;
   onOpenMap?: () => void;
   onOpenTripOnMap?: (tripId: string) => void;
+  onGoToMemories?: () => void;
+  onOpenYearReview?: () => void;
+  onShowToast?: (msg: string) => void;
 }
 
 export function PlanScreen({
   events,
+  attendedCount = 0,
   loading,
   onSelectEvent,
   onCheckInEvent,
@@ -116,6 +121,9 @@ export function PlanScreen({
   onOpenUtility,
   onOpenMap,
   onOpenTripOnMap,
+  onGoToMemories,
+  onOpenYearReview,
+  onShowToast,
 }: PlanScreenProps) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -636,11 +644,17 @@ export function PlanScreen({
               />
             </View>
             <Text style={styles.ghostTitle}>
-              {isFiltered ? '没有匹配的活动' : '记下你的下一场赴约'}
+              {isFiltered
+                ? '没有匹配的活动'
+                : attendedCount > 0
+                  ? '2026 已归档，记下下一场赴约'
+                  : '记下你的下一场赴约'}
             </Text>
             {!isFiltered ? (
               <Text style={styles.ghostSubtitle}>
-                一句话，生成一张矿雾票根
+                {attendedCount > 0
+                  ? `已有 ${attendedCount} 条真实足迹与航班记录`
+                  : '一句话，生成一张矿雾票根'}
               </Text>
             ) : null}
 
@@ -668,6 +682,29 @@ export function PlanScreen({
                 </>
               )}
             </View>
+
+            {!isFiltered && attendedCount > 0 && (onGoToMemories || onOpenYearReview) ? (
+              <View style={styles.archiveBridgeRow}>
+                {onGoToMemories ? (
+                  <Pressable
+                    hitSlop={6}
+                    onPress={onGoToMemories}
+                    style={styles.archiveBridgeBtn}
+                  >
+                    <Text style={styles.archiveBridgeText}>查看足迹编年 ›</Text>
+                  </Pressable>
+                ) : null}
+                {onOpenYearReview ? (
+                  <Pressable
+                    hitSlop={6}
+                    onPress={onOpenYearReview}
+                    style={styles.archiveBridgeBtn}
+                  >
+                    <Text style={styles.archiveBridgeAccent}>年度白皮书 ›</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
           </GlassSurface>
         </FadeSlideIn>
       ) : (
@@ -863,6 +900,7 @@ export function PlanScreen({
                       isLastInTrip={isLastInTrip}
                       onPress={onSelectEvent}
                       onOpenStatusPopover={onOpenStatusPopover}
+                      onShowToast={onShowToast}
                     />
                   </View>
                 )
@@ -1141,5 +1179,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     marginTop: 6,
+  },
+  archiveBridgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginTop: 10,
+    paddingTop: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(18, 20, 27, 0.06)',
+  },
+  archiveBridgeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  archiveBridgeText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+  },
+  archiveBridgeAccent: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
   },
 });

@@ -64,7 +64,9 @@ import {
 import { confirmAction } from '../utils/confirm';
 import { readClipboardText } from '../utils/clipboard';
 import {
+  ParsedEventResult,
   SMART_PASTE_SAMPLE_TEXT,
+  parseBulkJapanEvents,
   parseJapanEventText,
 } from '../utils/smartPaste';
 import * as haptics from '../utils/haptics';
@@ -172,6 +174,7 @@ interface EventEditorModalProps {
   eventDates?: Set<string>;
   hasUserEvents?: boolean;
   onShowToast?: (msg: string) => void;
+  onRequestBulkImport?: (items: ParsedEventResult[]) => void;
   /** Registered by App.tsx Android BackHandler so active accordion/paste drawer closes first & draft guard runs */
   closeRequestRef?: React.MutableRefObject<(() => boolean) | null>;
   onClose: () => void;
@@ -188,6 +191,7 @@ export function EventEditorModal({
   initialIntent = 'plan',
   eventDates,
   onShowToast,
+  onRequestBulkImport,
   closeRequestRef,
   onClose,
   onSave,
@@ -210,6 +214,11 @@ export function EventEditorModal({
   );
   const [openTime, setOpenTime] = useState('');
   const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [flightNo, setFlightNo] = useState('');
+  const [departure, setDeparture] = useState('');
+  const [arrival, setArrival] = useState('');
+  const [externalUrl, setExternalUrl] = useState('');
   const [ticketStatus, setTicketStatus] = useState<TicketStatus>('lottery');
   const [ticketDeadline, setTicketDeadline] = useState<string | undefined>(
     undefined
@@ -257,6 +266,11 @@ export function EventEditorModal({
     setCoverPresetId(undefined);
     setOpenTime('');
     setStartTime('');
+    setEndTime('');
+    setFlightNo('');
+    setDeparture('');
+    setArrival('');
+    setExternalUrl('');
     setTicketStatus('lottery');
     setTicketDeadline(undefined);
     setTicketDeadlineKind(undefined);
@@ -294,6 +308,11 @@ export function EventEditorModal({
       setCoverPresetId(editingEvent.coverPresetId);
       setOpenTime(editingEvent.openTime ?? '');
       setStartTime(editingEvent.startTime ?? '');
+      setEndTime(editingEvent.endTime ?? '');
+      setFlightNo(editingEvent.flightNo ?? '');
+      setDeparture(editingEvent.departure ?? '');
+      setArrival(editingEvent.arrival ?? '');
+      setExternalUrl(editingEvent.externalUrl ?? '');
       setTicketStatus(editingEvent.ticketStatus);
       setTicketDeadline(editingEvent.ticketDeadline);
       setTicketDeadlineKind(editingEvent.ticketDeadlineKind);
@@ -382,6 +401,19 @@ export function EventEditorModal({
       const trimmed = rawText.trim();
       if (!trimmed) return false;
 
+      // Multi-event bulk paste handoff when not editing an existing item
+      if (isCreateLiveMode && onRequestBulkImport) {
+        const bulk = parseBulkJapanEvents(trimmed);
+        if (bulk.length >= 2) {
+          setPasteDrawerOpen(false);
+          setPasteText('');
+          Keyboard.dismiss();
+          onClose();
+          onRequestBulkImport(bulk);
+          return true;
+        }
+      }
+
       const parsed = parseJapanEventText(trimmed);
       setParseSnapshot({
         title,
@@ -416,6 +448,11 @@ export function EventEditorModal({
       }
       if (parsed.openTime) setOpenTime(parsed.openTime);
       if (parsed.startTime) setStartTime(parsed.startTime);
+      if (parsed.endTime) setEndTime(parsed.endTime);
+      if (parsed.flightNo) setFlightNo(parsed.flightNo);
+      if (parsed.departure) setDeparture(parsed.departure);
+      if (parsed.arrival) setArrival(parsed.arrival);
+      if (parsed.externalUrl) setExternalUrl(parsed.externalUrl);
       if (parsed.city) {
         const isPreset = (CITY_PRESETS as readonly string[]).includes(
           parsed.city
@@ -469,8 +506,11 @@ export function EventEditorModal({
       date,
       editingEvent,
       errorMsg,
+      isCreateLiveMode,
       markDirty,
       note,
+      onClose,
+      onRequestBulkImport,
       onShowToast,
       openTime,
       seatInfo,
@@ -752,11 +792,16 @@ export function EventEditorModal({
       date,
       openTime: finalOpen || undefined,
       startTime: finalStart || undefined,
+      endTime: category === 'flight' ? endTime.trim() || undefined : undefined,
+      flightNo: category === 'flight' ? flightNo.trim() || undefined : undefined,
+      departure: category === 'flight' ? departure.trim() || undefined : undefined,
+      arrival: category === 'flight' ? arrival.trim() || undefined : undefined,
+      externalUrl: externalUrl.trim() || undefined,
       city: finalCity,
       venue: finalVenue,
       category,
       coverPresetId,
-      ticketStatus,
+      ticketStatus: category === 'flight' ? 'none' : ticketStatus,
       ticketDeadline: finalDeadline,
       ticketDeadlineKind: finalDeadlineKind,
       seatInfo: finalSeat,
@@ -1296,9 +1341,55 @@ export function EventEditorModal({
           ) : null}
         </View>
 
-        {/* Block 3: Ticket Status (Plan Mode) OR Memory Record (Memory Mode) */}
+        {/* Block 3: Flight Fields OR Ticket Status (Plan Mode) OR Memory Record */}
         <View style={[styles.block, styles.blockPad]}>
-          {!isMemoryMode ? (
+          {category === 'flight' ? (
+            <>
+              <TextInput
+                value={flightNo}
+                onChangeText={(v) => {
+                  markDirty();
+                  setFlightNo(v.toUpperCase());
+                }}
+                placeholder="航班号（如：JL894 / MU539）"
+                placeholderTextColor={mineralInk.placeholder}
+                style={styles.recessedInput}
+              />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  value={departure}
+                  onChangeText={(v) => {
+                    markDirty();
+                    setDeparture(v);
+                  }}
+                  placeholder="出发地（浦东 T1）"
+                  placeholderTextColor={mineralInk.placeholder}
+                  style={[styles.recessedInput, { flex: 1 }]}
+                />
+                <TextInput
+                  value={arrival}
+                  onChangeText={(v) => {
+                    markDirty();
+                    setArrival(v);
+                  }}
+                  placeholder="目的地（羽田 T3）"
+                  placeholderTextColor={mineralInk.placeholder}
+                  style={[styles.recessedInput, { flex: 1 }]}
+                />
+              </View>
+              <TextInput
+                value={externalUrl}
+                onChangeText={(v) => {
+                  markDirty();
+                  setExternalUrl(v);
+                }}
+                placeholder="携程 / 航司订单链接（选填）"
+                placeholderTextColor={mineralInk.placeholder}
+                autoCapitalize="none"
+                style={styles.recessedInput}
+              />
+            </>
+          ) : !isMemoryMode ? (
             <>
               <SegmentedControl
                 options={TICKET_SEGMENT_OPTIONS}

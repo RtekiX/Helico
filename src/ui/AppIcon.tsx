@@ -21,7 +21,9 @@ export type AppIconName =
   | 'exhibition'
   | 'pilgrimage'
   | 'cafe'
+  | 'flight'
   | 'other'
+  | 'external-link'
   | 'navigate'
   | 'check-circle'
   | 'check'
@@ -569,6 +571,39 @@ function renderGlyph(
           <Path d="M5 5.2V9h3.8" {...sp} />
           <Path d="M5 13a7 7 0 0 0 12.4 3.4L19 15" {...sp} />
           <Path d="M19 18.8V15h-3.8" {...sp} />
+        </>
+      );
+    case 'flight':
+      return (
+        <>
+          <Path
+            d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"
+            fill={fill}
+            fillOpacity={Math.max(fillOpacity, 0.18)}
+            stroke={color}
+            strokeWidth={strokeWidth - 0.15}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case 'external-link':
+      return (
+        <>
+          <Path
+            d="M14 5h5v5"
+            {...sp}
+          />
+          <Line x1="10.2" y1="13.8" x2="19" y2="5" {...sp} />
+          <Path
+            d="M18.2 13.4v3.4a2 2 0 0 1-2 2H7.2a2 2 0 0 1-2-2V7.8a2 2 0 0 1 2-2h3.4"
+            fill={fill}
+            fillOpacity={fillOpacity}
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </>
       );
   }

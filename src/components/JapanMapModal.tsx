@@ -45,6 +45,7 @@ import {
 } from '../ui';
 import { formatShortDate, parseDateParts } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
+import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
 import { BottomSheet } from './motion/BottomSheet';
 
@@ -270,14 +271,20 @@ export function JapanMapModal({
           });
         }
       } else if (!fromMap && pin?.geo) {
-        if (
+        if (pin.geo.scope === 'overseas') {
+          setRegion('all');
+        } else if (
           region === 'all' &&
           ((pin.geo.region === 'kanto' && clusterRegions.has('kanto')) ||
             (pin.geo.region === 'kansai' && clusterRegions.has('kansai')))
         ) {
           setRegion(pin.geo.region);
         } else if (region !== 'all' && pin.geo.region !== region) {
-          setRegion(pin.geo.region === 'other' ? 'all' : pin.geo.region);
+          setRegion(
+            pin.geo.region === 'kanto' || pin.geo.region === 'kansai'
+              ? pin.geo.region
+              : 'all'
+          );
         }
       }
     }
@@ -308,9 +315,15 @@ export function JapanMapModal({
     if (mapData.litCities === 0) return '点亮你的下一座城市';
     const parts: string[] = [];
     if (yearFilter) parts.push(`${yearFilter} 年`);
-    parts.push(`已点亮 ${mapData.litCities} 城`);
-    if (mapData.distance.regionsCovered.length > 0) {
-      parts.push(`覆盖 ${mapData.distance.regionsCovered.length}/7 大区`);
+    if (mapData.overseasCityCount > 0) {
+      parts.push(
+        `已点亮 ${mapData.litCities} 城（日本 ${mapData.japanCityCount} · 海外 ${mapData.overseasCityCount}）`
+      );
+    } else {
+      parts.push(`已点亮 ${mapData.litCities} 城`);
+      if (mapData.distance.regionsCovered.length > 0) {
+        parts.push(`覆盖 ${mapData.distance.regionsCovered.length}/7 大区`);
+      }
     }
     if (mapData.distance.distanceScope === 'cross_city') {
       parts.push(
@@ -318,7 +331,13 @@ export function JapanMapModal({
       );
     }
     return parts.join(' · ');
-  }, [mapData.distance, mapData.litCities, yearFilter]);
+  }, [
+    mapData.distance,
+    mapData.japanCityCount,
+    mapData.litCities,
+    mapData.overseasCityCount,
+    yearFilter,
+  ]);
 
   const handleNavigate = async (event: EventItem) => {
     haptics.selection();
@@ -329,7 +348,9 @@ export function JapanMapModal({
   };
 
   const selectedLabelPlacement = useMemo(() => {
-    if (!selectedPin?.geo || region !== 'all') return null;
+    if (!selectedPin?.geo || selectedPin.geo.scope !== 'japan' || region !== 'all') {
+      return null;
+    }
     const { x, y } = selectedPin.geo;
     const pillW = 72;
     const clampedX = Math.max(pillW / 2 + 8, Math.min(340 - pillW / 2 - 8, x));
@@ -761,8 +782,10 @@ export function JapanMapModal({
                     })
                   : null}
 
-                {/* Individual city pins (with Trip Lens spotlight & sequence badges) */}
-                {visiblePins.map((pin) => {
+                {/* Individual city pins (Japan only — overseas cities use Scope Rail & corner badge) */}
+                {visiblePins
+                  .filter((p) => p.geo && p.geo.scope === 'japan')
+                  .map((pin) => {
                   const geo = pin.geo!;
                   const tripOrderIdx = selectedTrip
                     ? selectedTrip.cityKeys.indexOf(pin.key)
@@ -929,7 +952,9 @@ export function JapanMapModal({
                   })
                 : null}
 
-              {visiblePins.map((pin) => {
+              {visiblePins
+                .filter((p) => p.geo && p.geo.scope === 'japan')
+                .map((pin) => {
                 const pos = projectToSvgBox(pin.geo!.x, pin.geo!.y);
                 if (!pos) return null;
                 return (
@@ -962,6 +987,20 @@ export function JapanMapModal({
                   ]
                     .filter(Boolean)
                     .join(' · ')}
+                </Text>
+              </View>
+            ) : region === 'all' && mapData.overseasPins.length > 0 ? (
+              <View style={styles.overseasCornerStrip}>
+                <AppIcon
+                  name="flight"
+                  size={11}
+                  color={mineralGlaze.indigoInk}
+                  active
+                />
+                <Text numberOfLines={1} style={styles.overseasCornerText}>
+                  {`海外站 · ${mapData.overseasPins
+                    .map((p) => `${p.label} ${p.totalCount}`)
+                    .join(' · ')}`}
                 </Text>
               </View>
             ) : region !== 'all' ? (
@@ -1163,9 +1202,21 @@ export function JapanMapModal({
                           </Text>
                         </View>
                         <View style={styles.eventInfoCol}>
-                          <Text numberOfLines={1} style={styles.eventTitle}>
-                            {event.title}
-                          </Text>
+                          {(() => {
+                            const pt = parseDisplayTitle(event.title);
+                            return (
+                              <>
+                                <Text numberOfLines={2} style={styles.eventTitle}>
+                                  {pt.badge ? `[${pt.badge}] ${pt.primary}` : pt.primary}
+                                </Text>
+                                {pt.secondary ? (
+                                  <Text numberOfLines={1} style={styles.eventSubTitle}>
+                                    {pt.secondary}
+                                  </Text>
+                                ) : null}
+                              </>
+                            );
+                          })()}
                           <Text numberOfLines={1} style={styles.eventMeta}>
                             {[event.venue || cat.label, isAttended ? '已打卡' : ticket.label]
                               .filter(Boolean)
@@ -1386,6 +1437,29 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: mineralInk.secondary,
     fontVariant: ['tabular-nums'],
+  },
+  overseasCornerStrip: {
+    marginTop: 6,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5.5,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+  },
+  overseasCornerText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
+    fontVariant: ['tabular-nums'],
+  },
+  eventSubTitle: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: mineralInk.secondary,
+    marginTop: 1,
   },
   regionHint: {
     textAlign: 'center',

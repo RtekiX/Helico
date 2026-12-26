@@ -141,3 +141,20 @@
   - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`FailedRequests = 0`、跨月实时切换 `1月 2027` 实测通过、首页直达 `关西` 视角 `①→②` 零重叠通过、解耦粘贴与 `撤销` 完整回滚 `ticketStatus` 通过。
   - `design-critic`：**PASS**｜`qa-engineer`：**PASS**（P1 `initialTripId` 自动缩放与 P2 `ticketStatus` 撤销均已闭环）｜`beta-user`：**9.6/10 PASS**。
 - **回滚命令**：`git checkout -b rollback-v1.0.0 v1.0.0-japan-companion` 或 `git revert HEAD`。
+
+---
+
+## `v2.0.0-real-expedition` — 2026 真实 17 条远征数据驱动的架构重构（Triple PASS · Beta 9.2）
+- **核心契机**：接入用户真实 2026 远征记录（14 场日/港/韩 Live & 展会 + 2 趟携程/航司航班 `JL894` / `MU539` + 1 次奈良观光），围绕「诚实纪念、零断头台标题、三本账隔离、海外版图纯洁、瑞士双栏海报与一键批量导入」完成质变级重构。
+- **核心改动**：
+  - **三本账数据模型与真实数据基线**（[event.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/types/event.ts)、[real2026.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/real2026.ts)、[EventsContext.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/store/EventsContext.tsx)）：新增 `'flight'` 品类及 `flightNo`/`departure`/`arrival`/`endTime`/`externalUrl` 字段；迁移至 `@flashguide_seed_ver_v5` 无损载入 17 条真实记录；新增原子级 `deleteEvents(ids)` 消除批量导入撤销过期闭包；清除 `Bushiroad Expo South Korea` 重复场馆字段。
+  - **诚实无图编年史与零断头台标题**（[titleFormat.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/titleFormat.ts)、[MemoryCard.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/MemoryCard.tsx)、[MemoriesScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/MemoriesScreen.tsx)）：无图纪念改为无边框 `#FFFFFF` 矿瓷档案存根（仅 `photoUri` 存在时渲染满版暗罩卡）；渲染层无损拆解 `BanG Dream! 13th☆LIVE` `DAY1/DAY2/DAY3` 徽章与主副双行并保留 `-FINAL-`；顶栏口径对齐 `共 14 场现场 · 另录 2 趟航班 · 1 次观光`（14+2+1=17）。
+  - **交通 ≠ 演出**（[FlightStrip.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/FlightStrip.tsx)、[EventDetailModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventDetailModal.tsx)、[PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)）：新建 `#E7EAF1` 凹槽登机微条（零抽选圆片、零 `済` 印、消除嵌套 `<button>` 水合报错）；`JL894` 详情精简为单航线卡 + 底部单一 `打开订单链接` 按钮；空计划页新增归档桥接直达足迹与年度白皮书。
+  - **日本与海外足迹版图隔离**（[japanGeo.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/japanGeo.ts)、[JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)）：日本白瓷 SVG 保持纯洁零 `(0,0)` 鬼影热区，新增 `海外站 · 首尔 1 · 香港 1` 角标与 Scope Rail 筛选；关西视角下调 `大阪 2` 标签避让虚线弧，与 `奈良 1` 清晰分离；跨城里程 `7,349 km`。
+  - **2026 年度年鉴与 14 场瑞士双栏海报**（[venueNormalize.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/venueNormalize.ts)、[yearReview.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/yearReview.ts)、[posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts)、[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)）：NFKC 场馆归并（`SGCホール有明` ×2、`東京ガーデンシアター` ×4、`Kアリーナ横浜` ×2）、最长连战 `3 天`、本命企划（`夢限大みゅーたいぷ ×4` / `BanG Dream! ×4` / `HEAVEN BURNS RED ×2`）；分离 6 城到访（含奈良）与 5 城演出榜（`东京 8 · 大阪 2 · 横滨 2 · 首尔 1 · 香港 1`，占比和 `99% ≤ 100%`，消除 `106%` 与空筛）；无情绪数据时自动收敛为 `品类构成`；`>=10` 场启用瑞士双栏白瓷/深暮海报与 `1080px` PNG 无损导出（实测 `1,269 KB`），眉标去重、单行页脚并严格剥离订单 URL/备注/座位号。
+  - **通用多段批量导入**（[smartPaste.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/smartPaste.ts)、[BulkImportModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/BulkImportModal.tsx)、[UtilitySheet.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/UtilitySheet.tsx)）：新增 `parseBulkJapanEvents` 与 `isLabeledTitleStarter` 边界切分，17 条真实混贴文本一键 `17/17` 准确识别并支持自动/全足迹/全计划分流。
+- **验证与签收**：
+  - `TSC=0`、`LINT=0`、`BUILD=0`（486 modules）、`SUITE=0`（`scratch/test_real2026.cjs` 17/17 全过）。
+  - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`FailedRequests = 0`。
+  - `design-critic`：**PASS**｜`qa-engineer`：**PASS**｜`beta-user`：**9.2/10 PASS**。
+- **回滚命令**：`git checkout -b rollback-v1.1.0 v1.1.0-home-and-composer` 或 `git revert HEAD`。

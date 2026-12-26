@@ -32,6 +32,8 @@ interface UtilitySheetProps {
   events: EventItem[];
   hasSampleData: boolean;
   onClose: () => void;
+  onOpenBulkImport?: () => void;
+  onLoadReal2026?: () => void;
   onClearSamples: () => void;
   onRestoreSamples: () => void;
   onReplaceAllEvents: (next: EventItem[]) => void;
@@ -57,6 +59,8 @@ export function UtilitySheet({
   events,
   hasSampleData,
   onClose,
+  onOpenBulkImport,
+  onLoadReal2026,
   onClearSamples,
   onRestoreSamples,
   onReplaceAllEvents,
@@ -162,6 +166,39 @@ export function UtilitySheet({
         ]}
       >
         <GlassSurface variant="card" radius={18}>
+          {onOpenBulkImport ? (
+            <>
+              <LuminousPressable
+                scaleTo={0.985}
+                haptic="selection"
+                onPress={() => {
+                  onClose();
+                  onOpenBulkImport();
+                }}
+                contentStyle={styles.actionRow}
+              >
+                <AppIcon
+                  name="sparkle"
+                  size={18}
+                  color={mineralGlaze.indigoInk}
+                  active
+                />
+                <View style={styles.rowTextCol}>
+                  <Text style={styles.rowTitle}>批量文本导入</Text>
+                  <Text style={styles.rowSub}>
+                    粘贴多条演出、航班与观光一键解析
+                  </Text>
+                </View>
+                <AppIcon
+                  name="chevron-right"
+                  size={14}
+                  color={mineralInk.tertiary}
+                />
+              </LuminousPressable>
+              <View style={styles.divider} />
+            </>
+          ) : null}
+
           <LuminousPressable
             scaleTo={0.985}
             disabled={events.length === 0}
@@ -275,6 +312,37 @@ export function UtilitySheet({
                 </Text>
                 <Text style={styles.rowSub}>
                   仅移除自带示例，保留个人记录
+                </Text>
+              </View>
+            </LuminousPressable>
+          ) : onLoadReal2026 ? (
+            <LuminousPressable
+              scaleTo={0.985}
+              onPress={() => {
+                confirmAction({
+                  title: '重置为 2026 真实远征（17 条）？',
+                  message: '将替换为 2026 全年 14 场演出 + 2 趟航班 + 1 次观光。',
+                  confirmLabel: '重置载入',
+                  destructive: true,
+                  onConfirm: () => {
+                    onLoadReal2026();
+                    haptics.notifySuccess();
+                    onShowToast('已载入 2026 真实远征（17 条）');
+                    onClose();
+                  },
+                });
+              }}
+              contentStyle={styles.actionRow}
+            >
+              <AppIcon
+                name="refresh"
+                size={18}
+                color={mineralInk.primary}
+              />
+              <View style={styles.rowTextCol}>
+                <Text style={styles.rowTitle}>载入 2026 真实远征</Text>
+                <Text style={styles.rowSub}>
+                  14 场现场 · 2 趟航班 · 1 次奈良观光
                 </Text>
               </View>
             </LuminousPressable>

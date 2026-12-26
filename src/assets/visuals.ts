@@ -49,6 +49,7 @@ export function resolveEventCoverPresetId(
     case 'exhibition':
       return 'moss';
     case 'expo':
+    case 'flight':
       return 'mist';
     case 'pilgrimage':
     case 'cafe':

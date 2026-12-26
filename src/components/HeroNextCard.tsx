@@ -20,6 +20,7 @@ import {
   getDaysUntil,
 } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
+import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
 import { SmoothImage } from './motion/SmoothImage';
 
@@ -87,6 +88,8 @@ export function HeroNextCard({
     return () => loop.stop();
   }, [dotOpacity, mode, reduced]);
 
+  const parsedTitle = parseDisplayTitle(event.title);
+  const isLongTitle = parsedTitle.primary.length > 18;
   const timeLabel = formatHeroEyebrowTime(
     event.openTime,
     event.startTime,
@@ -95,6 +98,7 @@ export function HeroNextCard({
   const eyebrowText = [
     `${formatted.monthDay} ${formatted.weekday}`.trim(),
     timeLabel,
+    parsedTitle.badge,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -161,9 +165,17 @@ export function HeroNextCard({
             <Text style={styles.eyebrow} numberOfLines={1}>
               {eyebrowText}
             </Text>
-            <Text style={styles.title} numberOfLines={2}>
-              {event.title}
+            <Text
+              style={[styles.title, isLongTitle && styles.titleCompact]}
+              numberOfLines={2}
+            >
+              {parsedTitle.primary}
             </Text>
+            {parsedTitle.secondary ? (
+              <Text style={styles.secondaryLine} numberOfLines={1}>
+                {parsedTitle.secondary}
+              </Text>
+            ) : null}
             <View
               style={[
                 styles.bottomMetaRow,
@@ -291,6 +303,16 @@ const styles = StyleSheet.create({
   title: {
     ...typeScale.heroTitle,
     color: mineralInk.onDarkPrimary,
+  },
+  titleCompact: {
+    fontSize: 18,
+    lineHeight: 23,
+  },
+  secondaryLine: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.78)',
   },
   bottomMetaRow: {
     minHeight: 40,
