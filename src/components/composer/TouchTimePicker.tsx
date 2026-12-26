@@ -14,6 +14,8 @@ import {
   mineralInk,
   radii,
 } from '../../ui';
+import { EventCategory } from '../../types/event';
+import { getTimeRoleLabels } from '../../utils/date';
 import * as haptics from '../../utils/haptics';
 
 type TimeRole = 'open' | 'start';
@@ -43,6 +45,7 @@ function shiftMinutes(val: string, delta: number): string {
 interface TouchTimePickerProps {
   openTime: string;
   startTime: string;
+  category?: EventCategory;
   onChangeOpen: (v: string) => void;
   onChangeStart: (v: string) => void;
 }
@@ -57,10 +60,12 @@ interface TouchTimePickerProps {
 export const TouchTimePicker = React.memo(function TouchTimePicker({
   openTime,
   startTime,
+  category = 'live',
   onChangeOpen,
   onChangeStart,
 }: TouchTimePickerProps) {
   const [role, setRole] = useState<TimeRole>('start');
+  const { openLabel, startLabel } = getTimeRoleLabels(category);
 
   const activeVal = role === 'open' ? openTime : startTime;
   const activeParsed = parseHHmm(activeVal);
@@ -108,7 +113,7 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
                 role === 'open' && styles.slotLabelActive,
               ]}
             >
-              开场
+              {openLabel}
             </Text>
             <Text
               style={[
@@ -123,7 +128,7 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
           {openTime ? (
             <Pressable
               hitSlop={8}
-              accessibilityLabel="清除开场时间"
+              accessibilityLabel={`清除${openLabel}时间`}
               onPress={(e) => {
                 e.stopPropagation();
                 haptics.selection();
@@ -159,7 +164,7 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
                 role === 'start' && styles.slotLabelActive,
               ]}
             >
-              开演
+              {startLabel}
             </Text>
             <Text
               style={[
@@ -174,7 +179,7 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
           {startTime ? (
             <Pressable
               hitSlop={8}
-              accessibilityLabel="清除开演时间"
+              accessibilityLabel={`清除${startLabel}时间`}
               onPress={(e) => {
                 e.stopPropagation();
                 haptics.selection();
@@ -208,7 +213,7 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             style={styles.pairChip}
           >
             <Text style={styles.pairChipText}>
-              开场 -1h ({openMinus60})
+              {openLabel} -1h ({openMinus60})
             </Text>
           </Pressable>
           <Pressable
@@ -220,13 +225,13 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             style={styles.pairChip}
           >
             <Text style={styles.pairChipText}>
-              开场 -30m ({openMinus30})
+              {openLabel} -30m ({openMinus30})
             </Text>
           </Pressable>
         </View>
       ) : isInverted ? (
         <View style={styles.warnRow}>
-          <Text style={styles.warnText}>开场晚于开演</Text>
+          <Text style={styles.warnText}>{openLabel}晚于{startLabel}</Text>
           <Pressable
             onPress={() => {
               haptics.selection();

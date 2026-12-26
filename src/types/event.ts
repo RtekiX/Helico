@@ -8,6 +8,8 @@ export type EventCategory =
 
 export type TicketStatus = 'none' | 'lottery' | 'won' | 'issued';
 
+export type TicketDeadlineKind = 'payment' | 'result' | 'issue';
+
 export type MoodTag = 'epic' | 'worth' | 'chill' | 'tired' | 'again';
 
 export type EventStatus = 'upcoming' | 'attended';
@@ -25,6 +27,8 @@ export interface EventItem {
   venue?: string;
   category: EventCategory;
   ticketStatus: TicketStatus;
+  ticketDeadline?: string;
+  ticketDeadlineKind?: TicketDeadlineKind;
   seatInfo?: string;
   note?: string;
   status: EventStatus;

@@ -1,4 +1,4 @@
-import { EventItem } from '../types/event';
+import { EventCategory, EventItem, TicketDeadlineKind } from '../types/event';
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -178,4 +178,79 @@ export function buildMonthCalendar(year: number, month: number): (number | null)
     cells.push(null);
   }
   return cells;
+}
+
+export function getTimeRoleLabels(category: EventCategory): {
+  openLabel: string;
+  startLabel: string;
+} {
+  if (category === 'live') {
+    return { openLabel: '开场', startLabel: '开演' };
+  }
+  return { openLabel: '入场', startLabel: '开始' };
+}
+
+/** Detail sheet unambiguous time line: avoids saying "开演" for exhibitions/expos/cafes */
+export function formatEventTimeDetail(
+  openTime: string | undefined,
+  startTime: string | undefined,
+  category: EventCategory
+): string {
+  const { openLabel, startLabel } = getTimeRoleLabels(category);
+  if (openTime && startTime && openTime !== startTime) {
+    return `${openLabel} ${openTime} · ${startLabel} ${startTime}`;
+  }
+  const single = startTime || openTime || '';
+  if (!single) return '';
+  if (category === 'live') {
+    return `${startTime ? '开演' : '开场'} ${single}`;
+  }
+  return single;
+}
+
+/** Compact Hero / Preview eyebrow time string */
+export function formatHeroEyebrowTime(
+  openTime: string | undefined,
+  startTime: string | undefined,
+  category: EventCategory
+): string {
+  const { openLabel, startLabel } = getTimeRoleLabels(category);
+  if (openTime && startTime && openTime !== startTime) {
+    return `${openTime}${openLabel} / ${startTime}${startLabel}`;
+  }
+  return startTime || openTime || '';
+}
+
+const DEADLINE_SHORT_MAP: Record<TicketDeadlineKind, string> = {
+  payment: '入金',
+  result: '放榜',
+  issue: '发券',
+};
+
+export function getDeadlineKindLabel(kind?: TicketDeadlineKind): string {
+  return DEADLINE_SHORT_MAP[kind ?? 'payment'];
+}
+
+/**
+ * Returns a low-chroma 4-char deadline whisper ONLY when deadline <= 3 days away
+ * on an active lottery/won upcoming event (zero Home density bloat otherwise).
+ */
+export function getUrgentDeadlineWhisper(
+  event: EventItem
+): { text: string; urgent: boolean } | null {
+  if (event.status !== 'upcoming') return null;
+  if (event.ticketStatus !== 'lottery' && event.ticketStatus !== 'won') {
+    return null;
+  }
+  if (!event.ticketDeadline || !parseDateParts(event.ticketDeadline)) {
+    return null;
+  }
+  const { diff } = getDaysUntil(event.ticketDeadline);
+  if (diff > 3) return null;
+
+  const k = getDeadlineKindLabel(event.ticketDeadlineKind);
+  if (diff < 0) return { text: `${k}已过`, urgent: true };
+  if (diff === 0) return { text: `今日${k}`, urgent: true };
+  if (diff === 1) return { text: `明日${k}`, urgent: true };
+  return { text: `${diff}天${k}`, urgent: false };
 }

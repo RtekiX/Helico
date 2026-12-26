@@ -14,7 +14,11 @@ import {
   typeScale,
 } from '../ui';
 import { motion, useReducedMotion } from '../theme/motion';
-import { formatShortDate, getDaysUntil } from '../utils/date';
+import {
+  formatHeroEyebrowTime,
+  formatShortDate,
+  getDaysUntil,
+} from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
 import * as haptics from '../utils/haptics';
 import { SmoothImage } from './motion/SmoothImage';
@@ -83,15 +87,17 @@ export function HeroNextCard({
     return () => loop.stop();
   }, [dotOpacity, mode, reduced]);
 
-  const hasBothTimes = Boolean(
-    event.openTime && event.startTime && event.openTime !== event.startTime
+  const timeLabel = formatHeroEyebrowTime(
+    event.openTime,
+    event.startTime,
+    event.category
   );
-  const coreTime = event.startTime || event.openTime || '';
-  const eyebrowText = hasBothTimes
-    ? `${formatted.monthDay} ${formatted.weekday} · ${event.openTime}开场 / ${event.startTime}开演`
-    : [`${formatted.monthDay} ${formatted.weekday}`.trim(), coreTime]
-        .filter(Boolean)
-        .join(' · ');
+  const eyebrowText = [
+    `${formatted.monthDay} ${formatted.weekday}`.trim(),
+    timeLabel,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const place = event.venue || event.city;
 
   const pillLabel =

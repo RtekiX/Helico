@@ -1,4 +1,4 @@
-import { EventCategory } from '../types/event';
+import { EventCategory, TicketDeadlineKind } from '../types/event';
 import {
   addDaysToDate,
   datePartsToString,
@@ -18,6 +18,8 @@ export interface ParsedEventResult {
   venue?: string;
   category?: EventCategory;
   seatInfo?: string;
+  ticketDeadline?: string;
+  ticketDeadlineKind?: TicketDeadlineKind;
   remainingNote?: string;
   matchedLabels: string[];
 }
@@ -415,6 +417,32 @@ function isPureMetadataLine(
   return false;
 }
 
+function extractDeadline(text: string): {
+  ticketDeadline?: string;
+  ticketDeadlineKind?: TicketDeadlineKind;
+} {
+  const lines = text.split('\n');
+  for (const line of lines) {
+    let kind: TicketDeadlineKind | undefined;
+    let match: RegExpExecArray | null = null;
+    if ((match = /(?:入金期限|支払期限|入金締切|付款截止|缴费截止|入金)/i.exec(line))) {
+      kind = 'payment';
+    } else if ((match = /(?:当落発表|当落|抽選結果|抽选结果|开奖|放榜)/i.exec(line))) {
+      kind = 'result';
+    } else if ((match = /(?:発券開始|発券|出票|领票)/i.exec(line))) {
+      kind = 'issue';
+    }
+    if (kind && match) {
+      const afterKeyword = line.slice(match.index + match[0].length);
+      const d = extractDate(afterKeyword) || extractDate(line);
+      if (d) {
+        return { ticketDeadline: d, ticketDeadlineKind: kind };
+      }
+    }
+  }
+  return {};
+}
+
 export function parseJapanEventText(raw: string): ParsedEventResult {
   const text = normalizeText(raw).trim();
   if (!text) return { matchedLabels: [] };
@@ -429,7 +457,7 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
   const eventLinesText = isMultiLine
     ? lines
         .filter(
-          (l) => !/(?:期限|締切|截止|入金|受付|物販|物贩)/i.test(l)
+          (l) => !/(?:期限|締切|截止|入金|受付|物販|物贩|当落|発券)/i.test(l)
         )
         .join('\n') || text
     : text;
@@ -439,6 +467,7 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
   const { venue, city, defaultCategory } = extractVenueAndCity(eventLinesText);
   const seatInfo = extractSeatInfo(text);
   const category = inferCategory(eventLinesText, defaultCategory);
+  const { ticketDeadline, ticketDeadlineKind } = extractDeadline(text);
 
   let title: string | undefined;
   let titleLineIndex = -1;
@@ -508,6 +537,7 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
   if (venue) matchedLabels.push('会场');
   if (seatInfo) matchedLabels.push('座位');
   if (category) matchedLabels.push('类型');
+  if (ticketDeadline) matchedLabels.push('截止日');
   if (remainingNote) matchedLabels.push('备注');
 
   return {
@@ -519,6 +549,8 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
     venue,
     category,
     seatInfo,
+    ticketDeadline,
+    ticketDeadlineKind,
     remainingNote,
     matchedLabels,
   };

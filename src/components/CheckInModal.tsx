@@ -322,8 +322,10 @@ export function CheckInModal({
           onChangeText={setMemoryLine}
           placeholder="记下一句此刻…"
           placeholderTextColor={mineralInk.placeholder}
-          style={styles.input}
-          maxLength={80}
+          multiline
+          textAlignVertical="top"
+          style={[styles.input, styles.memoryInput]}
+          maxLength={140}
           returnKeyType="done"
           blurOnSubmit
           onSubmitEditing={() => Keyboard.dismiss()}
@@ -488,6 +490,11 @@ const styles = StyleSheet.create({
     color: mineralInk.primary,
     ...shadows.floatingOrb,
     ...webInputReset,
+  },
+  memoryInput: {
+    minHeight: 74,
+    maxHeight: 130,
+    lineHeight: 20,
   },
   saveStage: {
     paddingTop: 4,

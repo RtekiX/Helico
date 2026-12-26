@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Image,
   Platform,
@@ -13,8 +13,10 @@ import {
 import {
   EventCategory,
   MoodTag,
+  TicketDeadlineKind,
   TicketStatus,
 } from '../../types/event';
+import { formatShortDate, getDeadlineKindLabel } from '../../utils/date';
 import {
   CATEGORY_META,
   CATEGORY_ORDER,
@@ -114,6 +116,9 @@ interface DialPanelCardProps {
 
   ticketStatus: TicketStatus;
   onSetTicketStatus: (status: TicketStatus) => void;
+  ticketDeadline?: string;
+  ticketDeadlineKind?: TicketDeadlineKind;
+  onSetTicketDeadline: (date?: string, kind?: TicketDeadlineKind) => void;
   seatInfo: string;
   onSetSeatInfo: (v: string) => void;
 
@@ -154,6 +159,9 @@ export const DialPanelCard = React.memo(function DialPanelCard({
   onSetVenue,
   ticketStatus,
   onSetTicketStatus,
+  ticketDeadline,
+  ticketDeadlineKind,
+  onSetTicketDeadline,
   seatInfo,
   onSetSeatInfo,
   note,
@@ -166,6 +174,11 @@ export const DialPanelCard = React.memo(function DialPanelCard({
   memoryLine,
   onSetMemoryLine,
 }: DialPanelCardProps) {
+  const [deadlinePickerOpen, setDeadlinePickerOpen] = useState(false);
+  const canHaveDeadline =
+    ticketStatus === 'lottery' || ticketStatus === 'won';
+  const activeKind: TicketDeadlineKind = ticketDeadlineKind ?? 'payment';
+
   return (
     <FadeSlideIn distance={5} key={activeDial}>
       <View style={styles.dialCard}>
@@ -222,6 +235,7 @@ export const DialPanelCard = React.memo(function DialPanelCard({
           <TouchTimePicker
             openTime={openTime}
             startTime={startTime}
+            category={category}
             onChangeOpen={onSetOpenTime}
             onChangeStart={onSetStartTime}
           />
@@ -318,6 +332,100 @@ export const DialPanelCard = React.memo(function DialPanelCard({
               placeholderTextColor={mineralInk.placeholder}
               style={styles.dialInput}
             />
+            {canHaveDeadline ? (
+              <View style={styles.deadlineSection}>
+                <View style={styles.deadlineTriggerRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      haptics.selection();
+                      setDeadlinePickerOpen((prev) => !prev);
+                    }}
+                    style={styles.deadlinePill}
+                  >
+                    <AppIcon
+                      name="calendar"
+                      size={12.5}
+                      color={
+                        ticketDeadline
+                          ? mineralGlaze.ochreInk
+                          : mineralInk.secondary
+                      }
+                      active={Boolean(ticketDeadline)}
+                    />
+                    <Text
+                      style={[
+                        styles.deadlinePillText,
+                        Boolean(ticketDeadline) && {
+                          color: mineralGlaze.ochreInk,
+                          fontWeight: '600',
+                        },
+                      ]}
+                    >
+                      {ticketDeadline
+                        ? `${getDeadlineKindLabel(activeKind)} · ${formatShortDate(ticketDeadline).monthDay}`
+                        : '+ 截止日（入金/放榜）'}
+                    </Text>
+                  </Pressable>
+                  {ticketDeadline ? (
+                    <Pressable
+                      hitSlop={8}
+                      accessibilityLabel="清除截止日"
+                      onPress={() => {
+                        haptics.selection();
+                        setDeadlinePickerOpen(false);
+                        onSetTicketDeadline(undefined, undefined);
+                      }}
+                      style={styles.deadlineClearBtn}
+                    >
+                      <AppIcon
+                        name="close"
+                        size={12}
+                        color={mineralInk.tertiary}
+                      />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                {deadlinePickerOpen ? (
+                  <View style={styles.deadlineDrawer}>
+                    <View style={styles.deadlineKinds}>
+                      {(
+                        [
+                          { key: 'payment', label: '入金' },
+                          { key: 'result', label: '放榜' },
+                          { key: 'issue', label: '发券' },
+                        ] as { key: TicketDeadlineKind; label: string }[]
+                      ).map((k) => (
+                        <GlassChip
+                          key={k.key}
+                          size="sm"
+                          tone="tonal"
+                          label={k.label}
+                          active={activeKind === k.key}
+                          accentColor={mineralGlaze.ochreInk}
+                          accentWash={mineralGlaze.ochreBg}
+                          onPress={() =>
+                            onSetTicketDeadline(
+                              ticketDeadline || todayStr,
+                              k.key
+                            )
+                          }
+                        />
+                      ))}
+                    </View>
+                    <InlineCalendar
+                      value={ticketDeadline || todayStr}
+                      todayStr={todayStr}
+                      onSelect={(d) => {
+                        onSetTicketDeadline(d, activeKind);
+                        setDeadlinePickerOpen(false);
+                      }}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </View>
         ) : null}
 
@@ -533,6 +641,47 @@ const styles = StyleSheet.create({
   photoBtns: {
     flexDirection: 'row',
     gap: 7,
+  },
+  deadlineSection: {
+    gap: 8,
+    paddingTop: 2,
+  },
+  deadlineTriggerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  deadlinePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
+  deadlinePillText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: mineralInk.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  deadlineClearBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deadlineDrawer: {
+    gap: 8,
+    paddingTop: 4,
+  },
+  deadlineKinds: {
+    flexDirection: 'row',
+    gap: 6,
   },
   tabBar: {
     flexDirection: 'row',

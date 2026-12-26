@@ -378,7 +378,7 @@ export function BottomSheet({
       ? mineralCanvas.sheetFrostedIos
       : Platform.OS === 'android'
         ? mineralCanvas.sheetFrostedAndroid
-        : 'rgba(236, 238, 242, 0.88)'
+        : 'rgba(236, 238, 242, 0.91)'
     : mineralCanvas.surfacePure;
 
   const skirtColor = isFrosted ? mineralCanvas.sheetBase : mineralCanvas.surfacePure;

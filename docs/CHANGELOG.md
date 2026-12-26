@@ -39,3 +39,20 @@
   - 浏览器压测（`390×844` 与 `390×520` 压缩模拟）：`Composer` 保存键精确落位 `y=786` / `462`、`Detail` 三键 `y=782..828` 完整无透底、`CheckIn`「轻点落印」完整可见、`0` 控制台错误、`0` 失败请求。
   - 独立 `qa-engineer` 二轮审查裁决：**PASS**。
 - **回滚命令**：`git checkout -b rollback-v0.5.0 v0.5.0-mineral-ux` 或 `git revert HEAD`。
+
+---
+
+## `v0.6.0-trip-pulse` — 抽选放榜脉搏、品类语义时间、跨城行程眉标与回忆编辑抛光（QA PASS / Beta 9.5）
+- **协作评审**：`product-manager` + `visual-designer` + `interaction-designer` 联合拍板；`beta-user` 实测 `9.5/10` 验收通过；`qa-engineer` 复审 **PASS**。
+- **核心改动**：
+  - [event.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/types/event.ts)、[date.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/date.ts)：新增 `TicketDeadlineKind`（`payment` 入金 / `result` 放榜 / `issue` 领票）、`ticketDeadline`；新增品类感知时间文案（Live=`开场/开演`，非 Live=`入场/开始`）及 `<= 3 天` 轻量紧急提示 `getUrgentDeadlineWhisper`（如 `明日放榜` / `今日入金`）。
+  - [smartPaste.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/smartPaste.ts)：解析日本抽选/入金/放榜/出票截止日，优先截取关键词后子串避免单行误抓演出日期。
+  - [trips.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/trips.ts)、[PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)：抽离公共 `clusterEventsIntoTrips`（供计划页、地图航迹与年终总结共用），修复 3+ 城标签为 `等N城`、移除无引用旧函数，并按内测用户建议在每趟行程结束后的下一条增加 `14pt` 呼吸留白。
+  - [EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)、[DialDeck.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/composer/DialDeck.tsx)、[TouchTimePicker.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/composer/TouchTimePicker.tsx)：支持内联设置截止日；完整补齐 `DraftState` / `ParseSnapshot` 的 `ticketDeadline` 暂存与撤销同步；切至 `issued/none` 编辑期内保持可逆；无障碍清除按钮标签动态化。
+  - [EventDetailModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventDetailModal.tsx)、[CheckInModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/CheckInModal.tsx)、[SlidingLens.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/SlidingLens.tsx)：详情页品类化时间显示、非免费待去活动常驻 `+ 添加座位 / 整理番号` 与截止日行、已打卡回忆右上角新增 `[edit]` 入口；打卡感想升级多行输入；修复 `SlidingLens` `reduced` 偏移与滑块居中。
+  - [BottomSheet.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/motion/BottomSheet.tsx)、[seed.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/seed.ts)：Web 毛玻璃底色微调至 `0.91`；示例数据京瓷巨蛋增加放榜期限示例。
+- **验证与签收**：
+  - `npx tsc --noEmit` -> `TSC=0`；`npx @expo/agent-cli lint` -> `LINT=0`；`npx expo export --platform web` -> `EXPORT=0`（`478` modules）。
+  - 独立 `qa-engineer` 复审：**PASS**（P1 + 全部 P2 已清零）。
+  - `beta-user` 盲测：**9.5/10 PASS**。
+- **回滚命令**：`git checkout -b rollback-v0.5.1 v0.5.1-fix-keyboard` 或 `git revert HEAD`。

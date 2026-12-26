@@ -39,7 +39,12 @@ import {
   typeScale,
   webInputReset,
 } from '../ui';
-import { formatShortDate, getDaysUntil } from '../utils/date';
+import {
+  formatEventTimeDetail,
+  formatShortDate,
+  getDeadlineKindLabel,
+  getDaysUntil,
+} from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
 import { copyText } from '../utils/clipboard';
 import * as haptics from '../utils/haptics';
@@ -210,18 +215,11 @@ export function EventDetailModal({
     ? null
     : resolveEventCoverPresetId(activeEvent);
 
-  const hasBothTimes = Boolean(
-    activeEvent.openTime &&
-      activeEvent.startTime &&
-      activeEvent.openTime !== activeEvent.startTime
+  const timeText = formatEventTimeDetail(
+    activeEvent.openTime,
+    activeEvent.startTime,
+    activeEvent.category
   );
-  const timeText = hasBothTimes
-    ? `开场 ${activeEvent.openTime} · 开演 ${activeEvent.startTime}`
-    : activeEvent.startTime
-      ? `开演 ${activeEvent.startTime}`
-      : activeEvent.openTime
-        ? `开场 ${activeEvent.openTime}`
-        : '';
 
   const locationText = [activeEvent.city, activeEvent.venue]
     .filter(Boolean)
@@ -230,8 +228,12 @@ export function EventDetailModal({
   const canPromptSeat =
     !isAttended &&
     !activeEvent.seatInfo &&
-    (activeEvent.ticketStatus === 'won' ||
-      activeEvent.ticketStatus === 'issued');
+    activeEvent.ticketStatus !== 'none';
+
+  const canShowDeadline =
+    !isAttended &&
+    (activeEvent.ticketStatus === 'lottery' ||
+      activeEvent.ticketStatus === 'won');
 
   const commitInlineEdit = () => {
     const trimmed = inlineDraft.trim();
@@ -342,6 +344,16 @@ export function EventDetailModal({
             </View>
 
             <View style={styles.topRightBtns}>
+              {isAttended ? (
+                <GlassIconButton
+                  variant="dark"
+                  size={34}
+                  iconSize={15}
+                  icon="edit"
+                  accessibilityLabel="编辑基础信息或删除"
+                  onPress={() => onEdit(activeEvent)}
+                />
+              ) : null}
               <GlassIconButton
                 variant="dark"
                 size={34}
@@ -537,6 +549,53 @@ export function EventDetailModal({
                   }
                 />
               </View>
+            ) : null}
+
+            {/* Optional Ticket Deadline row (only while lottery/won) */}
+            {canShowDeadline ? (
+              activeEvent.ticketDeadline ? (
+                <Pressable
+                  onPress={() => onDeepEdit(activeEvent, 'ticket')}
+                  style={({ pressed }) => [
+                    styles.iconRow,
+                    pressed && styles.rowPressed,
+                  ]}
+                  accessibilityLabel="修改票务截止日"
+                >
+                  <AppIcon
+                    name="clock"
+                    size={16}
+                    color={mineralGlaze.ochreInk}
+                    active
+                  />
+                  <Text style={[styles.deadlineDetailText, styles.flexText]}>
+                    {getDeadlineKindLabel(activeEvent.ticketDeadlineKind)}期限 ·{' '}
+                    {formatShortDate(activeEvent.ticketDeadline).full}
+                  </Text>
+                  <AppIcon
+                    name="chevron-right"
+                    size={13}
+                    color={mineralInk.placeholder}
+                  />
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => onDeepEdit(activeEvent, 'ticket')}
+                  style={({ pressed }) => [
+                    styles.ghostAddRow,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <AppIcon
+                    name="clock"
+                    size={16}
+                    color={mineralInk.placeholder}
+                  />
+                  <Text style={styles.ghostAddText}>
+                    + 添加截止日（入金 / 放榜 / 发券）
+                  </Text>
+                </Pressable>
+              )
             ) : null}
 
             {/* Seat row: inline editor OR separated Copy (left) / Edit (right) */}
@@ -1012,6 +1071,12 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '500',
     color: mineralInk.tertiary,
+  },
+  deadlineDetailText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: mineralGlaze.ochreInk,
+    fontVariant: ['tabular-nums'],
   },
   inlineEditorRow: {
     flexDirection: 'row',

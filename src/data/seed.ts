@@ -181,6 +181,8 @@ export function createSeedEvents(): EventItem[] {
       venue: '京セラドーム大阪',
       category: 'live',
       ticketStatus: 'lottery',
+      ticketDeadline: addDaysToDate(today, 1),
+      ticketDeadlineKind: 'result',
       note: '散场后阪神线较挤，可步行十分钟到心斋桥方向用餐。',
       status: 'upcoming',
       isSample: true,

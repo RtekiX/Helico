@@ -30,11 +30,17 @@ export function SlidingLens({
 
   const translateX = useRef(new Animated.Value(0)).current;
   const hasInit = useRef(false);
+  const prevIndexRef = useRef(selectedIndex);
 
   useEffect(() => {
     if (lensWidth <= 0) return;
     const target = selectedIndex * lensWidth;
-    if (!hasInit.current || reduced) {
+    const indexChanged = prevIndexRef.current !== selectedIndex;
+    prevIndexRef.current = selectedIndex;
+
+    // Snap immediately on first measurement, width-only relayout, or Reduce Motion
+    if (!hasInit.current || !indexChanged || reduced) {
+      translateX.stopAnimation();
       translateX.setValue(target);
       hasInit.current = true;
       return;
@@ -60,7 +66,7 @@ export function SlidingLens({
           bottom: padding,
           left: padding,
           borderRadius: radius,
-          transform: reduced ? [] : [{ translateX }],
+          transform: [{ translateX }],
         },
       ]}
     />

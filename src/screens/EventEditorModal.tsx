@@ -19,6 +19,7 @@ import {
   EventInput,
   EventItem,
   MoodTag,
+  TicketDeadlineKind,
   TicketStatus,
 } from '../types/event';
 import { CITY_PRESETS } from '../data/seed';
@@ -44,6 +45,7 @@ import {
 import { USE_NATIVE_DRIVER, useReducedMotion } from '../theme/motion';
 import {
   addDaysToDate,
+  formatHeroEyebrowTime,
   formatShortDate,
   getJapanTodayString,
   isValidTimeString,
@@ -77,6 +79,8 @@ interface ParseSnapshot {
   category: EventCategory;
   openTime: string;
   startTime: string;
+  ticketDeadline?: string;
+  ticketDeadlineKind?: TicketDeadlineKind;
   seatInfo: string;
   note: string;
 }
@@ -93,6 +97,8 @@ interface DraftState {
   openTime: string;
   startTime: string;
   ticketStatus: TicketStatus;
+  ticketDeadline?: string;
+  ticketDeadlineKind?: TicketDeadlineKind;
   seatInfo: string;
   note: string;
   logAsAttended: boolean;
@@ -154,6 +160,12 @@ export function EventEditorModal({
   const [openTime, setOpenTime] = useState('');
   const [startTime, setStartTime] = useState('');
   const [ticketStatus, setTicketStatus] = useState<TicketStatus>('lottery');
+  const [ticketDeadline, setTicketDeadline] = useState<string | undefined>(
+    undefined
+  );
+  const [ticketDeadlineKind, setTicketDeadlineKind] = useState<
+    TicketDeadlineKind | undefined
+  >(undefined);
   const [seatInfo, setSeatInfo] = useState('');
   const [note, setNote] = useState('');
   const [logAsAttended, setLogAsAttended] = useState(false);
@@ -209,6 +221,8 @@ export function EventEditorModal({
     setOpenTime('');
     setStartTime('');
     setTicketStatus('lottery');
+    setTicketDeadline(undefined);
+    setTicketDeadlineKind(undefined);
     setSeatInfo('');
     setNote('');
     setLogAsAttended(intent === 'memory');
@@ -248,6 +262,8 @@ export function EventEditorModal({
       setOpenTime(editingEvent.openTime ?? '');
       setStartTime(editingEvent.startTime ?? '');
       setTicketStatus(editingEvent.ticketStatus);
+      setTicketDeadline(editingEvent.ticketDeadline);
+      setTicketDeadlineKind(editingEvent.ticketDeadlineKind);
       setSeatInfo(editingEvent.seatInfo ?? '');
       setNote(editingEvent.note ?? '');
       setLogAsAttended(editingEvent.status === 'attended');
@@ -270,6 +286,8 @@ export function EventEditorModal({
       setOpenTime(prefillDraft.openTime ?? '');
       setStartTime(prefillDraft.startTime ?? '');
       setTicketStatus(prefillDraft.ticketStatus ?? 'lottery');
+      setTicketDeadline(prefillDraft.ticketDeadline);
+      setTicketDeadlineKind(prefillDraft.ticketDeadlineKind);
       setSeatInfo(prefillDraft.seatInfo ?? '');
       setNote(prefillDraft.note ?? '');
       setLogAsAttended(false);
@@ -291,6 +309,8 @@ export function EventEditorModal({
       setOpenTime(d.openTime);
       setStartTime(d.startTime);
       setTicketStatus(d.ticketStatus);
+      setTicketDeadline(d.ticketDeadline);
+      setTicketDeadlineKind(d.ticketDeadlineKind);
       setSeatInfo(d.seatInfo);
       setNote(d.note);
       setLogAsAttended(d.logAsAttended);
@@ -352,6 +372,8 @@ export function EventEditorModal({
           category,
           openTime,
           startTime,
+          ticketDeadline,
+          ticketDeadlineKind,
           seatInfo,
           note,
         });
@@ -395,6 +417,11 @@ export function EventEditorModal({
         if (parsed.seatInfo !== seatInfo) didChange = true;
         setSeatInfo(parsed.seatInfo);
       }
+      if (parsed.ticketDeadline && !ticketDeadline) {
+        setTicketDeadline(parsed.ticketDeadline);
+        setTicketDeadlineKind(parsed.ticketDeadlineKind ?? 'payment');
+        didChange = true;
+      }
       if (isMultiLine && parsed.remainingNote) {
         setNote((prev) =>
           prev.includes(parsed.remainingNote!)
@@ -432,6 +459,8 @@ export function EventEditorModal({
       openTime,
       seatInfo,
       startTime,
+      ticketDeadline,
+      ticketDeadlineKind,
       title,
       todayStr,
       triggerTicketFlash,
@@ -509,6 +538,8 @@ export function EventEditorModal({
     setCategory(parseSnapshot.category);
     setOpenTime(parseSnapshot.openTime);
     setStartTime(parseSnapshot.startTime);
+    setTicketDeadline(parseSnapshot.ticketDeadline);
+    setTicketDeadlineKind(parseSnapshot.ticketDeadlineKind);
     setSeatInfo(parseSnapshot.seatInfo);
     setNote(parseSnapshot.note);
     setParseSnapshot(null);
@@ -550,6 +581,8 @@ export function EventEditorModal({
             openTime,
             startTime,
             ticketStatus,
+            ticketDeadline,
+            ticketDeadlineKind,
             seatInfo,
             note,
             logAsAttended,
@@ -601,6 +634,8 @@ export function EventEditorModal({
       rawInput,
       seatInfo,
       startTime,
+      ticketDeadline,
+      ticketDeadlineKind,
       ticketStatus,
       title,
       useCustomCity,
@@ -730,6 +765,16 @@ export function EventEditorModal({
     (status: TicketStatus) => {
       markDirty();
       setTicketStatus(status);
+      // Keep ticketDeadline in local state until Save so accidental taps are reversible
+    },
+    [markDirty]
+  );
+
+  const handleSetTicketDeadline = useCallback(
+    (nextDate?: string, nextKind?: TicketDeadlineKind) => {
+      markDirty();
+      setTicketDeadline(nextDate);
+      setTicketDeadlineKind(nextKind);
     },
     [markDirty]
   );
@@ -828,6 +873,11 @@ export function EventEditorModal({
     let finalCat = category;
     let finalSeat = seatInfo.trim() || undefined;
     let finalNote = note.trim() || undefined;
+    let finalDeadline =
+      ticketStatus === 'lottery' || ticketStatus === 'won'
+        ? ticketDeadline
+        : undefined;
+    let finalDeadlineKind = finalDeadline ? ticketDeadlineKind : undefined;
 
     // Synchronous fallback parse on instant Save (if debounce hasn't fired yet)
     if (isCreateLiveMode && rawInput.trim()) {
@@ -841,6 +891,10 @@ export function EventEditorModal({
       if (parsed.venue && !locks.has('venue')) finalVenue = parsed.venue;
       if (parsed.category && !locks.has('category')) finalCat = parsed.category;
       if (parsed.seatInfo && !locks.has('seat')) finalSeat = parsed.seatInfo;
+      if (parsed.ticketDeadline && !finalDeadline) {
+        finalDeadline = parsed.ticketDeadline;
+        finalDeadlineKind = parsed.ticketDeadlineKind ?? 'payment';
+      }
       if (rawInput.includes('\n') && parsed.remainingNote && !finalNote) {
         finalNote = parsed.remainingNote;
       }
@@ -874,6 +928,8 @@ export function EventEditorModal({
       category: finalCat,
       coverPresetId,
       ticketStatus,
+      ticketDeadline: finalDeadline,
+      ticketDeadlineKind: finalDeadlineKind,
       seatInfo: finalSeat,
       note: finalNote,
       status,
@@ -920,15 +976,13 @@ export function EventEditorModal({
   );
   const activePresetId = resolveEventCoverPresetId({ coverPresetId, category });
   const formattedDate = formatShortDate(date);
-  const dateEyebrow =
-    openTime && startTime && openTime !== startTime
-      ? `${formattedDate.monthDay} ${formattedDate.weekday} · ${openTime}开场/${startTime}开演`
-      : [
-          `${formattedDate.monthDay} ${formattedDate.weekday}`.trim(),
-          startTime || openTime || '',
-        ]
-          .filter(Boolean)
-          .join(' · ');
+  const eyebrowTime = formatHeroEyebrowTime(openTime, startTime, category);
+  const dateEyebrow = [
+    `${formattedDate.monthDay} ${formattedDate.weekday}`.trim(),
+    eyebrowTime,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const previewMeta = [venue.trim() || city.trim() || '东京', !isMemoryMode ? seatInfo.trim() : '']
     .filter(Boolean)
@@ -994,11 +1048,13 @@ export function EventEditorModal({
       date: Boolean(date),
       time: Boolean(openTime || startTime),
       place: Boolean(venue.trim() || (city.trim() && city.trim() !== '东京')),
-      ticket: Boolean(seatInfo.trim() || ticketStatus !== 'lottery'),
+      ticket: Boolean(
+        seatInfo.trim() || ticketDeadline || ticketStatus !== 'lottery'
+      ),
       memory: Boolean(photoUri || mood || memoryLine.trim()),
       note: Boolean(note.trim()),
     }),
-    [city, date, memoryLine, mood, note, openTime, photoUri, seatInfo, startTime, ticketStatus, venue]
+    [city, date, memoryLine, mood, note, openTime, photoUri, seatInfo, startTime, ticketDeadline, ticketStatus, venue]
   );
 
   const canSave = Boolean((title || rawInput).trim());
@@ -1264,6 +1320,9 @@ export function EventEditorModal({
             onSetVenue={handleSetVenueLocked}
             ticketStatus={ticketStatus}
             onSetTicketStatus={handleSetTicketStatus}
+            ticketDeadline={ticketDeadline}
+            ticketDeadlineKind={ticketDeadlineKind}
+            onSetTicketDeadline={handleSetTicketDeadline}
             seatInfo={seatInfo}
             onSetSeatInfo={handleSetSeatInfoLocked}
             note={note}

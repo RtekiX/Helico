@@ -17,7 +17,11 @@ import {
   typeScale,
 } from '../ui';
 import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
-import { formatShortDate, parseDateParts } from '../utils/date';
+import {
+  formatShortDate,
+  getUrgentDeadlineWhisper,
+  parseDateParts,
+} from '../utils/date';
 import type { StatusDiscRect } from '../ui/StatusDisc';
 
 interface EventRowProps {
@@ -25,6 +29,7 @@ interface EventRowProps {
   onPress: (event: EventItem) => void;
   onOpenStatusPopover?: (event: EventItem, rect: StatusDiscRect) => void;
   showSeparator?: boolean;
+  isSameDayContinuation?: boolean;
 }
 
 export function EventRow({
@@ -32,10 +37,12 @@ export function EventRow({
   onPress,
   onOpenStatusPopover,
   showSeparator = false,
+  isSameDayContinuation = false,
 }: EventRowProps) {
   const reduced = useReducedMotion();
   const parts = parseDateParts(event.date);
   const formatted = formatShortDate(event.date);
+  const deadlineWhisper = getUrgentDeadlineWhisper(event);
 
   const scale = useRef(new Animated.Value(1)).current;
   const washOpacity = useRef(new Animated.Value(0)).current;
@@ -113,20 +120,54 @@ export function EventRow({
             />
 
             <View style={styles.dateCol}>
-              <Text style={styles.dayNum}>{dayText}</Text>
-              <Text style={styles.monthWeekday} numberOfLines={1}>
-                {monthWeekday}
-              </Text>
+              {isSameDayContinuation ? (
+                <View style={styles.continuationMark}>
+                  <View style={styles.continuationLine} />
+                  <View style={styles.continuationDot} />
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.dayNum}>{dayText}</Text>
+                  <Text style={styles.monthWeekday} numberOfLines={1}>
+                    {monthWeekday}
+                  </Text>
+                </>
+              )}
             </View>
 
             <View style={styles.centerCol}>
               <Text style={styles.title} numberOfLines={1}>
                 {event.title}
               </Text>
-              {whisper ? (
-                <Text style={styles.whisper} numberOfLines={1}>
-                  {whisper}
-                </Text>
+              {whisper || deadlineWhisper ? (
+                <View style={styles.whisperRow}>
+                  {whisper ? (
+                    <Text style={styles.whisper} numberOfLines={1}>
+                      {whisper}
+                    </Text>
+                  ) : null}
+                  {deadlineWhisper ? (
+                    <View
+                      style={[
+                        styles.deadlinePill,
+                        deadlineWhisper.urgent
+                          ? styles.deadlineUrgent
+                          : styles.deadlineSoon,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.deadlineText,
+                          deadlineWhisper.urgent
+                            ? styles.deadlineUrgentText
+                            : styles.deadlineSoonText,
+                        ]}
+                      >
+                        {deadlineWhisper.text}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               ) : null}
             </View>
           </Animated.View>
@@ -212,10 +253,56 @@ const styles = StyleSheet.create({
     color: mineralInk.primary,
     marginBottom: 2,
   },
+  whisperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
   whisper: {
     ...typeScale.meta,
     fontSize: 12,
     color: mineralInk.tertiary,
+  },
+  deadlinePill: {
+    paddingHorizontal: 6.5,
+    paddingVertical: 1.5,
+    borderRadius: radii.pill,
+  },
+  deadlineUrgent: {
+    backgroundColor: mineralGlaze.cinnabarWash,
+  },
+  deadlineSoon: {
+    backgroundColor: mineralGlaze.ochreBg,
+  },
+  deadlineText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    includeFontPadding: false,
+  },
+  deadlineUrgentText: {
+    color: mineralGlaze.cinnabar,
+  },
+  deadlineSoonText: {
+    color: mineralGlaze.ochreInk,
+  },
+  continuationMark: {
+    width: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 4,
+  },
+  continuationLine: {
+    width: 1.5,
+    height: 12,
+    borderRadius: 1,
+    backgroundColor: mineralInk.hairlineStrong,
+  },
+  continuationDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: mineralInk.placeholder,
   },
   statusSlot: {
     width: 38,

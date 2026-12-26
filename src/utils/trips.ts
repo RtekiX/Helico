@@ -4,14 +4,6 @@ import { formatShortDate, parseDateParts } from './date';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TRIP_GAP_DAYS = 5;
 
-export interface UpcomingSection {
-  key: string;
-  kind: 'trip' | 'month';
-  title: string;
-  meta?: string;
-  items: EventItem[];
-}
-
 function toUtcMs(dateStr: string): number {
   const parts = parseDateParts(dateStr);
   if (!parts) return 0;
@@ -22,7 +14,7 @@ function diffDays(earlier: string, later: string): number {
   return Math.round((toUtcMs(later) - toUtcMs(earlier)) / DAY_MS);
 }
 
-function formatCitiesLabel(events: EventItem[]): string {
+export function formatCitiesLabel(events: EventItem[]): string {
   const unique: string[] = [];
   for (const e of events) {
     const c = e.city.trim();
@@ -33,96 +25,101 @@ function formatCitiesLabel(events: EventItem[]): string {
   if (unique.length === 0) return '日本';
   if (unique.length === 1) return unique[0];
   if (unique.length === 2) return `${unique[0]} · ${unique[1]}`;
-  return `${unique[0]} · ${unique[1]}`;
+  return `${unique[0]} · ${unique[1]} 等${unique.length}城`;
 }
 
 /**
- * Groups sorted upcoming events automatically:
- * - Consecutive events within <= 5 days form a "trip" section when cluster size >= 2.
- * - Isolated events fall back to clean YYYY年M月 sections.
+ * Shared chronological trip clustering helper (used by PlanScreen, JapanMapModal, YearReviewModal).
+ * Sorts a copy of `events` ascending by date + startTime and groups consecutive events within `gapDays`.
  */
-export function buildUpcomingSections(
-  allUpcoming: EventItem[],
-  heroEventId?: string | null
-): UpcomingSection[] {
-  if (allUpcoming.length === 0) return [];
+export function clusterEventsIntoTrips(
+  events: EventItem[],
+  gapDays = TRIP_GAP_DAYS
+): EventItem[][] {
+  if (events.length === 0) return [];
+  const sorted = [...events].sort((a, b) => {
+    const keyA = `${a.date} ${a.startTime || a.openTime || '23:59'}`;
+    const keyB = `${b.date} ${b.startTime || b.openTime || '23:59'}`;
+    return keyA.localeCompare(keyB);
+  });
 
   const clusters: EventItem[][] = [];
-  for (const item of allUpcoming) {
+  for (const item of sorted) {
     const current = clusters[clusters.length - 1];
     if (!current) {
       clusters.push([item]);
       continue;
     }
     const lastItem = current[current.length - 1];
-    const gap = Math.abs(diffDays(lastItem.date, item.date));
-    if (gap <= TRIP_GAP_DAYS) {
+    if (Math.abs(diffDays(lastItem.date, item.date)) <= gapDays) {
       current.push(item);
     } else {
       clusters.push([item]);
     }
   }
+  return clusters;
+}
 
-  const sections: UpcomingSection[] = [];
-  let pendingMonthSection: UpcomingSection | null = null;
-  let pendingMonthKey: string | null = null;
+export interface TimelineTripHint {
+  tripEyebrow?: string;
+  isSameDayContinuation: boolean;
+  startsAfterTripEnd: boolean;
+}
 
-  const flushMonth = () => {
-    if (pendingMonthSection) {
-      sections.push(pendingMonthSection);
-      pendingMonthSection = null;
-      pendingMonthKey = null;
+/**
+ * Computes subtle open-canvas trip grouping eyebrows, same-day continuation flags,
+ * and post-trip breathing gaps for each visible row in PlanScreen.
+ */
+export function buildTimelineTripHints(
+  allUpcoming: EventItem[],
+  visibleRows: EventItem[],
+  heroEvent: EventItem | null
+): Record<string, TimelineTripHint> {
+  const hints: Record<string, TimelineTripHint> = {};
+  if (visibleRows.length === 0) return hints;
+
+  const clusters = clusterEventsIntoTrips(allUpcoming, TRIP_GAP_DAYS);
+  const tripByFirstVisibleId = new Map<string, string>();
+  const clusterIndexByEventId = new Map<string, number>();
+  const multiEventClusterIds = new Set<number>();
+  const visibleIds = new Set(visibleRows.map((r) => r.id));
+
+  clusters.forEach((cluster, clusterIdx) => {
+    for (const item of cluster) {
+      clusterIndexByEventId.set(item.id, clusterIdx);
     }
-  };
-
-  for (const cluster of clusters) {
-    if (cluster.length >= 2) {
-      flushMonth();
-      const remaining = heroEventId
-        ? cluster.filter((e) => e.id !== heroEventId)
-        : cluster;
-
-      if (remaining.length > 0) {
-        const citiesLabel = formatCitiesLabel(cluster);
-        const startMM = formatShortDate(cluster[0].date).monthDay;
-        const endMM = formatShortDate(
-          cluster[cluster.length - 1].date
-        ).monthDay;
-        sections.push({
-          key: `trip-${cluster[0].id}`,
-          kind: 'trip',
-          title: citiesLabel,
-          meta: startMM === endMM ? startMM : `${startMM} – ${endMM}`,
-          items: remaining,
-        });
-      }
-      continue;
+    if (cluster.length < 2) return;
+    multiEventClusterIds.add(clusterIdx);
+    const firstVisible = cluster.find((item) => visibleIds.has(item.id));
+    if (!firstVisible) return;
+    // Skip redundant eyebrow if heroEvent already belongs to this same short trip
+    if (heroEvent && cluster.some((item) => item.id === heroEvent.id)) {
+      return;
     }
+    const citiesLabel = formatCitiesLabel(cluster);
+    const startMM = formatShortDate(cluster[0].date).monthDay;
+    const endMM = formatShortDate(cluster[cluster.length - 1].date).monthDay;
+    const range = startMM === endMM ? startMM : `${startMM}–${endMM}`;
+    tripByFirstVisibleId.set(firstVisible.id, `${citiesLabel}  ${range}`);
+  });
 
-    const single = cluster[0];
-    if (single.id === heroEventId) {
-      continue;
-    }
-    const parts = parseDateParts(single.date);
-    const monthKey = parts
-      ? `${parts.year}.${String(parts.month).padStart(2, '0')}`
-      : '其他';
-    const monthLabel = monthKey;
-
-    if (pendingMonthSection && pendingMonthKey === monthKey) {
-      pendingMonthSection.items.push(single);
-    } else {
-      flushMonth();
-      pendingMonthKey = monthKey;
-      pendingMonthSection = {
-        key: `month-${monthKey}-${single.id}`,
-        kind: 'month',
-        title: monthLabel,
-        items: [single],
-      };
-    }
+  for (let i = 0; i < visibleRows.length; i += 1) {
+    const row = visibleRows[i];
+    const prev = i > 0 ? visibleRows[i - 1] : null;
+    const prevClusterIdx = prev ? clusterIndexByEventId.get(prev.id) : undefined;
+    const currClusterIdx = clusterIndexByEventId.get(row.id);
+    const startsAfterTripEnd = Boolean(
+      prev &&
+        prevClusterIdx !== undefined &&
+        multiEventClusterIds.has(prevClusterIdx) &&
+        currClusterIdx !== prevClusterIdx
+    );
+    hints[row.id] = {
+      tripEyebrow: tripByFirstVisibleId.get(row.id),
+      isSameDayContinuation: Boolean(prev && prev.date === row.date),
+      startsAfterTripEnd,
+    };
   }
 
-  flushMonth();
-  return sections;
+  return hints;
 }

@@ -35,6 +35,7 @@ import {
 import type { StatusDiscRect } from '../ui/StatusDisc';
 import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
 import { getJapanTimeString, parseDateParts } from '../utils/date';
+import { buildTimelineTripHints } from '../utils/trips';
 import { HeroNextCard } from '../components/HeroNextCard';
 import { EventRow } from '../components/EventCard';
 import { FadeSlideIn } from '../components/motion/FadeSlideIn';
@@ -216,6 +217,7 @@ export function PlanScreen({
     const heroYear = heroEvent
       ? parseDateParts(heroEvent.date)?.year ?? null
       : null;
+    const tripHints = buildTimelineTripHints(events, visibleRows, heroEvent);
 
     return visibleRows.map((item, idx) => {
       const year = parseDateParts(item.date)?.year ?? null;
@@ -226,10 +228,27 @@ export function PlanScreen({
       const showYearDivider = Boolean(
         year !== null && prevYear !== null && year !== prevYear
       );
-      const showSeparator = idx > 0 && !showYearDivider;
-      return { item, year, showYearDivider, showSeparator };
+      const hint = tripHints[item.id];
+      const tripEyebrow = hint?.tripEyebrow;
+      const isSameDayContinuation = Boolean(hint?.isSameDayContinuation);
+      const startsAfterTripEnd = Boolean(hint?.startsAfterTripEnd);
+      const showSeparator =
+        idx > 0 &&
+        !showYearDivider &&
+        !tripEyebrow &&
+        !isSameDayContinuation &&
+        !startsAfterTripEnd;
+      return {
+        item,
+        year,
+        showYearDivider,
+        tripEyebrow,
+        isSameDayContinuation,
+        startsAfterTripEnd,
+        showSeparator,
+      };
     });
-  }, [heroEvent, visibleRows]);
+  }, [events, heroEvent, visibleRows]);
 
   const clearAllFilters = () => {
     setSelectedCategory('all');
@@ -516,19 +535,40 @@ export function PlanScreen({
 
           {timelineItems.length > 0 ? (
             <View style={styles.timelineList}>
-              {timelineItems.map(({ item, year, showYearDivider, showSeparator }) => (
-                <View key={item.id}>
-                  {showYearDivider && year !== null ? (
-                    <Text style={styles.yearDivider}>{year}</Text>
-                  ) : null}
-                  <EventRow
-                    event={item}
-                    showSeparator={showSeparator}
-                    onPress={onSelectEvent}
-                    onOpenStatusPopover={onOpenStatusPopover}
-                  />
-                </View>
-              ))}
+              {timelineItems.map(
+                ({
+                  item,
+                  year,
+                  showYearDivider,
+                  tripEyebrow,
+                  isSameDayContinuation,
+                  startsAfterTripEnd,
+                  showSeparator,
+                }) => (
+                  <View
+                    key={item.id}
+                    style={
+                      startsAfterTripEnd && !showYearDivider && !tripEyebrow
+                        ? styles.afterTripGap
+                        : undefined
+                    }
+                  >
+                    {showYearDivider && year !== null ? (
+                      <Text style={styles.yearDivider}>{year}</Text>
+                    ) : null}
+                    {tripEyebrow ? (
+                      <Text style={styles.tripEyebrow}>{tripEyebrow}</Text>
+                    ) : null}
+                    <EventRow
+                      event={item}
+                      showSeparator={showSeparator}
+                      isSameDayContinuation={isSameDayContinuation}
+                      onPress={onSelectEvent}
+                      onOpenStatusPopover={onOpenStatusPopover}
+                    />
+                  </View>
+                )
+              )}
             </View>
           ) : null}
 
@@ -694,6 +734,17 @@ const styles = StyleSheet.create({
     color: mineralInk.primary,
     marginTop: 24,
     marginBottom: 6,
+  },
+  tripEyebrow: {
+    ...typeScale.telemetry,
+    fontSize: 11,
+    letterSpacing: 0.45,
+    color: mineralInk.tertiary,
+    marginTop: 12,
+    marginBottom: 2,
+  },
+  afterTripGap: {
+    marginTop: 14,
   },
   horizonWrap: {
     alignItems: 'center',
