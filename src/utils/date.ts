@@ -3,6 +3,33 @@ import { EventCategory, EventItem, TicketDeadlineKind } from '../types/event';
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+export const WEEKDAYS_JP = ['日', '月', '火', '水', '木', '金', '土'] as const;
+
+export type WeekdayKind = 'weekday' | 'sat' | 'sun';
+
+export function formatWeekdayJp(dateStr: string): string {
+  const parts = parseDateParts(dateStr);
+  if (!parts) return '';
+  const utc = new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
+  return WEEKDAYS_JP[utc.getUTCDay()] ?? '';
+}
+
+export function getWeekdayKind(dateStr: string): WeekdayKind {
+  const parts = parseDateParts(dateStr);
+  if (!parts) return 'weekday';
+  const dow = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+  if (dow === 6) return 'sat';
+  if (dow === 0) return 'sun';
+  return 'weekday';
+}
+
+export function formatDotDateJp(dateStr: string): string {
+  const parts = parseDateParts(dateStr);
+  if (!parts) return dateStr;
+  const wk = formatWeekdayJp(dateStr);
+  const base = `${parts.year}.${pad2(parts.month)}.${pad2(parts.day)}`;
+  return wk ? `${base} ${wk}` : base;
+}
 
 function pad2(value: number): string {
   return String(value).padStart(2, '0');

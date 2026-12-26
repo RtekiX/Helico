@@ -1,6 +1,7 @@
 # FlashGuide 团队架构与交付规范（Team Flow v3）
 
-> 确立于 **`v2.0.0` 用户 9 图红框复盘**之后。目标：彻底打破内部回音室与“自嗨式打勾”，以真实竞品基准、多状态整屏实测与 6 道硬性否决闸门，守住顶级消费级产品的审美与体验底线。
+> 确立于 **`v2.0.0` 用户 9 图红框复盘**之后。目标：彻底打破内部回音室与“自嗨式打勾”，以真实竞品基准、多状态整屏实测与 6 道硬性否决闸门，守住顶级消费级产品的审美与体验底线。  
+> **v5.0 新增方法论与跨语言盲测规范**：详见 [SILENT_CRAFT_PLAYBOOK.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/SILENT_CRAFT_PLAYBOOK.md)（含零中文盲测员 `intl-blind-tester`、去文本分级标尺与反腐化验收流程）。
 
 ---
 
@@ -39,8 +40,9 @@
      - **`N` 场待去 + 无图/有图混排归档**（弹性主角 + 细线刊物列表，兼顾真实照片与纯文字美学）。
 5. **闸门 5 · 自然阅读轴与 3 秒重心闸（Natural Scan Axis & 3-Second Focal Test）**
    - 3 秒眯眼测试下，第一视觉焦点必须是**演出内容与情绪**，严禁巨型黑方块日期号喧宾夺主；年度海报严禁强塞双栏 Z 字跳读，必须按自然月份（`01`–`12`）纵轴分组且保留真实区分主语（乐队名/副标）。
-6. **闸门 6 · 脱敏竞品并排羞耻闸（Unprimed Competitor Side-by-Side Gate）**
-   - `beta-user` 与 `competitor-ux-researcher` 接收**原始实机截屏**（**不附带内部 PRD 口径提示或自夸指标**），直接与 Flighty / Apple Invites / DICE / Day One / Things 3 / Casa BRUTUS 并排对照；只要有一丝“开发者前端拼装 Demo 味”，直接 VETO。
+6. **闸门 6 · 脱敏竞品并排羞耻闸（Unprimed Competitor Side-by-Side Gate & Fresh-Instance Rule）**
+   - `beta-user`、`intl-blind-tester` 与 `competitor-ux-researcher` 接收**原始实机截屏**（**不附带内部 PRD 口径提示或自夸指标**），直接与 Flighty / Apple Invites / DICE / Day One / Things 3 / Casa BRUTUS 并排对照；只要有一丝“开发者前端拼装 Demo 味”，直接 VETO。
+   - **单次即抛零记忆铁律（Fresh-Instance Blind Testing，自下一轮起严格执行）**：每次盲测（包括 `beta-user` 与 `intl-blind-tester`）必须通过 `invoke_subagent` 全新创建一个零历史记忆的新盲测者实例，**严禁跨轮复用带有历史对话记忆的旧盲测者 `conversationId`**，彻底杜绝熟悉度偏差与确认偏误。
 7. **闸门 7 · 原创性与照片灵魂闸（Originality & Photo-Soul Gate）**
    - 视觉语言必须源自 [DESIGN_SYSTEM_V7_SORAORI.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/DESIGN_SYSTEM_V7_SORAORI.md)（「空織 · Soraori」）：严禁退回全网泛滥的“AI 米白和纸 + 衬线 + 朱红圆章”伪文艺模板，同时严禁低俗二次元贴纸换皮或高饱和赛博紫渐变；必须守住 3 个 3 米外可辨的 FlashGuide 独家签名——**晴空斜光冠顶**、**拉丝银八芒星菱印（`✦` / `── ◇ ──`）**、**银铃纵线与织脊手帖卡**。
 
@@ -51,5 +53,5 @@
 1. **Benchmark & Spec**：对照 6 道铁律与竞品基准输出规格（新增角色独立把关）；
 2. **Engineering & Static Gate**：`npx tsc --noEmit`（`0`）、`npx @expo/agent-cli lint`（`0`）、`npx expo export --platform web`（`0`）+ 真实数据单测；
 3. **Multi-State Browser Capture**：`browser` 在 `390×844` / `360×640` 完成 `0 / 1 / N` 全状态取证，`ConsoleErrors = 0`、`Failed = 0`；
-4. **Triple + Independent Veto Gate**：`design-critic` + `qa-engineer` + `competitor-ux-researcher`（脱敏）+ `beta-user`（≥ `9.0 / 10`，脱敏）；
+4. **Triple + Independent Veto Gate**：`design-critic` + `qa-engineer` + `competitor-ux-researcher`（脱敏）+ 全新零记忆实例的 `beta-user`（≥ `9.0 / 10`，脱敏，禁止复用旧实例）+ 全新零记忆实例的 `intl-blind-tester`（禁止复用旧实例）；
 5. **Changelog, Git Tag & Executive Deck**：更新 [CHANGELOG.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/CHANGELOG.md) + Commit + Annotated Tag + 图片汇报 PPT。

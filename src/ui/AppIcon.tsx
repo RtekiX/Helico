@@ -43,6 +43,12 @@ export type AppIconName =
   | 'all'
   | 'photo'
   | 'paste'
+  | 'sun'
+  | 'moon'
+  | 'expand'
+  | 'share'
+  | 'photo-plus'
+  | 'restore'
   | 'status-lottery'
   | 'status-won'
   | 'status-issued';
@@ -248,6 +254,90 @@ function renderGlyph(
             d="M4.6 16.4l4.4-4a1.4 1.4 0 0 1 1.9 0l2.5 2.2 2-1.7a1.2 1.2 0 0 1 1.6 0l2.2 2"
             {...sp}
           />
+        </>
+      );
+    case 'photo-plus':
+      return (
+        <>
+          <Path
+            d="M14.2 4.8H7.6a3.8 3.8 0 0 0-3.8 3.8v6.8a3.8 3.8 0 0 0 3.8 3.8h6.8a3.8 3.8 0 0 0 3.8-3.8v-4.2"
+            {...sp}
+          />
+          <Circle
+            cx="9"
+            cy="9.8"
+            r="1.55"
+            fill={fill}
+            fillOpacity={0.22}
+            stroke={color}
+            strokeWidth={strokeWidth}
+          />
+          <Path
+            d="M4.6 16.4l4.1-3.7a1.3 1.3 0 0 1 1.8 0l2.2 1.9 1.8-1.5a1.2 1.2 0 0 1 1.6 0l1.9 1.7"
+            {...sp}
+          />
+          <Line x1="18.2" y1="3.4" x2="18.2" y2="8.2" {...sp} />
+          <Line x1="15.8" y1="5.8" x2="20.6" y2="5.8" {...sp} />
+        </>
+      );
+    case 'sun':
+      return (
+        <>
+          <Circle
+            cx="12"
+            cy="12"
+            r="4.2"
+            fill={fill}
+            fillOpacity={fillOpacity}
+            stroke={color}
+            strokeWidth={strokeWidth}
+          />
+          <Line x1="12" y1="3.2" x2="12" y2="5.2" {...sp} />
+          <Line x1="12" y1="18.8" x2="12" y2="20.8" {...sp} />
+          <Line x1="3.2" y1="12" x2="5.2" y2="12" {...sp} />
+          <Line x1="18.8" y1="12" x2="20.8" y2="12" {...sp} />
+          <Line x1="5.8" y1="5.8" x2="7.2" y2="7.2" {...sp} />
+          <Line x1="16.8" y1="16.8" x2="18.2" y2="18.2" {...sp} />
+          <Line x1="18.2" y1="5.8" x2="16.8" y2="7.2" {...sp} />
+          <Line x1="7.2" y1="16.8" x2="5.8" y2="18.2" {...sp} />
+        </>
+      );
+    case 'moon':
+      return (
+        <Path
+          d="M19.2 14.5A7.6 7.6 0 0 1 9.5 4.8a7.8 7.8 0 1 0 9.7 9.7z"
+          fill={fill}
+          fillOpacity={Math.max(fillOpacity, 0.14)}
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+      );
+    case 'expand':
+      return (
+        <>
+          <Path d="M14.5 4.8h4.7v4.7" {...sp} />
+          <Line x1="19" y1="5" x2="13.8" y2="10.2" {...sp} />
+          <Path d="M9.5 19.2H4.8v-4.7" {...sp} />
+          <Line x1="5" y1="19" x2="10.2" y2="13.8" {...sp} />
+        </>
+      );
+    case 'share':
+      return (
+        <>
+          <Path d="M12 4.2v10.2" {...sp} />
+          <Path d="M8.4 7.6L12 4l3.6 3.6" {...sp} />
+          <Path
+            d="M5.6 12.2v5.4a2.2 2.2 0 0 0 2.2 2.2h8.4a2.2 2.2 0 0 0 2.2-2.2v-5.4"
+            {...sp}
+          />
+        </>
+      );
+    case 'restore':
+      return (
+        <>
+          <Path d="M6.4 8.2A7.4 7.4 0 1 1 4.9 14.4" {...sp} />
+          <Path d="M5.4 4.6v4h4" {...sp} />
         </>
       );
     case 'paste':

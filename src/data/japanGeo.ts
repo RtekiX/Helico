@@ -101,6 +101,22 @@ function buildClosedPath(coords: [number, number][]): string {
   return `${d} Z`;
 }
 
+function buildOpenPath(coords: [number, number][]): string {
+  if (coords.length === 0) return '';
+  const pts = coords.map(([lon, lat]) => project(lon, lat));
+  if (pts.length === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i += 1) {
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const midX = Math.round(((curr[0] + next[0]) / 2) * 10) / 10;
+    const midY = Math.round(((curr[1] + next[1]) / 2) * 10) / 10;
+    d += ` Q ${curr[0]} ${curr[1]} ${midX} ${midY}`;
+  }
+  const last = pts[pts.length - 1];
+  return `${d} L ${last[0]} ${last[1]}`;
+}
+
 const HOKKAIDO_COORDS: [number, number][] = [
   [140.0, 41.5],
   [140.5, 42.1],
@@ -181,6 +197,72 @@ const KYUSHU_COORDS: [number, number][] = [
 const OKINAWA_INSET_PATH =
   'M 42 74 Q 44 68 50 61 Q 54 55 59 47 Q 62 42 66 38 Q 68 41 64 47 Q 58 55 54 63 Q 50 71 45 76 Z';
 
+const KOREA_COORDS: [number, number][] = [
+  [124.5, 40.0],
+  [126.2, 41.2],
+  [128.6, 41.8],
+  [130.5, 42.3],
+  [129.8, 40.6],
+  [128.2, 39.2],
+  [129.4, 37.8],
+  [129.5, 36.2],
+  [129.1, 35.1],
+  [127.8, 34.7],
+  [126.4, 34.5],
+  [126.2, 36.0],
+  [126.7, 37.1],
+  [125.7, 38.0],
+  [125.0, 39.1],
+];
+
+const CHINA_OCEAN_COAST_COORDS: [number, number][] = [
+  [125.2, 40.1],
+  [123.3, 39.4],
+  [121.5, 38.9],
+  [120.2, 39.8],
+  [118.0, 39.0],
+  [117.7, 38.2],
+  [119.5, 37.4],
+  [122.4, 37.4],
+  [121.6, 36.5],
+  [120.2, 35.9],
+  [119.3, 34.7],
+  [120.6, 33.4],
+  [121.9, 31.6],
+  [121.8, 30.8],
+  [121.0, 30.2],
+  [122.0, 29.8],
+  [121.6, 28.6],
+  [120.6, 27.3],
+  [119.7, 25.8],
+  [118.7, 24.7],
+  [116.8, 23.4],
+  [114.8, 22.7],
+  [114.1, 22.2],
+  [113.3, 22.1],
+  [111.5, 21.5],
+  [109.7, 20.8],
+  [108.0, 21.5],
+];
+
+const CHINA_COAST_COORDS: [number, number][] = [
+  [88.0, 52.0],
+  [130.0, 52.0],
+  ...CHINA_OCEAN_COAST_COORDS,
+  [88.0, 16.0],
+];
+
+const TAIWAN_COORDS: [number, number][] = [
+  [121.5, 25.3],
+  [121.9, 25.0],
+  [121.7, 23.9],
+  [121.2, 22.7],
+  [120.8, 21.9],
+  [120.2, 22.7],
+  [120.1, 23.7],
+  [120.6, 24.5],
+];
+
 export const JAPAN_ISLAND_PATHS = {
   hokkaido: buildClosedPath(HOKKAIDO_COORDS),
   honshu: buildClosedPath(HONSHU_COORDS),
@@ -188,6 +270,40 @@ export const JAPAN_ISLAND_PATHS = {
   kyushu: buildClosedPath(KYUSHU_COORDS),
   okinawa: OKINAWA_INSET_PATH,
 };
+
+export const EAST_ASIA_PATHS = {
+  korea: buildClosedPath(KOREA_COORDS),
+  chinaCoast: buildClosedPath(CHINA_COAST_COORDS),
+  chinaCoastLine: buildOpenPath(CHINA_OCEAN_COAST_COORDS),
+  taiwan: buildClosedPath(TAIWAN_COORDS),
+};
+
+export function computeDynamicMapViewBox(
+  pins: { geo: CityGeo | null }[]
+): string {
+  const geoPins = pins.map((p) => p.geo).filter((g): g is CityGeo => g !== null);
+  const hasOverseas = geoPins.some((g) => g.scope === 'overseas');
+  if (!hasOverseas) {
+    return '44 18 262 284';
+  }
+  let minX = 48;
+  let maxX = 302;
+  let minY = 20;
+  let maxY = 306;
+  for (const g of geoPins) {
+    if (g.x < minX) minX = g.x;
+    if (g.x > maxX) maxX = g.x;
+    if (g.y < minY) minY = g.y;
+    if (g.y > maxY) maxY = g.y;
+  }
+  const padX = 46;
+  const padY = 38;
+  const x0 = Math.round(minX - padX);
+  const y0 = Math.round(minY - padY);
+  const w = Math.round(maxX - minX + padX * 2);
+  const h = Math.round(maxY - minY + padY * 2);
+  return `${x0} ${y0} ${w} ${h}`;
+}
 
 export const OKINAWA_BRACKET_PATH = 'M 22 86 L 78 86 L 78 24';
 
@@ -244,6 +360,7 @@ function makeOverseasCity(
   lon: number,
   lat: number
 ): CityGeo {
+  const [px, py] = project(lon, lat);
   return {
     key,
     label,
@@ -252,8 +369,8 @@ function makeOverseasCity(
     countryCode,
     lat,
     lon,
-    x: 0,
-    y: 0,
+    x: px,
+    y: py,
     region: 'overseas',
     macroRegion: null,
     labelDx: 0,
@@ -687,8 +804,8 @@ export function aggregateMapData(
       const firstDate = trip[0].date;
       const lastDate = trip[trip.length - 1].date;
       const tripId = `${status}:${firstDate}:${clusterIdx}`;
-      const startMM = formatShortDate(firstDate).monthDay;
-      const endMM = formatShortDate(lastDate).monthDay;
+      const startMM = formatShortDate(firstDate).monthDay.replace(/\//g, '.');
+      const endMM = formatShortDate(lastDate).monthDay.replace(/\//g, '.');
       const dateRange = startMM === endMM ? startMM : `${startMM}–${endMM}`;
 
       const cityKeys: string[] = [];
@@ -764,7 +881,7 @@ export function aggregateMapData(
       const isMultiEvent = trip.length >= 2;
       const label = isMultiCity
         ? formatCitiesLabel(trip)
-        : `${cityLabels[0] ?? '日本'} ${trip.length}场`;
+        : `${cityLabels[0] ?? '日本'} ×${trip.length}`;
 
       allTrips.push({
         id: tripId,

@@ -24,7 +24,7 @@ import {
 } from '../../utils/date';
 import * as haptics from '../../utils/haptics';
 
-const WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEKDAY_HEADERS = ['月', '火', '水', '木', '金', '土', '日'];
 const SWIPE_THRESHOLD = 42;
 
 interface InlineCalendarProps {
@@ -114,7 +114,7 @@ export const InlineCalendar = React.memo(function InlineCalendar({
 
   return (
     <View style={styles.wrap}>
-      {/* Month header + swipe indicator dots */}
+      {/* Month header */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Pressable
@@ -140,7 +140,7 @@ export const InlineCalendar = React.memo(function InlineCalendar({
             style={styles.titlePill}
           >
             <Text style={styles.monthTitle}>
-              {`${viewYear}年 ${viewMonth}月`}
+              {`${viewYear}.${String(viewMonth).padStart(2, '0')}`}
             </Text>
             <AppIcon
               name={ymPickerOpen ? 'chevron-up' : 'chevron-down'}
@@ -158,12 +158,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
           >
             <AppIcon name="chevron-right" size={13} color={soraInk.cedarSlate} />
           </Pressable>
-        </View>
-
-        <View style={styles.pageDots}>
-          <View style={styles.dotIdle} />
-          <View style={styles.dotActive} />
-          <View style={styles.dotIdle} />
         </View>
       </View>
 
@@ -217,7 +211,7 @@ export const InlineCalendar = React.memo(function InlineCalendar({
                       isCurrent && styles.monthCellTextActive,
                     ]}
                   >
-                    {`${m}月`}
+                    {String(m).padStart(2, '0')}
                   </Text>
                 </Pressable>
               );
@@ -292,7 +286,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
             })}
           </View>
 
-          <Text style={styles.swipeHint}>左右滑动切换月份</Text>
         </View>
       )}
     </View>
@@ -346,24 +339,6 @@ const styles = StyleSheet.create({
     color: soraInk.cedarInk,
     fontVariant: ['tabular-nums'],
   },
-  pageDots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  dotIdle: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: soraCanvas.silverMetallic,
-    opacity: 0.55,
-  },
-  dotActive: {
-    width: 14,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: soraAccent.irisPrimary,
-  },
   weekRow: {
     flexDirection: 'row',
     marginBottom: 4,
@@ -376,11 +351,10 @@ const styles = StyleSheet.create({
     color: soraInk.cedarMist,
   },
   weekSat: {
-    color: '#5D7FAA',
+    color: '#4A7EC0',
   },
   weekSun: {
-    color: soraAccent.irisPrimary,
-    opacity: 0.78,
+    color: '#B85366',
   },
   grid: {
     flexDirection: 'row',

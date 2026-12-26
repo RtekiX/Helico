@@ -34,8 +34,7 @@ import {
   webInputReset,
 } from '../ui';
 import {
-  formatEventTimeDetail,
-  formatShortDate,
+  formatDotDateJp,
   getDaysUntil,
 } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
@@ -164,7 +163,6 @@ export function EventDetailModal({
   if (!activeEvent) return null;
 
   const category = CATEGORY_META[activeEvent.category];
-  const formatted = formatShortDate(activeEvent.date);
   const countdown = getDaysUntil(activeEvent.date);
   const isAttended = activeEvent.status === 'attended';
   const isFlight = activeEvent.category === 'flight';
@@ -173,11 +171,15 @@ export function EventDetailModal({
   const surface = resolveEventSurface(activeEvent);
   const showUserPhoto = surface.hasUserPhoto && !photoFailed;
 
-  const timeText = formatEventTimeDetail(
-    activeEvent.openTime,
-    activeEvent.startTime,
-    activeEvent.category
-  );
+  const timeText = [activeEvent.openTime, activeEvent.startTime]
+    .filter(Boolean)
+    .join(' → ');
+  const catIconName =
+    activeEvent.category === 'flight'
+      ? 'flight'
+      : activeEvent.category === 'pilgrimage'
+        ? 'pilgrimage'
+        : 'ticket';
   const locationText = [activeEvent.city, activeEvent.venue]
     .filter(Boolean)
     .join(' · ');
@@ -280,8 +282,8 @@ export function EventDetailModal({
         >
           <View style={styles.photoInner}>
             <View style={styles.photoTopBar}>
-              <View style={styles.catPill}>
-                <Text style={styles.catPillText}>{category.label}</Text>
+              <View style={styles.catOrb} accessibilityLabel={category.label}>
+                <AppIcon name={catIconName} size={14} color={soraInk.stageIvory} />
               </View>
 
               <View style={styles.topRightBtns}>
@@ -295,17 +297,14 @@ export function EventDetailModal({
                     onPress={() => onEdit(activeEvent)}
                   />
                 ) : null}
-                <Pressable
-                  accessibilityRole="button"
+                <GlassIconButton
+                  variant="dark"
+                  size={34}
+                  iconSize={15.5}
+                  icon="photo-plus"
                   accessibilityLabel="上传或更换封面"
                   onPress={handlePickCustomPhoto}
-                  style={styles.coverUploadPill}
-                >
-                  <AppIcon name="photo" size={13} color={soraInk.stageIvory} />
-                  <Text style={styles.coverUploadText}>
-                    {showUserPhoto ? '换封面' : '+ 封面'}
-                  </Text>
-                </Pressable>
+                />
                 <GlassIconButton
                   variant="dark"
                   size={34}
@@ -343,7 +342,7 @@ export function EventDetailModal({
                 <SoraStarMark size={20} color={soraAccent.irisLuminous} />
               ) : (
                 <Text style={styles.heroCountdown}>
-                  {countdown.diff === 0 ? '今日' : countdown.label}
+                  {countdown.diff === 0 ? 'D-0' : `D-${Math.max(0, countdown.diff)}`}
                 </Text>
               )}
             </View>
@@ -366,7 +365,7 @@ export function EventDetailModal({
             >
               <AppIcon name="calendar" size={16} color={soraInk.cedarMist} />
               <View style={styles.dateTextCol}>
-                <Text style={styles.rowValue}>{formatted.full}</Text>
+                <Text style={styles.rowValue}>{formatDotDateJp(activeEvent.date)}</Text>
                 {timeText ? (
                   <Text style={styles.timeSubValue}>{timeText}</Text>
                 ) : null}
@@ -554,7 +553,7 @@ export function EventDetailModal({
                 ]}
               >
                 <AppIcon name="ticket" size={16} color={soraInk.placeholder} />
-                <Text style={styles.ghostAddText}>+ 添加座位 / 整理番号</Text>
+                <AppIcon name="plus" size={12.5} color={soraInk.placeholder} />
               </Pressable>
             ) : null}
 
@@ -635,7 +634,7 @@ export function EventDetailModal({
                 ]}
               >
                 <AppIcon name="note" size={16} color={soraInk.placeholder} />
-                <Text style={styles.ghostAddText}>+ 添加备注</Text>
+                <AppIcon name="plus" size={12.5} color={soraInk.placeholder} />
               </Pressable>
             ) : null}
 
@@ -674,7 +673,8 @@ export function EventDetailModal({
                 variant="tonal"
                 size="lg"
                 icon="edit"
-                label="编辑"
+                accessibilityLabel="编辑"
+                label=""
                 onPress={() => onEdit(activeEvent)}
               />
               {activeEvent.externalUrl ? (
@@ -683,7 +683,8 @@ export function EventDetailModal({
                   size="lg"
                   fullWidth
                   icon="external-link"
-                  label="打开订单链接"
+                  accessibilityLabel="打开订单链接"
+                  label=""
                   onPress={() => void handleOpenExternalUrl()}
                 />
               ) : (
@@ -692,7 +693,8 @@ export function EventDetailModal({
                   size="lg"
                   fullWidth
                   icon="copy"
-                  label="复制航班号"
+                  accessibilityLabel="复制航班号"
+                  label=""
                   onPress={() => {
                     const code = activeEvent.flightNo || activeEvent.title;
                     void copyText(code).then((ok) =>
@@ -704,45 +706,51 @@ export function EventDetailModal({
             </>
           ) : isAttended ? (
             <>
-              <AppButton
-                variant="tonal"
-                size="lg"
-                label="移回计划"
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="移回计划"
                 onPress={() => onRestoreToUpcoming(activeEvent)}
-              />
-              <AppButton
-                variant="primary"
-                size="lg"
-                fullWidth
-                icon="edit"
-                label="编辑足迹"
+                style={styles.detailIconBtnTonal}
+              >
+                <AppIcon name="restore" size={16} color={soraInk.cedarSlate} />
+                <AppIcon name="calendar" size={15} color={soraInk.cedarSlate} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="编辑足迹"
                 onPress={() => onEditMemory(activeEvent)}
-              />
+                style={styles.detailIconBtnPrimary}
+              >
+                <AppIcon name="edit" size={17} color={soraInk.stageIvory} />
+              </Pressable>
             </>
           ) : (
             <>
-              <AppButton
-                variant="tonal"
-                size="lg"
-                icon="edit"
-                label="编辑"
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="编辑"
                 onPress={() => onEdit(activeEvent)}
-              />
-              <AppButton
-                variant="tonal"
-                size="lg"
-                icon="duplicate"
-                label="+ 次日"
+                style={styles.detailIconOrb}
+              >
+                <AppIcon name="edit" size={17} color={soraInk.cedarSlate} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="复制到次日"
                 onPress={() => onDuplicateNextDay(activeEvent)}
-              />
-              <AppButton
-                variant="primary"
-                size="lg"
-                fullWidth
-                icon="check-circle"
-                label="打卡"
+                style={styles.detailIconOrb}
+              >
+                <AppIcon name="duplicate" size={17} color={soraInk.cedarSlate} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="打卡"
                 onPress={() => onCheckIn(activeEvent)}
-              />
+                style={styles.detailIconBtnPrimary}
+              >
+                <AppIcon name="check" size={18} color={soraInk.stageIvory} />
+                <SoraStarMark size={13} color={soraAccent.irisLuminous} />
+              </Pressable>
             </>
           )}
         </View>
@@ -775,6 +783,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  catOrb: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(24, 29, 46, 0.44)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailIconOrb: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: soraCanvas.veilRecessed,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailIconBtnTonal: {
+    height: 48,
+    paddingHorizontal: 18,
+    borderRadius: 24,
+    backgroundColor: soraCanvas.veilRecessed,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  detailIconBtnPrimary: {
+    flex: 1,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: soraInk.cedarInk,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
   catPill: {
     paddingHorizontal: 10,

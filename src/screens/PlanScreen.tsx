@@ -28,7 +28,6 @@ import {
   GlassIconButton,
   SoraCard,
   SoraCoverFrame,
-  SoraDiamondRule,
   SoraSkyCanvas,
   SoraStarMark,
   soraAccent,
@@ -42,15 +41,12 @@ import {
 } from '../ui';
 import { JAPAN_ISLAND_PATHS, aggregateMapData } from '../data/japanGeo';
 import {
+  formatDotDateJp,
   getDaysUntil as getDaysUntilInfo,
   getJapanTodayString,
   parseDateParts,
 } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
-import {
-  formatFlightRouteUniversal,
-  formatShortWeekdayEn,
-} from '../utils/cityCodes';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
 import type { StatusDiscRect } from '../ui/StatusDisc';
@@ -74,26 +70,6 @@ interface PlanScreenProps {
   onGoToMemories?: () => void;
   onOpenYearReview?: () => void;
   onShowToast?: (msg: string) => void;
-}
-
-function formatDotDate(dateStr: string): string {
-  const p = parseDateParts(dateStr);
-  if (!p) return dateStr;
-  return `${p.year}.${String(p.month).padStart(2, '0')}.${String(p.day).padStart(2, '0')} ${formatShortWeekdayEn(dateStr)}`;
-}
-
-function getCityAirportCode(event: EventItem): string {
-  const hay = `${event.venue ?? ''} ${event.city}`;
-  if (/haneda|羽田/i.test(hay)) return 'HND';
-  if (/narita|成田/i.test(hay)) return 'NRT';
-  if (/大阪|osaka/i.test(hay)) return 'KIX';
-  if (/横滨|横浜|yokohama/i.test(hay)) return 'YOK';
-  if (/香港|hong kong/i.test(hay)) return 'HKG';
-  if (/首尔|seoul/i.test(hay)) return 'ICN';
-  if (/福冈|福岡|fukuoka/i.test(hay)) return 'FUK';
-  if (/名古屋|nagoya/i.test(hay)) return 'NGO';
-  if (/札幌|sapporo/i.test(hay)) return 'CTS';
-  return 'TYO';
 }
 
 function getDaysUntil(targetDate: string, _todayStr: string): number {
@@ -300,7 +276,7 @@ export function PlanScreen({
         >
           <View style={styles.topBar}>
             <Text style={styles.topEyebrowMono}>
-              {`${todayParts.year} · ${todayParts.month}月`}
+              {`${todayParts.year}.${String(todayParts.month).padStart(2, '0')}`}
             </Text>
             <GlassIconButton
               variant="light"
@@ -323,77 +299,45 @@ export function PlanScreen({
           </View>
 
           <View style={styles.state0Anchor}>
-            <View style={styles.state0EyebrowRow}>
-              <SoraStarMark
-                size={11}
-                color={soraAccent.irisPrimary}
-                centerColor={soraSemantics.amber.dot}
-              />
-              <Text style={styles.state0Eyebrow}>
-                {archiveSummary.shows > 0
-                  ? `${archiveSummary.year} · 已归档`
-                  : '新旅程'}
-              </Text>
-            </View>
-
-            <Text style={styles.state0Headline}>
-              {archiveSummary.shows > 0
-                ? '今年已归档\n记下下一场赴约'
-                : '留出下一场\n值得期待的晴空'}
-            </Text>
-
             {archiveSummary.shows > 0 ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={onGoToMemories}
-                style={noOutline}
-              >
-                <Text style={styles.state0Stat}>
-                  {`${archiveSummary.shows} 场现场 · ${archiveSummary.cities} 个城市`}
-                </Text>
-              </Pressable>
-            ) : null}
-
-            <View style={styles.state0Actions}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onAddPress}
+                accessibilityLabel="翻阅年度年鉴"
+                onPress={onOpenYearReview ?? onGoToMemories}
                 style={({ pressed }) => [
-                  styles.primaryBtn,
-                  pressed && styles.primaryBtnPressed,
+                  styles.state0ArchivePill,
+                  pressed && styles.rowPressed,
                 ]}
               >
-                <AppIcon name="plus" size={15} color={soraInk.stageIvory} />
-                <Text style={styles.primaryBtnText}>记下下一场</Text>
+                <Text style={styles.state0YearNum}>{archiveSummary.year}</Text>
+                <View style={styles.state0Dot} />
+                <View style={styles.state0StatPair}>
+                  <AppIcon name="ticket" size={13} color={soraAccent.irisPrimary} />
+                  <Text style={styles.state0StatNum}>{archiveSummary.shows}</Text>
+                </View>
+                <View style={styles.state0StatPair}>
+                  <AppIcon name="location" size={13} color={soraAccent.irisPrimary} />
+                  <Text style={styles.state0StatNum}>{archiveSummary.cities}</Text>
+                </View>
+                <AppIcon
+                  name="chevron-right"
+                  size={13}
+                  color={soraInk.cedarMist}
+                />
               </Pressable>
-
+            ) : (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="粘贴日程"
                 onPress={onQuickPastePress}
                 style={({ pressed }) => [
-                  styles.veilBtn,
-                  pressed && styles.pressed,
+                  styles.state0PasteOrb,
+                  pressed && styles.rowPressed,
                 ]}
               >
-                <AppIcon name="paste" size={14} color={soraInk.cedarInk} />
-                <Text style={styles.veilBtnText}>粘贴日程</Text>
+                <AppIcon name="paste" size={16} color={soraAccent.irisPrimary} />
               </Pressable>
-            </View>
-
-            {archiveSummary.shows > 0 && onOpenYearReview ? (
-              <>
-                <SoraDiamondRule style={styles.state0Rule} />
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={onOpenYearReview}
-                  style={styles.state0PosterLink}
-                >
-                  <Text style={styles.state0PosterLinkText}>
-                    {`翻阅 ${archiveSummary.year} 晴空海报 ↗`}
-                  </Text>
-                </Pressable>
-              </>
-            ) : null}
+            )}
           </View>
         </View>
       </SoraSkyCanvas>
@@ -407,7 +351,6 @@ export function PlanScreen({
   const isDuoState = restEvents.length === 1;
   const daysLeft = getDaysUntil(heroEvent.date, todayStr);
   const parsedHero = parseDisplayTitle(heroEvent.title);
-  const airportCode = getCityAirportCode(heroEvent);
   const hasHeroPhoto = Boolean(heroEvent.photoUri && !heroCoverFailed);
   const isCompactH = effectiveH <= 700;
   const heroHeight = isSingleState
@@ -460,27 +403,22 @@ export function PlanScreen({
             <Rect x="0" y="0" width="100%" height="100%" fill="url(#skyBloom)" />
             <Rect x="0" y="0" width="100%" height="100%" fill="url(#goldGlint)" />
           </Svg>
-          <View pointerEvents="none" style={styles.heroWatermarkWrap}>
-            <Text style={styles.heroCodeWatermark}>{airportCode}</Text>
-          </View>
           <View pointerEvents="none" style={styles.heroInnerFiligree} />
         </>
       ) : null}
 
-      <View style={styles.heroTopRow}>
-        <View style={styles.heroEyebrowRow}>
-          <SoraStarMark
-            size={11}
-            color={soraAccent.irisLuminous}
-            centerColor={soraSemantics.amber.dot}
-          />
-          <Text style={styles.heroEyebrow}>下一站</Text>
-        </View>
-      </View>
+      <View style={styles.heroTopRow} />
 
       <View style={styles.heroCenter}>
         {daysLeft === 0 ? (
-          <Text style={styles.heroTonight}>今夜开演</Text>
+          <View style={styles.todayStarRow}>
+            <SoraStarMark
+              size={26}
+              color={soraSemantics.amber.dot}
+              centerColor={soraInk.stageIvory}
+            />
+            <Text style={styles.heroTonight}>0</Text>
+          </View>
         ) : (
           <View style={styles.countdownRow}>
             <Text style={styles.countdownPrefix}>D-</Text>
@@ -521,7 +459,7 @@ export function PlanScreen({
           </Text>
         ) : null}
         <Text numberOfLines={1} style={styles.heroMetaMono}>
-          {[formatDotDate(heroEvent.date), heroEvent.venue || heroEvent.city]
+          {[formatDotDateJp(heroEvent.date), heroEvent.venue || heroEvent.city]
             .filter(Boolean)
             .join(' · ')}
         </Text>
@@ -548,10 +486,10 @@ export function PlanScreen({
           },
         ]}
       >
-        {/* Minimal Pure-Chinese Top Bar (<= 2 right orbs) */}
+        {/* Minimal Zero-Chrome Top Bar */}
         <View style={styles.topBar}>
           <Text style={styles.topEyebrowMono}>
-            {`${parseDateParts(heroEvent.date)?.year ?? todayParts.year} · ${isSingleState ? '下一站' : `${coreUpcoming.length} 场待去`}`}
+            {String(parseDateParts(heroEvent.date)?.year ?? todayParts.year)}
           </Text>
           <View style={styles.topOrbs}>
             {onOpenMap ? (
@@ -601,45 +539,47 @@ export function PlanScreen({
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={hasHeroPhoto ? '更换封面' : '添加封面'}
             hitSlop={8}
             onPress={() => void handlePickHeroCover()}
             style={({ pressed }) => [
-              styles.coverActionPill,
+              styles.coverActionOrb,
               styles.coverActionOverlay,
               pressed && styles.coverActionPillPressed,
             ]}
           >
-            <AppIcon name="photo" size={12} color={soraInk.stageIvory} />
-            <Text style={styles.coverActionText}>
-              {hasHeroPhoto ? '换封面' : '封面'}
-            </Text>
+            <AppIcon name="photo-plus" size={16} color={soraInk.stageIvory} />
           </Pressable>
         </View>
 
-        {/* Dual Sky-Veil Utility Bento (Venue + Flight) */}
+        {/* Dual Utility Bento: Raised Frosted Venue + Borderless Recessed Flight Well */}
         <View style={styles.utilityRow}>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={`打开地图 ${venueUtilityLabel}`}
             onPress={() => {
               haptics.selection();
               void openVenueInMaps(heroEvent.venue, heroEvent.city);
             }}
             style={styles.utilityCell}
           >
-            <SoraCard tone="veil" padding={14} radius={16} style={styles.utilityCard}>
-              <View style={styles.utilityEyebrowRow}>
-                <AppIcon name="location" size={11.5} color={soraInk.cedarMist} />
-                <Text style={styles.utilityEyebrow}>场馆</Text>
+            <SoraCard tone="veil" padding={14} radius={18} style={styles.utilityCard}>
+              <View style={styles.utilityTopIcons}>
+                <AppIcon name="location" size={15} color={soraInk.cedarInk} />
+                <AppIcon name="external-link" size={13.5} color={soraInk.cedarMist} />
               </View>
               <Text numberOfLines={1} style={styles.utilityTitle}>
                 {venueUtilityLabel}
               </Text>
-              <Text style={styles.utilityLink}>打开地图 ↗</Text>
+              <Text numberOfLines={1} style={styles.utilityCity}>
+                {heroEvent.city}
+              </Text>
             </SoraCard>
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={linkedFlight ? '查看航班' : '添加航班'}
             onPress={() => {
               haptics.selection();
               if (linkedFlight) {
@@ -650,33 +590,34 @@ export function PlanScreen({
             }}
             style={styles.utilityCell}
           >
-            <SoraCard tone="veil" padding={14} radius={16} style={styles.utilityCard}>
-              <View style={styles.utilityEyebrowRow}>
-                <AppIcon name="flight" size={11.5} color={soraInk.cedarMist} />
-                <Text style={styles.utilityEyebrow}>航班</Text>
+            {linkedFlight ? (
+              <SoraCard tone="veil" padding={14} radius={18} style={styles.utilityCard}>
+                <View style={styles.utilityTopIcons}>
+                  <AppIcon name="flight" size={15} color={soraAccent.irisPrimary} />
+                  <AppIcon name="chevron-right" size={13} color={soraInk.cedarMist} />
+                </View>
+                <Text numberOfLines={1} style={styles.utilityTitle}>
+                  {linkedFlight.flightNo || linkedFlight.title}
+                </Text>
+                <Text numberOfLines={1} style={styles.utilityCity}>
+                  {[linkedFlight.departure, linkedFlight.arrival]
+                    .filter(Boolean)
+                    .join(' → ')}
+                </Text>
+              </SoraCard>
+            ) : (
+              <View style={styles.flightEmptyWell}>
+                <AppIcon name="flight" size={21} color={soraInk.cedarSlate} />
+                <AppIcon name="plus" size={14} color={soraInk.cedarMist} />
               </View>
-              <Text numberOfLines={1} style={styles.utilityTitle}>
-                {linkedFlight
-                  ? linkedFlight.flightNo || linkedFlight.title
-                  : '关联往返航班'}
-              </Text>
-              <Text style={styles.utilitySub}>
-                {linkedFlight
-                  ? formatFlightRouteUniversal(
-                      linkedFlight.departure,
-                      linkedFlight.arrival
-                    ) || `${linkedFlight.departure ?? ''} → ${linkedFlight.arrival ?? ''}`
-                  : '+ 添加航段'}
-              </Text>
-            </SoraCard>
+            )}
           </Pressable>
         </View>
 
-        {/* Additional Upcoming Items (Hairline Editorial Ledger, ZERO white card stacks) */}
+        {/* Additional Upcoming Items (Zero-Chrome Hairline Editorial Ledger) */}
         {restWithoutLinkedFlight.length > 0 ? (
           <View style={styles.ledgerSection}>
             <View style={styles.ledgerHeader}>
-              <Text style={styles.ledgerHeaderTitle}>后续行程</Text>
               <View style={styles.ledgerHeaderLine} />
             </View>
             {restWithoutLinkedFlight.map((item) => {
@@ -698,7 +639,7 @@ export function PlanScreen({
                       {p ? String(p.day).padStart(2, '0') : '--'}
                     </Text>
                     <Text style={styles.ledgerMonth}>
-                      {p ? `${p.month}月` : ''}
+                      {p ? String(p.month).padStart(2, '0') : ''}
                     </Text>
                   </View>
                   <View style={styles.ledgerBody}>
@@ -716,19 +657,23 @@ export function PlanScreen({
           </View>
         ) : null}
 
-        {/* Slim Archive Glance Row */}
+        {/* Slim Zero-Chrome Archive Glance Row */}
         {archiveSummary.shows > 0 && onGoToMemories ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="查看历史足迹"
             onPress={onGoToMemories}
             style={({ pressed }) => [
               styles.archiveBar,
               pressed && styles.rowPressed,
             ]}
           >
-            <Text style={styles.archiveBarText}>
-              {`${archiveSummary.year} 已归档 · ${archiveSummary.shows} 场足迹`}
-            </Text>
+            <View style={styles.archiveBarLeft}>
+              <Text style={styles.archiveBarYear}>{archiveSummary.year}</Text>
+              <View style={styles.state0Dot} />
+              <AppIcon name="ticket" size={12.5} color={soraInk.cedarMist} />
+              <Text style={styles.archiveBarText}>{archiveSummary.shows}</Text>
+            </View>
             <AppIcon
               name="chevron-right"
               size={13}
@@ -797,87 +742,54 @@ const styles = StyleSheet.create({
     opacity: 0.96,
   },
   state0Anchor: {
-    paddingHorizontal: 28,
-    gap: 10,
-  },
-  state0EyebrowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  state0Eyebrow: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 11.5,
-    letterSpacing: 1.6,
-    color: soraInk.cedarSlate,
-  },
-  state0Headline: {
-    fontFamily: soraFonts.uiRegular,
-    fontSize: 28,
-    lineHeight: 38,
-    color: soraInk.cedarInk,
-    letterSpacing: 0.2,
-  },
-  state0Stat: {
-    fontFamily: soraFonts.monoRegular,
-    fontSize: 12.5,
-    color: soraInk.cedarSlate,
-    fontVariant: ['tabular-nums'],
-  },
-  state0Actions: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 14,
-  },
-  primaryBtn: {
-    height: 46,
     paddingHorizontal: 22,
-    borderRadius: soraRadii.pill,
-    backgroundColor: soraInk.cedarInk,
-    flexDirection: 'row',
-    gap: 6,
     alignItems: 'center',
-    justifyContent: 'center',
-    ...soraShadows.dock,
+  },
+  state0ArchivePill: {
+    width: '100%',
+    height: 52,
+    borderRadius: soraRadii.module,
+    backgroundColor: soraCanvas.veilSurface,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    ...soraShadows.veilCard,
     ...noOutline,
   },
-  primaryBtnPressed: {
-    backgroundColor: soraAccent.cedarActionPressed,
+  state0YearNum: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 13.5,
+    color: soraInk.cedarInk,
+    fontVariant: ['tabular-nums'],
   },
-  primaryBtnText: {
-    fontFamily: soraFonts.uiSemiBold,
-    fontSize: 14.5,
-    color: soraInk.stageIvory,
+  state0Dot: {
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: soraCanvas.silverMetallic,
   },
-  veilBtn: {
-    height: 46,
-    paddingHorizontal: 20,
-    borderRadius: soraRadii.pill,
-    backgroundColor: soraCanvas.veilSurface,
+  state0StatPair: {
     flexDirection: 'row',
-    gap: 6,
+    alignItems: 'center',
+    gap: 4.5,
+  },
+  state0StatNum: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 13,
+    color: soraInk.cedarSlate,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 0,
+  },
+  state0PasteOrb: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: soraCanvas.veilSurface,
     alignItems: 'center',
     justifyContent: 'center',
     ...soraShadows.veilCard,
     ...noOutline,
-  },
-  veilBtnText: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 14,
-    color: soraInk.cedarInk,
-  },
-  state0Rule: {
-    marginTop: 16,
-  },
-  state0PosterLink: {
-    alignSelf: 'center',
-    paddingVertical: 6,
-    ...noOutline,
-  },
-  state0PosterLinkText: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 12.5,
-    color: soraAccent.irisPrimary,
   },
   // State 1 & N
   scrollContent: {
@@ -942,15 +854,19 @@ const styles = StyleSheet.create({
     letterSpacing: 1.6,
     color: soraInk.stageSecondary,
   },
-  coverActionPill: {
-    flexDirection: 'row',
+  coverActionOrb: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: soraRadii.pill,
+    justifyContent: 'center',
     backgroundColor: soraTwilight.mistButton,
     ...noOutline,
+  },
+  todayStarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   coverActionOverlay: {
     position: 'absolute',
@@ -979,7 +895,7 @@ const styles = StyleSheet.create({
   },
   countdownPrefix: {
     position: 'absolute',
-    left: -34,
+    left: -27,
     bottom: 18,
     fontFamily: soraFonts.monoMedium,
     fontSize: 20,
@@ -1062,35 +978,35 @@ const styles = StyleSheet.create({
     ...noOutline,
   },
   utilityCard: {
-    gap: 4,
+    gap: 5,
+    minHeight: 92,
+    justifyContent: 'space-between',
   },
-  utilityEyebrowRow: {
+  utilityTopIcons: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-  },
-  utilityEyebrow: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 10.5,
-    letterSpacing: 0.8,
-    color: soraInk.cedarMist,
+    justifyContent: 'space-between',
+    marginBottom: 4,
   },
   utilityTitle: {
     fontFamily: soraFonts.uiSemiBold,
-    fontSize: 14,
+    fontSize: 14.5,
     color: soraInk.cedarInk,
   },
-  utilityLink: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 11.5,
-    color: soraAccent.irisPrimary,
-    marginTop: 2,
-  },
-  utilitySub: {
+  utilityCity: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 11.5,
-    color: soraInk.cedarSlate,
-    marginTop: 2,
+    fontSize: 12,
+    color: soraInk.cedarMist,
+  },
+  flightEmptyWell: {
+    flex: 1,
+    minHeight: 92,
+    borderRadius: 18,
+    backgroundColor: '#EAF1FA',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
   ledgerSection: {
     marginHorizontal: 18,
@@ -1172,10 +1088,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     ...noOutline,
   },
+  archiveBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  archiveBarYear: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 12.5,
+    color: soraInk.cedarInk,
+    fontVariant: ['tabular-nums'],
+  },
   archiveBarText: {
-    fontFamily: soraFonts.uiMedium,
+    fontFamily: soraFonts.monoRegular,
     fontSize: 12.5,
     color: soraInk.cedarSlate,
+    fontVariant: ['tabular-nums'],
   },
   pressed: {
     opacity: 0.78,

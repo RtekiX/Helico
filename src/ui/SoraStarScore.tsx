@@ -15,6 +15,8 @@ interface SoraStarScoreProps {
   runMonths?: number[];
   /** 1-indexed peak month(s) */
   peakMonths?: number[];
+  /** Optional whisper badge rendered beside the tallest peak star (e.g. `×3`) */
+  peakBadge?: string;
   dark?: boolean;
   compact?: boolean;
 }
@@ -28,6 +30,7 @@ export function SoraStarScore({
   monthlyCounts,
   runMonths = [],
   peakMonths = [],
+  peakBadge,
   dark = false,
   compact = false,
 }: SoraStarScoreProps) {
@@ -36,7 +39,7 @@ export function SoraStarScore({
   const maxDots = Math.min(5, Math.max(3, ...monthlyCounts, 1));
   const dotSize = compact ? 5 : 6;
   const stepGap = compact ? 4 : 5;
-  const trackHeight = maxDots * dotSize + (maxDots - 1) * stepGap + 6;
+  const trackHeight = maxDots * dotSize + (maxDots - 1) * stepGap + 14;
 
   const accent = dark ? soraAccent.irisLuminous : soraAccent.irisPrimary;
   const activeDot = dark ? 'rgba(232, 241, 252, 0.86)' : soraInk.cedarSlate;
@@ -72,6 +75,17 @@ export function SoraStarScore({
                 />
               ) : (
                 <View style={styles.stackWrap}>
+                  {isPeak && peakBadge ? (
+                    <Text
+                      style={[
+                        styles.peakBadge,
+                        { color: soraInk.cedarMist },
+                        dark && { color: soraInk.stageTertiary },
+                      ]}
+                    >
+                      {peakBadge}
+                    </Text>
+                  ) : null}
                   {isRun && renderedDots >= 2 ? (
                     <View
                       style={[
@@ -167,6 +181,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-end',
     position: 'relative',
+  },
+  peakBadge: {
+    position: 'absolute',
+    top: -13,
+    left: -10,
+    right: -10,
+    textAlign: 'center',
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 9.5,
+    fontVariant: ['tabular-nums'],
   },
   thread: {
     position: 'absolute',

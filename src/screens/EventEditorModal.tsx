@@ -27,6 +27,7 @@ import {
 } from '../ui';
 import {
   addDaysToDate,
+  formatDotDateJp,
   formatEventTimeDetail,
   getJapanTodayString,
   isValidTimeString,
@@ -62,12 +63,14 @@ export type ActiveDial =
 
 type EditorSection = 'date' | 'time' | 'note' | null;
 
-const COMPOSER_CATEGORIES: { key: EventCategory; label: string }[] = [
-  { key: 'live', label: 'Live' },
-  { key: 'expo', label: '展会' },
-  { key: 'exhibition', label: '展览' },
-  { key: 'pilgrimage', label: '巡礼' },
-  { key: 'flight', label: '航班' },
+const COMPOSER_MODES: {
+  key: 'live' | 'flight' | 'pilgrimage';
+  icon: 'ticket' | 'flight' | 'pilgrimage';
+  a11y: string;
+}[] = [
+  { key: 'live', icon: 'ticket', a11y: '活动现场' },
+  { key: 'flight', icon: 'flight', a11y: '航班' },
+  { key: 'pilgrimage', icon: 'pilgrimage', a11y: '漫游观光' },
 ];
 
 interface DraftState {
@@ -105,16 +108,6 @@ interface EventEditorModalProps {
   onClose: () => void;
   onSave: (input: EventInput, existingId?: string) => void;
   onDelete: (eventId: string) => void;
-}
-
-function formatDotDate(dateStr: string): string {
-  const p = parseDateParts(dateStr);
-  if (!p) return dateStr;
-  const d = new Date(Date.UTC(p.year, p.month - 1, p.day));
-  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  const mm = String(p.month).padStart(2, '0');
-  const dd = String(p.day).padStart(2, '0');
-  return `${p.year}.${mm}.${dd} ${weekdays[d.getUTCDay()]}`;
 }
 
 export function EventEditorModal({
@@ -549,7 +542,7 @@ export function EventEditorModal({
       maxHeight="92%"
       zIndex={40}
     >
-      {/* Pure solid header — zero translucent ghost bleed */}
+      {/* Pure Zero-Chrome Composer Header: [×]   [🎟 | ✈ | 🧭]   [📋] */}
       <View style={styles.header}>
         <GlassIconButton
           variant="tonal"
@@ -560,20 +553,54 @@ export function EventEditorModal({
           accessibilityLabel="取消"
           onPress={handleCloseAttempt}
         />
-        <Text style={styles.headerTitle}>
-          {editingEvent ? '编辑行程' : '新赴约'}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
+
+        <View style={styles.modeSeg}>
+          {COMPOSER_MODES.map((m) => {
+            const active =
+              m.key === 'flight'
+                ? category === 'flight'
+                : m.key === 'pilgrimage'
+                  ? category === 'pilgrimage'
+                  : category !== 'flight' && category !== 'pilgrimage';
+            return (
+              <Pressable
+                key={m.key}
+                accessibilityRole="button"
+                accessibilityLabel={m.a11y}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  haptics.selection();
+                  setDirty(true);
+                  if (m.key === 'live') {
+                    setCategory((prev) =>
+                      prev === 'flight' || prev === 'pilgrimage' ? 'live' : prev
+                    );
+                  } else {
+                    setCategory(m.key);
+                  }
+                }}
+                style={[styles.modeSegBtn, active && styles.modeSegBtnActive]}
+              >
+                <AppIcon
+                  name={m.icon}
+                  size={15.5}
+                  color={active ? soraInk.stageIvory : soraInk.cedarSlate}
+                  active={active}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <GlassIconButton
+          variant="tonal"
+          size={34}
+          iconSize={15}
+          icon="paste"
+          iconColor={soraAccent.irisPrimary}
+          accessibilityLabel="粘贴识别"
           onPress={() => void handleHeaderPaste()}
-          style={({ pressed }) => [
-            styles.pastePill,
-            pressed && styles.pressed,
-          ]}
-        >
-          <AppIcon name="paste" size={12.5} color={soraAccent.irisPrimary} />
-          <Text style={styles.pastePillText}>粘贴识别</Text>
-        </Pressable>
+        />
       </View>
 
       <ScrollView
@@ -645,6 +672,7 @@ export function EventEditorModal({
           ) : (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="添加封面"
               onPress={() => void handlePickPhoto()}
               style={({ pressed }) => [
                 styles.dropzone,
@@ -652,22 +680,20 @@ export function EventEditorModal({
               ]}
             >
               <AppIcon
-                name="photo"
-                size={18}
+                name="photo-plus"
+                size={21}
                 color={soraAccent.irisPrimary}
               />
-              <View style={styles.dropzoneTextCol}>
-                <Text style={styles.dropzoneTitle}>添加封面</Text>
-                <Text style={styles.dropzoneHint}>选填 · 留空自动生成星纱封面</Text>
-              </View>
             </Pressable>
           )
         ) : null}
 
-        {/* Borderless Title Input + 5 Clean Non-Clipped Categories */}
+        {/* Borderless Title Input (universal quiet pen icon + minimal dots) */}
         <View style={styles.titleBlock}>
+          <AppIcon name="edit" size={15} color={soraInk.cedarMist} />
           <TextInput
             value={title}
+            accessibilityLabel={isFlight ? '航班名称' : '活动名称'}
             onChangeText={(val) => {
               setDirty(true);
               if (errorMsg) setErrorMsg('');
@@ -676,51 +702,18 @@ export function EventEditorModal({
               }
               setTitle(val);
             }}
-            placeholder={isFlight ? '航班名称' : '活动名称'}
+            placeholder="···"
             placeholderTextColor={soraInk.placeholder}
-            style={[styles.titleInput, webInputReset]}
+            style={[styles.titleInput, { flex: 1 }, webInputReset]}
           />
-
-          <View style={styles.catRow}>
-            {COMPOSER_CATEGORIES.map((c) => {
-              const active = category === c.key;
-              return (
-                <Pressable
-                  key={c.key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => {
-                    haptics.selection();
-                    setDirty(true);
-                    setCategory(c.key);
-                  }}
-                  style={[styles.catPill, active && styles.catPillActive]}
-                >
-                  <AppIcon
-                    name={c.key}
-                    size={12.5}
-                    color={active ? soraInk.stageIvory : soraInk.cedarSlate}
-                    active={active}
-                  />
-                  <Text
-                    style={[
-                      styles.catText,
-                      active && styles.catTextActive,
-                    ]}
-                  >
-                    {c.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
         </View>
 
-        {/* Date Row + Swipeable Month Calendar (sibling Pressables — zero nested <button>!) */}
+        {/* Date Row + Swipeable Seven-Luminaries Calendar */}
         <View style={styles.rowGroup}>
           <View style={styles.hairlineRow}>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="选择日期"
               onPress={() => {
                 haptics.selection();
                 setActiveSection((prev) => (prev === 'date' ? null : 'date'));
@@ -728,13 +721,13 @@ export function EventEditorModal({
               style={styles.dateRowMain}
             >
               <View style={styles.rowLabelGroup}>
-                <AppIcon name="calendar" size={14} color={soraInk.cedarMist} />
-                <Text style={styles.rowLabel}>日期</Text>
+                <AppIcon name="calendar" size={15} color={soraInk.cedarMist} />
+                <Text style={styles.rowMonoVal}>{formatDotDateJp(date)}</Text>
               </View>
-              <Text style={styles.rowMonoVal}>{formatDotDate(date)}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="选择时间"
               hitSlop={6}
               onPress={() => {
                 haptics.selection();
@@ -745,13 +738,22 @@ export function EventEditorModal({
                 (startTime || openTime) && styles.timeChipFilled,
               ]}
             >
+              <AppIcon
+                name="clock"
+                size={12.5}
+                color={
+                  startTime || openTime
+                    ? soraAccent.irisPrimary
+                    : soraInk.cedarSlate
+                }
+              />
               <Text
                 style={[
                   styles.timeChipText,
                   (startTime || openTime) && styles.timeChipTextFilled,
                 ]}
               >
-                {startTime || openTime ? timeSummary : '+ 时间'}
+                {startTime || openTime ? timeSummary : '+'}
               </Text>
             </Pressable>
           </View>
@@ -969,15 +971,14 @@ export function EventEditorModal({
             style={styles.hairlineRow}
           >
             <View style={styles.rowLabelGroup}>
-              <AppIcon name="note" size={14} color={soraInk.cedarMist} />
-              <Text style={styles.rowLabel}>备忘</Text>
+              <AppIcon name="note" size={15} color={soraInk.cedarMist} />
             </View>
             <Text style={styles.noteSummary} numberOfLines={1}>
               {seatInfo || externalUrl || note
-                ? [seatInfo, externalUrl ? '含链接' : null, note ? '已填备注' : null]
+                ? [seatInfo, externalUrl ? '↗' : null, note ? '···' : null]
                     .filter(Boolean)
                     .join(' · ')
-                : '选填 ›'}
+                : '›'}
             </Text>
           </Pressable>
 
@@ -1047,14 +1048,14 @@ export function EventEditorModal({
       >
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="保存行程"
           onPress={handleSave}
           style={({ pressed }) => [
             styles.saveBtn,
             pressed && styles.saveBtnPressed,
           ]}
         >
-          <AppIcon name="check" size={16} color={soraInk.stageIvory} />
-          <Text style={styles.saveBtnText}>保存行程</Text>
+          <AppIcon name="check" size={20} color={soraInk.stageIvory} />
         </Pressable>
       </View>
     </BottomSheet>
@@ -1086,20 +1087,24 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     pointerEvents: 'none',
   },
-  pastePill: {
+  modeSeg: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    backgroundColor: soraCanvas.veilRecessed,
     borderRadius: soraRadii.pill,
-    backgroundColor: soraAccent.irisWash,
+    padding: 3,
+    gap: 2,
+  },
+  modeSegBtn: {
+    width: 42,
+    height: 30,
+    borderRadius: soraRadii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
     ...noOutline,
   },
-  pastePillText: {
-    fontFamily: soraFonts.uiSemiBold,
-    fontSize: 12,
-    color: soraAccent.irisPrimary,
+  modeSegBtnActive: {
+    backgroundColor: soraInk.cedarInk,
   },
   pressed: {
     opacity: 0.78,
@@ -1206,7 +1211,9 @@ const styles = StyleSheet.create({
     color: soraInk.stageIvory,
   },
   titleBlock: {
-    gap: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   titleInput: {
     fontFamily: soraFonts.displaySemiBold,
@@ -1287,9 +1294,12 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   timeChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
     backgroundColor: soraCanvas.recessedSoft,
   },
   timeChipFilled: {

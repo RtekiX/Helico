@@ -216,3 +216,27 @@
     - **`design-critic`（5 条无界器物品味铁律 + 5 秒马赛克）**：**PASS**。
     - **`qa-engineer`（`390×844` + `360×640` 双视口）**：**PASS**。
 - **回滚命令**：`git checkout -b rollback-v3.1.0 v3.1.0-product-craft` 或 `git revert HEAD`。
+
+---
+
+## `v5.0.0-silent-craft` — 「空織 · 无言之器」真·去文本表意、日本七曜与动态东亚版图（5-Way PASS · Intl 9.6 · Poster 9.7 · Beta 9.7）
+- **核心立意**：彻底回归「去语言的本质是去文本」：数据归数据（用户输入的演出名、场馆、城市原名与航站楼原样诚实呈现），界面归器物（零硬编码三字码、零 `SHOWS/CITIES/STREAK` 英文 UI 壳层、零多余中文标签与量词），以国际通用符号、日本七曜 **`月火水木金土日`** 与动态东亚海图完成跨语种无障碍表意。
+- **可复用经验沉淀**：
+  - 新增 [SILENT_CRAFT_PLAYBOOK.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/SILENT_CRAFT_PLAYBOOK.md)（沉淀数据≠界面、去字化分级、反神秘主义黑名单、七曜色彩语法、动态海岸线与反腐化协作规程），并在 [DESIGN_SYSTEM_V7_SORAORI.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/DESIGN_SYSTEM_V7_SORAORI.md) 与 [TEAM_FLOW.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/TEAM_FLOW.md) 建立交叉索引。
+- **核心改动**：
+  - **彻底移除硬编码三字码**（删除 `src/utils/cityCodes.ts`）：全站移除 `TYO/OSA/YOK/SEL/HKG`、伪造的机场码与强制航站楼改写，未来任意新增城市均无缝自适应。
+  - **日本七曜 `月火水木金土日`**（[date.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/date.ts)、[InlineCalendar.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/composer/InlineCalendar.tsx)、[MemoriesScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/MemoriesScreen.tsx)、[PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)）：无括号呈现，交互日历与足迹页施以微色分色（`土 #4A7EC0` / `日 #B85366`），主角海报与年度海报保持纯单色印刷质感。
+  - **动态东亚海岸线与柔化淡出**（[japanGeo.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/japanGeo.ts)、[JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)、[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)、[posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts)）：新增 `EAST_ASIA_PATHS`（含开放海岸线 `chinaCoastLine`）与 `computeDynamicMapViewBox`（纯日本自动紧凑构图、含首尔/香港自动扩展东亚全览）；以定向渐变将大陆西/北边缘柔和消融融入天色，彻底消除硬切直角边界；晴空海报升级为 `#DFEAF6` 瓷器蓝灰浮雕陆地；全局地图聚落圆泡与字号随缩放自适应，筛选胶囊去“场”与“/”统一为 `东京 ×3 · 10.10–10.12`。
+  - **极简去字界面与单流年鉴体验**（[PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)、[EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)、[EventDetailModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventDetailModal.tsx)、[SoraStarScore.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/SoraStarScore.tsx)、[AppIcon.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/AppIcon.tsx)）：
+    - 首页 State 1 去除水印与多余词标，锁紧 `D-39` 光学居中，`2027.02.03 水 · Zepp Haneda`，配无边框凹槽 `[✈ +]` 航班井。
+    - 新建表单精简为 3 枚主图标模式 `[🎟 | ✈ | 🧭]`、静默笔图标 + `···` 输入框、去冗余圆点的七曜月历与宽黑 `[✓]` 保存键。
+    - 巡礼年鉴移除顶部 `[年鉴 | 海报]` 双切栏与黑底 KPI 盒，开放晴空 `2026` + 星谱峰值 `×3` 居中微标 + 双零标题高光卡，底部重构为真实微缩演出目录海报入口卡（含 `'26` 印章、`[↗]` 跳转角标与前三场真实时间线）。
+    - 无言之器长海报（星夜 / 晴空双版）及 `1080px` PNG 导出实现零中英文 UI 壳层、零硬编码三字码、单色七曜、紧凑底栏 `[☀|☾] [❐] [⤓]`。
+- **质量门禁与五方盲测签收**：
+  - `TSC=0`、`LINT=0`（0 errors / 0 warnings）、`SUITE=0`、`BUILD=0`、`ConsoleErrors=0`、`FailedRequests=0`，Expo Go 兼容。
+  - 五方闸门全绿：
+    - **`qa-engineer`**：**PASS**（零 P0/P1、隐私字段零泄漏）。
+    - **`intl-blind-tester`**：**`9.6 / 10` PASS**（海报美术馆质感 **`9.7 / 10`**）。
+    - **`beta-user`**：**`9.7 / 10` PASS**。
+    - **`design-critic`**：**PASS**（零阻断缺陷）。
+- **回滚命令**：`git checkout -b rollback-v4.0.0 v4.0.0-borderless-craft` 或 `git revert HEAD`。

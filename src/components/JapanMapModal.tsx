@@ -11,10 +11,12 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, {
   Circle,
+  Defs,
   G,
-  Line,
+  LinearGradient as SvgLinearGradient,
   Path,
   Rect,
+  Stop,
   Text as SvgText,
 } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,13 +24,14 @@ import { EventItem } from '../types/event';
 import { CATEGORY_META } from '../data/seed';
 import {
   CityPinAggregate,
+  EAST_ASIA_PATHS,
   IslandKey,
   JAPAN_ISLAND_PATHS,
   MAP_VIEW_BOXES,
   MapFilterScope,
   MapRegionKey,
   MapTripLensItem,
-  OKINAWA_BRACKET_PATH,
+  computeDynamicMapViewBox,
   aggregateMapData,
 } from '../data/japanGeo';
 import {
@@ -44,20 +47,25 @@ import {
   shadows,
   spacing,
 } from '../ui';
-import { formatShortDate, parseDateParts } from '../utils/date';
-import { getCityCode } from '../utils/cityCodes';
+import {
+  formatWeekdayJp,
+  getWeekdayKind,
+  parseDateParts,
+} from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
 import { BottomSheet } from './motion/BottomSheet';
 
-const SCOPE_OPTIONS: { key: MapFilterScope; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'attended', label: '足迹' },
-  { key: 'upcoming', label: '计划' },
+const SCOPE_OPTIONS: {
+  key: MapFilterScope;
+  icon: 'all' | 'memories' | 'plan';
+  a11y: string;
+}[] = [
+  { key: 'all', icon: 'all', a11y: '全部' },
+  { key: 'attended', icon: 'memories', a11y: '已打卡足迹' },
+  { key: 'upcoming', icon: 'plan', a11y: '待赴约计划' },
 ];
-
-const REGION_OPTIONS: MapRegionKey[] = ['all', 'kanto', 'kansai'];
 
 interface JapanMapModalProps {
   visible: boolean;
@@ -200,8 +208,30 @@ export function JapanMapModal({
     return `D${offset + 1}`;
   };
 
-  const viewConfig = MAP_VIEW_BOXES[region];
-  const invZoom = 1 / viewConfig.zoom;
+  const allGeoPins = useMemo(
+    () => [...mapData.mappedPins, ...mapData.overseasPins],
+    [mapData.mappedPins, mapData.overseasPins]
+  );
+
+  const dynamicAllViewBox = useMemo(
+    () => computeDynamicMapViewBox(allGeoPins),
+    [allGeoPins]
+  );
+
+  const viewConfig = useMemo(
+    () =>
+      region === 'all'
+        ? { ...MAP_VIEW_BOXES.all, viewBox: dynamicAllViewBox }
+        : MAP_VIEW_BOXES[region],
+    [dynamicAllViewBox, region]
+  );
+  const invZoom =
+    region === 'all'
+      ? Math.max(
+          1,
+          Number(dynamicAllViewBox.split(' ')[2]) / 340
+        )
+      : 1 / viewConfig.zoom;
 
   const projectToSvgBox = (svgX: number, svgY: number) => {
     if (svgBox.width <= 0 || svgBox.height <= 0) return null;
@@ -226,7 +256,7 @@ export function JapanMapModal({
   );
 
   const visiblePins = useMemo(() => {
-    return mapData.mappedPins.filter((pin) => {
+    return allGeoPins.filter((pin) => {
       if (!pin.geo) return false;
       if (selectedTrip) {
         if (region === 'all') return true;
@@ -243,7 +273,7 @@ export function JapanMapModal({
       }
       return pin.geo.region === region;
     });
-  }, [clusterRegions, mapData.mappedPins, region, selectedTrip]);
+  }, [allGeoPins, clusterRegions, region, selectedTrip]);
 
   const handleSelectTrip = (trip: MapTripLensItem) => {
     haptics.selection();
@@ -312,34 +342,6 @@ export function JapanMapModal({
     return mapData.tripArcs;
   }, [activeArcSet, mapData.allTripArcs, mapData.tripArcs, selectedTrip]);
 
-  // Pure truthful copy — NO fake chained 7,349 km mileage!
-  const subtitleText = useMemo(() => {
-    if (mapData.litCities === 0) return '点亮你的下一座城市';
-    const parts: string[] = [];
-    if (yearFilter) parts.push(`${yearFilter} 年`);
-    const hasSight = mapData.pins.some((p) =>
-      p.events.some(
-        (e) =>
-          e.category === 'pilgrimage' &&
-          /(?:観光|观光|东大寺|兴福寺|東大寺|興福寺)/i.test(`${e.title} ${e.venue ?? ''}`)
-      )
-    );
-    if (mapData.overseasCityCount > 0) {
-      parts.push(
-        `已点亮 ${mapData.litCities} 个城市（日本 ${mapData.japanCityCount} · 海外 ${mapData.overseasCityCount}${hasSight ? ' · 含观光' : ''}）`
-      );
-    } else {
-      parts.push(`已点亮 ${mapData.litCities} 个城市`);
-    }
-    return parts.join(' · ');
-  }, [
-    mapData.japanCityCount,
-    mapData.litCities,
-    mapData.overseasCityCount,
-    mapData.pins,
-    yearFilter,
-  ]);
-
   const handleNavigate = async (event: EventItem) => {
     haptics.selection();
     const ok = await openVenueInMaps(event.venue, event.city);
@@ -371,12 +373,13 @@ export function JapanMapModal({
       zIndex={zIndex}
     >
       <View style={styles.container}>
+        {/* Zero-Chrome Map Header: [📍 6]   [⊞ | 🔖 | 📅]   [×] */}
         <View style={styles.header}>
-          <View style={styles.headerText}>
-            <Text style={styles.title}>足迹版图</Text>
-            <Text style={styles.subtitle}>{subtitleText}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={styles.headerLeftGroup}>
+            <View style={styles.headerPinStat}>
+              <AppIcon name="location" size={14} color={soraAccent.irisPrimary} />
+              <Text style={styles.headerPinNum}>{mapData.litCities}</Text>
+            </View>
             {yearFilter && onClearYearFilter ? (
               <Pressable
                 accessibilityRole="button"
@@ -389,33 +392,10 @@ export function JapanMapModal({
               >
                 <Text style={styles.headerPillText}>{`${yearFilter} ×`}</Text>
               </Pressable>
-            ) : onOpenYearReview && filter === 'attended' ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="查看年度年鉴"
-                onPress={() => {
-                  haptics.selection();
-                  onOpenYearReview();
-                }}
-                style={styles.headerPill}
-              >
-                <Text style={styles.headerPillText}>年鉴 ›</Text>
-              </Pressable>
             ) : null}
-            <GlassIconButton
-              variant="tonal"
-              size={34}
-              iconSize={16}
-              icon="close"
-              iconColor={soraInk.cedarSlate}
-              accessibilityLabel="关闭地图"
-              onPress={onClose}
-            />
           </View>
-        </View>
 
-        <View style={styles.segmentWrap}>
-          <View style={styles.segmentTrack}>
+          <View style={styles.scopeIconTrack}>
             <View
               pointerEvents="none"
               style={{
@@ -453,25 +433,36 @@ export function JapanMapModal({
                 <Pressable
                   key={opt.key}
                   accessibilityRole="button"
+                  accessibilityLabel={opt.a11y}
                   accessibilityState={{ selected: active }}
                   onPress={() => {
                     haptics.selection();
                     setFilter(opt.key);
                   }}
-                  style={styles.segmentBtn}
+                  style={styles.scopeIconBtn}
                 >
-                  <Text
-                    style={[
-                      styles.segmentLabel,
-                      active && styles.segmentLabelActive,
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
+                  <AppIcon
+                    name={opt.icon}
+                    size={15}
+                    color={
+                      active ? soraInk.cedarInk : soraInk.cedarMist
+                    }
+                    active={active}
+                  />
                 </Pressable>
               );
             })}
           </View>
+
+          <GlassIconButton
+            variant="tonal"
+            size={34}
+            iconSize={16}
+            icon="close"
+            iconColor={soraInk.cedarSlate}
+            accessibilityLabel="关闭地图"
+            onPress={onClose}
+          />
         </View>
 
         <ScrollView
@@ -487,52 +478,19 @@ export function JapanMapModal({
             end={{ x: 0.9, y: 1 }}
             style={styles.mapCard}
           >
-            <View style={styles.regionRow}>
-              <View style={styles.legendRow}>
-                <View style={styles.legendItem}>
-                  <View
-                    style={[
-                      styles.legendDot,
-                      { backgroundColor: soraAccent.irisPrimary },
-                    ]}
-                  />
-                  <Text style={styles.legendText}>足迹</Text>
-                </View>
-                <View style={styles.legendItem}>
-                  <View style={styles.legendHollowDot} />
-                  <Text style={styles.legendText}>计划</Text>
-                </View>
-              </View>
-
-              <View style={styles.regionSwitch}>
-                {REGION_OPTIONS.map((rk) => {
-                  const active = region === rk;
-                  return (
-                    <Pressable
-                      key={rk}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        haptics.selection();
-                        setRegion(rk);
-                      }}
-                      style={[
-                        styles.regionPill,
-                        active && styles.regionPillActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.regionText,
-                          active && styles.regionTextActive,
-                        ]}
-                      >
-                        {MAP_VIEW_BOXES[rk].label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+            {region !== 'all' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="返回全览"
+                onPress={() => {
+                  haptics.selection();
+                  setRegion('all');
+                }}
+                style={styles.mapZoomResetOrb}
+              >
+                <AppIcon name="expand" size={14} color={soraInk.cedarInk} />
+              </Pressable>
+            ) : null}
 
             <View
               style={styles.svgWrap}
@@ -548,48 +506,82 @@ export function JapanMapModal({
                 preserveAspectRatio="xMidYMid meet"
                 pointerEvents="none"
               >
-                <Line
-                  x1="0"
-                  y1="115"
-                  x2="340"
-                  y2="115"
-                  stroke="rgba(79,96,107,0.06)"
-                  strokeWidth={0.75 * invZoom}
-                  strokeDasharray={`${2 * invZoom} ${6 * invZoom}`}
-                />
-                <Line
-                  x1="0"
-                  y1="225"
-                  x2="340"
-                  y2="225"
-                  stroke="rgba(79,96,107,0.06)"
-                  strokeWidth={0.75 * invZoom}
-                  strokeDasharray={`${2 * invZoom} ${6 * invZoom}`}
-                />
+                {region === 'all' ? (
+                  <Defs>
+                    <SvgLinearGradient
+                      id="mapChinaFade"
+                      gradientUnits="userSpaceOnUse"
+                      x1="-310"
+                      y1="60"
+                      x2="-40"
+                      y2="340"
+                    >
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={0} />
+                      <Stop
+                        offset="35%"
+                        stopColor="#FFFFFF"
+                        stopOpacity={0.18}
+                      />
+                      <Stop
+                        offset="75%"
+                        stopColor="#FFFFFF"
+                        stopOpacity={0.56}
+                      />
+                      <Stop
+                        offset="100%"
+                        stopColor="#FFFFFF"
+                        stopOpacity={0.56}
+                      />
+                    </SvgLinearGradient>
+                  </Defs>
+                ) : null}
+
+                {region === 'all' ? (
+                  <G>
+                    <Path
+                      d={EAST_ASIA_PATHS.chinaCoast}
+                      fill="url(#mapChinaFade)"
+                      stroke="none"
+                    />
+                    <Path
+                      d={EAST_ASIA_PATHS.chinaCoastLine}
+                      fill="none"
+                      stroke="rgba(79,96,107,0.18)"
+                      strokeWidth={0.9 * invZoom}
+                      strokeLinecap="round"
+                    />
+                    <Path
+                      d={EAST_ASIA_PATHS.korea}
+                      fill="rgba(255,255,255,0.72)"
+                      stroke="rgba(79,96,107,0.16)"
+                      strokeWidth={0.85 * invZoom}
+                    />
+                    <Path
+                      d={EAST_ASIA_PATHS.taiwan}
+                      fill="rgba(255,255,255,0.68)"
+                      stroke="rgba(79,96,107,0.14)"
+                      strokeWidth={0.8 * invZoom}
+                    />
+                  </G>
+                ) : null}
 
                 <G transform={`translate(0, ${2.2 * invZoom})`}>
                   <Path
                     d={JAPAN_ISLAND_PATHS.hokkaido}
-                    fill="rgba(29,41,47,0.07)"
+                    fill="rgba(29,41,47,0.06)"
                   />
                   <Path
                     d={JAPAN_ISLAND_PATHS.honshu}
-                    fill="rgba(29,41,47,0.07)"
+                    fill="rgba(29,41,47,0.06)"
                   />
                   <Path
                     d={JAPAN_ISLAND_PATHS.shikoku}
-                    fill="rgba(29,41,47,0.07)"
+                    fill="rgba(29,41,47,0.06)"
                   />
                   <Path
                     d={JAPAN_ISLAND_PATHS.kyushu}
-                    fill="rgba(29,41,47,0.07)"
+                    fill="rgba(29,41,47,0.06)"
                   />
-                  {region === 'all' ? (
-                    <Path
-                      d={JAPAN_ISLAND_PATHS.okinawa}
-                      fill="rgba(29,41,47,0.07)"
-                    />
-                  ) : null}
                 </G>
 
                 <Path
@@ -616,32 +608,6 @@ export function JapanMapModal({
                   stroke="rgba(79,96,107,0.18)"
                   strokeWidth={0.85 * invZoom}
                 />
-
-                {region === 'all' ? (
-                  <G>
-                    <Path
-                      d={OKINAWA_BRACKET_PATH}
-                      fill="none"
-                      stroke="rgba(79,96,107,0.16)"
-                      strokeWidth={0.75}
-                    />
-                    <Path
-                      d={JAPAN_ISLAND_PATHS.okinawa}
-                      fill={getIslandFill('okinawa')}
-                      stroke="rgba(79,96,107,0.18)"
-                      strokeWidth={0.8}
-                    />
-                    <SvgText
-                      x={28}
-                      y={36}
-                      fill="rgba(79,96,107,0.45)"
-                      fontSize={8}
-                      fontWeight="500"
-                    >
-                      冲绳
-                    </SvgText>
-                  </G>
-                ) : null}
 
                 {visibleArcs.map((arc) => (
                   <G key={arc.id}>
@@ -698,33 +664,33 @@ export function JapanMapModal({
                           <Circle
                             cx={cluster.x}
                             cy={cluster.y}
-                            r={12.5}
+                            r={13.5 * invZoom}
                             fill={halo}
                           />
                           {cluster.kind === 'mixed' ? (
                             <Circle
                               cx={cluster.x}
                               cy={cluster.y}
-                              r={10.2}
+                              r={11.0 * invZoom}
                               fill="none"
                               stroke={soraSemantics.pine.dot}
-                              strokeWidth={1.3}
-                              strokeDasharray="4 3"
+                              strokeWidth={1.3 * invZoom}
+                              strokeDasharray={`${4 * invZoom} ${3 * invZoom}`}
                             />
                           ) : null}
                           <Circle
                             cx={cluster.x}
                             cy={cluster.y}
-                            r={8.4}
+                            r={9.4 * invZoom}
                             fill={fill}
                             stroke="#FFFFFF"
-                            strokeWidth={1.8}
+                            strokeWidth={1.8 * invZoom}
                           />
                           <SvgText
                             x={cluster.x}
-                            y={cluster.y + 3.2}
+                            y={cluster.y + 3.5 * invZoom}
                             fill="#FFFFFF"
-                            fontSize={9}
+                            fontSize={10 * invZoom}
                             fontWeight="700"
                             textAnchor="middle"
                           >
@@ -736,7 +702,7 @@ export function JapanMapModal({
                   : null}
 
                 {visiblePins
-                  .filter((p) => p.geo && p.geo.scope === 'japan')
+                  .filter((p) => p.geo)
                   .map((pin) => {
                     const geo = pin.geo!;
                     const tripOrderIdx = selectedTrip
@@ -873,7 +839,7 @@ export function JapanMapModal({
                       fontWeight="700"
                       textAnchor="middle"
                     >
-                      {`${selectedPin.label} · ${selectedPin.totalCount}场`}
+                      {`${selectedPin.label} · ${selectedPin.totalCount}`}
                     </SvgText>
                   </G>
                 ) : null}
@@ -902,7 +868,7 @@ export function JapanMapModal({
                 : null}
 
               {visiblePins
-                .filter((p) => p.geo && p.geo.scope === 'japan')
+                .filter((p) => p.geo)
                 .map((pin) => {
                   const pos = projectToSvgBox(pin.geo!.x, pin.geo!.y);
                   if (!pos) return null;
@@ -927,31 +893,9 @@ export function JapanMapModal({
                   {selectedTrip.cityLabels.join(' → ')}
                 </Text>
                 <Text style={styles.tripMetaText}>
-                  {`${selectedTrip.spanDays}天 · ${selectedTrip.eventCount}场`}
+                  {`${selectedTrip.eventCount}`}
                 </Text>
               </View>
-            ) : region === 'all' && mapData.overseasPins.length > 0 ? (
-              <View style={styles.overseasCornerStrip}>
-                <AppIcon
-                  name="flight"
-                  size={11}
-                  color={soraAccent.irisPrimary}
-                  active
-                />
-                <Text numberOfLines={1} style={styles.overseasCornerText}>
-                  {mapData.overseasPins
-                    .map((p) => `${getCityCode(p.label) || p.label} ${p.totalCount}`)
-                    .join(' · ')}
-                </Text>
-              </View>
-            ) : region !== 'all' ? (
-              <Text style={styles.regionHint}>
-                轻点右上角「全日本」返回全国视角
-              </Text>
-            ) : mapData.clusters.length > 0 ? (
-              <Text style={styles.regionHint}>
-                轻点聚落气泡或下方胶囊聚焦城市
-              </Text>
             ) : null}
           </LinearGradient>
 
@@ -980,7 +924,7 @@ export function JapanMapModal({
                       styles.cityPillTextActive,
                   ]}
                 >
-                  {`${region === 'all' ? '全部' : MAP_VIEW_BOXES[region].label} ${activeRegionTotal}`}
+                  {String(activeRegionTotal)}
                 </Text>
               </Pressable>
 
@@ -1012,7 +956,7 @@ export function JapanMapModal({
                         active && styles.cityPillTextActive,
                       ]}
                     >
-                      {`${trip.label} ${trip.dateRange}`}
+                      {`${trip.label} · ${trip.dateRange}`}
                     </Text>
                   </Pressable>
                 );
@@ -1054,7 +998,7 @@ export function JapanMapModal({
                         active && styles.cityPillTextActive,
                       ]}
                     >
-                      {`${pin.label} ${pin.totalCount}`}
+                      {pin.label}
                     </Text>
                   </Pressable>
                 );
@@ -1080,7 +1024,12 @@ export function JapanMapModal({
           ) : (
             <View style={styles.listCard}>
               {displayedEvents.map((event, idx) => {
-                const short = formatShortDate(event.date);
+                const pDate = parseDateParts(event.date);
+                const mmdd = pDate
+                  ? `${String(pDate.month).padStart(2, '0')}.${String(pDate.day).padStart(2, '0')}`
+                  : event.date;
+                const wkJp = formatWeekdayJp(event.date);
+                const wkKind = getWeekdayKind(event.date);
                 const isAttended = event.status === 'attended';
                 const cat = CATEGORY_META[event.category];
                 const dayTag = getTripDayTag(event.date);
@@ -1099,11 +1048,15 @@ export function JapanMapModal({
                         style={styles.eventMain}
                       >
                         <View style={styles.eventDateCol}>
-                          <Text style={styles.eventDateText}>
-                            {short.monthDay}
-                          </Text>
-                          <Text style={styles.eventCitySub}>
-                            {dayTag ? `${dayTag} · ${event.city}` : event.city}
+                          <Text style={styles.eventDateText}>{mmdd}</Text>
+                          <Text
+                            style={[
+                              styles.eventCitySub,
+                              wkKind === 'sat' && styles.weekdaySat,
+                              wkKind === 'sun' && styles.weekdaySun,
+                            ]}
+                          >
+                            {dayTag ? `${wkJp} · ${dayTag}` : wkJp}
                           </Text>
                         </View>
                         <View style={styles.eventInfoCol}>
@@ -1162,6 +1115,59 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.page,
     paddingTop: 10,
     paddingBottom: 10,
+  },
+  headerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 56,
+  },
+  headerPinStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  headerPinNum: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 15,
+    color: soraInk.cedarInk,
+    fontVariant: ['tabular-nums'],
+  },
+  scopeIconTrack: {
+    flexDirection: 'row',
+    position: 'relative',
+    backgroundColor: soraCanvas.veilRecessed,
+    borderRadius: radii.pill,
+    padding: 3,
+    width: 126,
+    height: 36,
+  },
+  scopeIconBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+      : null),
+  },
+  mapZoomResetOrb: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    zIndex: 4,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weekdaySat: {
+    color: '#4A7EC0',
+  },
+  weekdaySun: {
+    color: '#B85366',
   },
   headerText: {
     gap: 2,
@@ -1362,7 +1368,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: radii.pill,
-    backgroundColor: soraCanvas.readingPaper,
+    backgroundColor: soraCanvas.veilRecessed,
   },
   railDivider: {
     width: 1,

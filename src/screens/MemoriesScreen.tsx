@@ -30,11 +30,12 @@ import {
   soraShadows,
   webInputReset,
 } from '../ui';
-import { getJapanCurrentYear, parseDateParts } from '../utils/date';
 import {
-  formatFlightRouteUniversal,
-  formatShortWeekdayEn,
-} from '../utils/cityCodes';
+  formatWeekdayJp,
+  getJapanCurrentYear,
+  getWeekdayKind,
+  parseDateParts,
+} from '../utils/date';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import type { ReviewScope } from '../utils/yearReview';
 import * as haptics from '../utils/haptics';
@@ -273,12 +274,12 @@ export function MemoriesScreen({
               style={styles.reviewPill}
             >
               <View style={styles.reviewPillStat}>
-                <AppIcon name="live" size={11} color={soraAccent.irisPrimary} />
+                <AppIcon name="ticket" size={11.5} color={soraAccent.irisPrimary} />
                 <Text style={styles.reviewPillText}>{coreTotal}</Text>
               </View>
               <View style={styles.reviewPillDot} />
               <View style={styles.reviewPillStat}>
-                <AppIcon name="location" size={11} color={soraAccent.irisPrimary} />
+                <AppIcon name="location" size={11.5} color={soraAccent.irisPrimary} />
                 <Text style={styles.reviewPillText}>{citiesCount}</Text>
               </View>
               <AppIcon
@@ -419,7 +420,7 @@ export function MemoriesScreen({
 
                 return (
                   <View key={section.key} style={styles.monthBlock}>
-                    {/* Pure-Chinese Sky-Glass Slash Month Header */}
+                    {/* Zero-Chrome Two-Digit Month Header */}
                     <View style={styles.monthHeader}>
                       <Text
                         style={[
@@ -427,13 +428,8 @@ export function MemoriesScreen({
                           section.hasMultiDayRun && styles.monthNumAccent,
                         ]}
                       >
-                        {`${section.month}月`}
+                        {String(section.month).padStart(2, '0')}
                       </Text>
-                      {section.hasMultiDayRun ? (
-                        <Text style={styles.monthRunTag}>
-                          {`· 连战 ${section.runDaysCount} 天`}
-                        </Text>
-                      ) : null}
                       <View
                         style={[
                           styles.monthLine,
@@ -441,7 +437,9 @@ export function MemoriesScreen({
                         ]}
                       />
                       {cityRightLabel ? (
-                        <Text style={styles.monthMeta}>{cityRightLabel}</Text>
+                        <Text numberOfLines={1} style={styles.monthMeta}>
+                          {cityRightLabel}
+                        </Text>
                       ) : null}
                     </View>
 
@@ -450,14 +448,16 @@ export function MemoriesScreen({
                       {section.items.map((ev, idx) => {
                         const p = parseDateParts(ev.date);
                         const dayStr = p ? String(p.day).padStart(2, '0') : '--';
-                        const weekday = formatShortWeekdayEn(ev.date);
+                        const weekday = formatWeekdayJp(ev.date);
+                        const weekdayKind = getWeekdayKind(ev.date);
 
-                        // Compact Flight Transit Thread (universal IATA route code, ZERO lottery disc!)
+                        // Honest raw Flight Transit Thread (ZERO forced IATA rewrite!)
                         if (ev.category === 'flight') {
                           const code = ev.flightNo || '';
                           const route =
-                            formatFlightRouteUniversal(ev.departure, ev.arrival) ||
-                            ev.title;
+                            ev.departure && ev.arrival
+                              ? `${ev.departure} → ${ev.arrival}`
+                              : ev.title;
                           return (
                             <Pressable
                               key={ev.id}
@@ -530,10 +530,18 @@ export function MemoriesScreen({
                               pressed && styles.rowPressed,
                             ]}
                           >
-                            {/* Left transparent IBM Plex Mono Date Rail */}
+                            {/* Left transparent IBM Plex Mono Date Rail + Seven-Luminaries */}
                             <View style={styles.dateRail}>
                               <Text style={styles.dateNum}>{dayStr}</Text>
-                              <Text style={styles.dateWeekday}>{weekday}</Text>
+                              <Text
+                                style={[
+                                  styles.dateWeekday,
+                                  weekdayKind === 'sat' && styles.weekdaySat,
+                                  weekdayKind === 'sun' && styles.weekdaySun,
+                                ]}
+                              >
+                                {weekday}
+                              </Text>
                             </View>
 
                             {/* Signature Silver Chime Vertical Stem / Diamond Run Node */}
@@ -569,13 +577,19 @@ export function MemoriesScreen({
                                   </View>
                                 ) : isNonLive ? (
                                   <View style={styles.subCatBadge}>
-                                    <Text style={styles.subCatText}>
-                                      {ev.category === 'expo' ? '展会' : '展览'}
-                                    </Text>
+                                    <AppIcon
+                                      name={ev.category === 'expo' ? 'expo' : 'exhibition'}
+                                      size={10}
+                                      color={soraSemantics.pine.ink}
+                                    />
                                   </View>
                                 ) : isSightseeing ? (
                                   <View style={styles.subCatBadge}>
-                                    <Text style={styles.subCatText}>巡礼</Text>
+                                    <AppIcon
+                                      name="pilgrimage"
+                                      size={10}
+                                      color={soraSemantics.pine.ink}
+                                    />
                                   </View>
                                 ) : null}
                               </View>
@@ -837,11 +851,17 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   dateWeekday: {
-    fontFamily: soraFonts.monoRegular,
-    fontSize: 8.5,
-    letterSpacing: 0.3,
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 10,
+    lineHeight: 12,
     color: soraInk.cedarMist,
-    marginTop: 1,
+    marginTop: 2,
+  },
+  weekdaySat: {
+    color: '#4A7EC0',
+  },
+  weekdaySun: {
+    color: '#B85366',
   },
   railCol: {
     width: 10,
