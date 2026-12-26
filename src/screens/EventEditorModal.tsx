@@ -426,9 +426,12 @@ export function EventEditorModal({
       }
       if (parsed.venue) setVenue(parsed.venue);
       if (parsed.category) setCategory(parsed.category);
+      if (parsed.ticketStatus) {
+        setTicketStatus(parsed.ticketStatus);
+      }
       if (parsed.seatInfo) {
         setSeatInfo(parsed.seatInfo);
-        if (ticketStatus === 'lottery') {
+        if (!parsed.ticketStatus && ticketStatus === 'lottery') {
           setTicketStatus('issued');
         }
       }

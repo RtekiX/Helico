@@ -1,4 +1,4 @@
-import { EventCategory, TicketDeadlineKind } from '../types/event';
+import { EventCategory, TicketDeadlineKind, TicketStatus } from '../types/event';
 import {
   addDaysToDate,
   datePartsToString,
@@ -18,6 +18,7 @@ export interface ParsedEventResult {
   venue?: string;
   category?: EventCategory;
   seatInfo?: string;
+  ticketStatus?: TicketStatus;
   ticketDeadline?: string;
   ticketDeadlineKind?: TicketDeadlineKind;
   remainingNote?: string;
@@ -44,6 +45,16 @@ const VENUE_DICTIONARY: VenueEntry[] = [
   { patterns: ['Zepp DiverCity'], venue: 'Zepp DiverCity (TOKYO)', city: '东京', defaultCategory: 'live' },
   { patterns: ['Zepp Haneda'], venue: 'Zepp Haneda (TOKYO)', city: '东京', defaultCategory: 'live' },
   { patterns: ['Zepp Shinjuku'], venue: 'Zepp Shinjuku (TOKYO)', city: '东京', defaultCategory: 'live' },
+  { patterns: ['GARDEN 新木場FACTORY', 'GARDEN新木場FACTORY', '新木場FACTORY'], venue: 'GARDEN 新木場FACTORY', city: '东京', defaultCategory: 'live' },
+  { patterns: ['豊洲PIT', 'Toyosu PIT'], venue: '豊洲PIT', city: '东京', defaultCategory: 'live' },
+  { patterns: ['EX THEATER ROPPONGI'], venue: 'EX THEATER ROPPONGI', city: '东京', defaultCategory: 'live' },
+  { patterns: ['LIQUIDROOM', 'リキッドルーム'], venue: 'LIQUIDROOM', city: '东京', defaultCategory: 'live' },
+  { patterns: ['Spotify O-EAST'], venue: 'Spotify O-EAST', city: '东京', defaultCategory: 'live' },
+  { patterns: ['Spotify O-WEST'], venue: 'Spotify O-WEST', city: '东京', defaultCategory: 'live' },
+  { patterns: ['LINE CUBE SHIBUYA'], venue: 'LINE CUBE SHIBUYA', city: '东京', defaultCategory: 'live' },
+  { patterns: ['品川ステラボール', 'Stellar Ball'], venue: '品川ステラボール', city: '东京', defaultCategory: 'live' },
+  { patterns: ['TACHIKAWA STAGE GARDEN'], venue: 'TACHIKAWA STAGE GARDEN', city: '东京', defaultCategory: 'live' },
+  { patterns: ['Kanadevia Hall', 'TOKYO DOME CITY HALL', 'TDCホール'], venue: 'TOKYO DOME CITY HALL', city: '东京', defaultCategory: 'live' },
   { patterns: ['下北沢 SHELTER', '下北沢', '下北泽'], venue: '下北沢 SHELTER', city: '东京', defaultCategory: 'pilgrimage' },
   { patterns: ['池袋サンシャインシティ', 'Sunshine City', 'サンシャインシティ'], venue: '池袋サンシャインシティ', city: '东京', defaultCategory: 'expo' },
   { patterns: ['NHKホール', 'NHK Hall'], venue: 'NHKホール', city: '东京', defaultCategory: 'live' },
@@ -71,6 +82,8 @@ const VENUE_DICTIONARY: VenueEntry[] = [
   { patterns: ['インテックス大阪', 'INTEX大阪'], venue: 'インテックス大阪', city: '大阪', defaultCategory: 'expo' },
   { patterns: ['Zepp Namba'], venue: 'Zepp Namba (OSAKA)', city: '大阪', defaultCategory: 'live' },
   { patterns: ['Zepp Osaka Bayside'], venue: 'Zepp Osaka Bayside', city: '大阪', defaultCategory: 'live' },
+  { patterns: ['なんばHatch', 'Namba Hatch'], venue: 'なんばHatch', city: '大阪', defaultCategory: 'live' },
+  { patterns: ['BIGCAT'], venue: 'BIGCAT', city: '大阪', defaultCategory: 'live' },
   // 京都
   { patterns: ['京都市京セラ美術館', '京瓷美术馆'], venue: '京都市京セラ美術館', city: '京都', defaultCategory: 'exhibition' },
   { patterns: ['みやこめっせ'], venue: 'みやこめっせ', city: '京都', defaultCategory: 'expo' },
@@ -80,10 +93,12 @@ const VENUE_DICTIONARY: VenueEntry[] = [
   { patterns: ['日本ガイシホール'], venue: '日本ガイシホール', city: '名古屋', defaultCategory: 'live' },
   { patterns: ['ポートメッセなごや'], venue: 'ポートメッセなごや', city: '名古屋', defaultCategory: 'expo' },
   { patterns: ['Zepp Nagoya'], venue: 'Zepp Nagoya', city: '名古屋', defaultCategory: 'live' },
+  { patterns: ['ダイアモンドホール', 'Diamond Hall'], venue: 'ダイアモンドホール', city: '名古屋', defaultCategory: 'live' },
   // 福冈
   { patterns: ['みずほPayPayドーム', '福岡PayPayドーム', 'PayPayドーム'], venue: 'みずほPayPayドーム福岡', city: '福冈', defaultCategory: 'live' },
   { patterns: ['マリンメッセ福岡'], venue: 'マリンメッセ福岡', city: '福冈', defaultCategory: 'live' },
   { patterns: ['Zepp Fukuoka'], venue: 'Zepp Fukuoka', city: '福冈', defaultCategory: 'live' },
+  { patterns: ['DRUM LOGOS'], venue: 'DRUM LOGOS', city: '福冈', defaultCategory: 'live' },
   // 札幌
   { patterns: ['札幌ドーム', '大和ハウス プレミストドーム'], venue: '札幌ドーム', city: '札幌', defaultCategory: 'live' },
   { patterns: ['Zepp Sapporo'], venue: 'Zepp Sapporo', city: '札幌', defaultCategory: 'live' },
@@ -103,6 +118,66 @@ const CITY_KEYWORDS: { patterns: string[]; city: string }[] = [
   { patterns: ['仙台', 'Sendai'], city: '仙台' },
 ];
 
+const AREA_TO_CITY: { patterns: string[]; city: string }[] = [
+  {
+    patterns: [
+      '新木場', '渋谷', '新宿', '池袋', '品川', '六本木', '恵比寿', '原宿',
+      '表参道', '秋葉原', '上野', 'お台場', '有明', '豊洲', '中野', '立川',
+      '日比谷', '銀座', '赤坂', '羽田', '水道橋', '後楽園', '九段下', '両国',
+      '目黒', '代官山', '吉祥寺', '浅草', '江東', '港区', '千代田', '中央区',
+      '世田谷', '杉並', '練馬', '板橋', '大田区',
+    ],
+    city: '东京',
+  },
+  {
+    patterns: ['難波', 'なんば', '心斎橋', '梅田', '天王寺', '京橋', '桜島', '森ノ宮', '吹田', '堺'],
+    city: '大阪',
+  },
+  {
+    patterns: ['みなとみらい', '関内', '新横浜', '桜木町', '元町', '鶴見'],
+    city: '横滨',
+  },
+  {
+    patterns: ['舞浜', '海浜幕張', '蘇我', '船橋', '市川', '柏'],
+    city: '千叶',
+  },
+  {
+    patterns: ['大宮', '所沢', '川口', '浦和', 'さいたま新都心'],
+    city: '埼玉',
+  },
+  {
+    patterns: ['栄', '大須', '金山', '鶴舞', '名駅'],
+    city: '名古屋',
+  },
+  {
+    patterns: ['烏丸', '河原町', '岡崎', '出町柳', '祇園'],
+    city: '京都',
+  },
+  {
+    patterns: ['博多', '天神', '中洲', '百道'],
+    city: '福冈',
+  },
+  {
+    patterns: ['すすきの', '大通', '中島公園'],
+    city: '札幌',
+  },
+];
+
+function inferCityFromText(text: string): string | undefined {
+  const lower = text.toLowerCase();
+  for (const entry of CITY_KEYWORDS) {
+    if (entry.patterns.some((p) => lower.includes(p.toLowerCase()))) {
+      return entry.city;
+    }
+  }
+  for (const entry of AREA_TO_CITY) {
+    if (entry.patterns.some((p) => lower.includes(p.toLowerCase()))) {
+      return entry.city;
+    }
+  }
+  return undefined;
+}
+
 function normalizeText(raw: string): string {
   return raw
     .replace(/[０-９]/g, (ch) =>
@@ -110,6 +185,7 @@ function normalizeText(raw: string): string {
     )
     .replace(/：/g, ':')
     .replace(/／/g, '/')
+    .replace(/\u3000/g, ' ')
     .replace(/\r\n/g, '\n');
 }
 
@@ -234,36 +310,45 @@ function extractTimes(text: string): {
   let openTime: string | undefined;
   let startTime: string | undefined;
 
-  const openMatch = /(?:開場|开场|OPEN)\s*:?\s*(\d{1,2}):(\d{2})/i.exec(text);
+  const openMatch =
+    /(?:開場|开场|OPEN)\s*:?\s*(\d{1,2}):(\d{2})/i.exec(text) ||
+    /(\d{1,2}):(\d{2})\s*(?:開場|开场|OPEN)/i.exec(text);
   if (openMatch) {
     openTime = validateTime(openMatch[1], openMatch[2]);
   }
 
   const startMatch =
-    /(?:開演|开演|START|開始|开始)\s*:?\s*(\d{1,2}):(\d{2})/i.exec(text);
+    /(?:開演|开演|START|開始|开始)\s*:?\s*(\d{1,2}):(\d{2})/i.exec(text) ||
+    /(\d{1,2}):(\d{2})\s*(?:開演|开演|START|開始|开始)/i.exec(text);
   if (startMatch) {
     startTime = validateTime(startMatch[1], startMatch[2]);
   }
 
   if (!openTime && !startTime) {
-    const fallback = /(\d{1,2}):(\d{2})/.exec(text);
+    // Exclude support-center/business hours lines from fallback time extraction
+    const filteredText = text
+      .split('\n')
+      .filter((l) => !/(?:受付時間|サポートセンター|お問合せ|お問い合わせ|営業時間)/.test(l))
+      .join('\n');
+
+    const fallback = /(\d{1,2}):(\d{2})/.exec(filteredText);
     if (fallback) {
       startTime = validateTime(fallback[1], fallback[2]);
     }
-  }
 
-  if (!openTime && !startTime) {
-    const jpCnHalf = /(\d{1,2})\s*(?:点|時|时)\s*半/.exec(text);
-    if (jpCnHalf) {
-      startTime = validateTime(jpCnHalf[1], '30');
-    } else {
-      const jpCnMin = /(\d{1,2})\s*(?:点|時|时)\s*(\d{1,2})/.exec(text);
-      if (jpCnMin) {
-        startTime = validateTime(jpCnMin[1], jpCnMin[2]);
+    if (!startTime) {
+      const jpCnHalf = /(\d{1,2})\s*(?:点|時|时)\s*半/.exec(filteredText);
+      if (jpCnHalf) {
+        startTime = validateTime(jpCnHalf[1], '30');
       } else {
-        const jpCnHour = /(\d{1,2})\s*(?:点|時|时)/.exec(text);
-        if (jpCnHour) {
-          startTime = validateTime(jpCnHour[1], '00');
+        const jpCnMin = /(\d{1,2})\s*(?:点|時|时)\s*(\d{1,2})/.exec(filteredText);
+        if (jpCnMin) {
+          startTime = validateTime(jpCnMin[1], jpCnMin[2]);
+        } else {
+          const jpCnHour = /(\d{1,2})\s*(?:点|時|时)/.exec(filteredText);
+          if (jpCnHour) {
+            startTime = validateTime(jpCnHour[1], '00');
+          }
         }
       }
     }
@@ -272,11 +357,35 @@ function extractTimes(text: string): {
   return { openTime, startTime };
 }
 
-function extractVenueAndCity(text: string): {
+function extractVenueAndCity(
+  text: string,
+  preferredVenueLine?: string
+): {
   venue?: string;
   city?: string;
   defaultCategory?: EventCategory;
 } {
+  // 1) If email/text explicitly labeled a venue line, inspect it first so footer text never pollutes city
+  if (preferredVenueLine) {
+    const cleanVenue = preferredVenueLine
+      .replace(/^[・●■◆▶▼★☆※\-\s]+/, '')
+      .trim();
+    const lowerVenue = cleanVenue.toLowerCase();
+    for (const entry of VENUE_DICTIONARY) {
+      if (entry.patterns.some((p) => lowerVenue.includes(p.toLowerCase()))) {
+        return {
+          venue: cleanVenue || entry.venue,
+          city: entry.city,
+          defaultCategory: entry.defaultCategory,
+        };
+      }
+    }
+    return {
+      venue: cleanVenue,
+      city: inferCityFromText(cleanVenue),
+    };
+  }
+
   const lower = text.toLowerCase();
   for (const entry of VENUE_DICTIONARY) {
     if (entry.patterns.some((p) => lower.includes(p.toLowerCase()))) {
@@ -290,20 +399,169 @@ function extractVenueAndCity(text: string): {
 
   let venue: string | undefined;
   const labelMatch =
-    /(?:会場|会场|場所|地点)\s*[:]\s*([^\n/]{2,32})/.exec(text);
+    /^[・●■◆▶▼★☆※\-\s]*(?:会場名|会場|会场|開催場所|場所|地点|Venue)\s*[:]\s*([^\n/]{2,40})/im.exec(
+      text
+    );
   if (labelMatch) {
     venue = labelMatch[1].trim();
   }
 
-  let city: string | undefined;
-  for (const entry of CITY_KEYWORDS) {
-    if (entry.patterns.some((p) => lower.includes(p.toLowerCase()))) {
-      city = entry.city;
+  const city = inferCityFromText(venue ?? text);
+
+  return { venue, city };
+}
+
+function inferTicketStatus(text: string): TicketStatus | undefined {
+  if (
+    /(?:スマチケダウンロード開始|スマチケダウンロードが可能|チケットダウンロードが可能|ダウンロード開始|電子チケット受取|発券完了|発券済み|已出票)/i.test(
+      text
+    )
+  ) {
+    return 'issued';
+  }
+  if (
+    /(?:当選のご案内|当選のお知らせ|ご当選|チケットをご用意|ご用意することができました|ご用意できました|已中选)/i.test(
+      text
+    )
+  ) {
+    return 'won';
+  }
+  if (
+    /(?:抽選申込|申込み完了|お申込みを受け付けました|エントリー完了|当落発表|待抽选)/i.test(
+      text
+    )
+  ) {
+    return 'lottery';
+  }
+  return undefined;
+}
+
+function isTicketingEmail(text: string): boolean {
+  return /(?:イープラス|eplus\.jp|チケットぴあ|ローソンチケット|ローチケ|LivePocket|スマチケ|送信専用|▼チケット情報|ご利用いただきまして)/i.test(
+    text
+  );
+}
+
+function isDecorativeOrGreetingLine(line: string): boolean {
+  const t = line.trim();
+  if (!t) return true;
+  if (/^[-─━═=＊*・\s]+$/.test(t)) return true;
+  if (/^e\+[━─]+|[━─]+e\+$/i.test(t)) return true;
+  if (/^＜.+＞$/.test(t)) return true;
+  if (/(?:ご利用いただきまして|誠にありがとうございます|今後とも.*よろしくお願い|送信専用)/.test(t)) {
+    return true;
+  }
+  return false;
+}
+
+interface StructuredFields {
+  titleLine?: string;
+  venueLine?: string;
+  dateTimeLine?: string;
+  openLine?: string;
+  startLine?: string;
+  seatLine?: string;
+}
+
+function extractStructuredFields(lines: string[]): StructuredFields {
+  const fields: StructuredFields = {};
+  for (const rawLine of lines) {
+    const cleaned = rawLine.replace(/^[・●■◆▶▼★☆※\-\s]+/, '').trim();
+    if (!cleaned || isDecorativeOrGreetingLine(cleaned)) continue;
+
+    let m: RegExpExecArray | null;
+    if (
+      !fields.titleLine &&
+      (m = /^(?:公演名|公演タイトル|イベント名|ライブ名|タイトル|興行名|商品名|催事名|活动名称|活动|标题)\s*:\s*(.+)$/i.exec(
+        cleaned
+      ))
+    ) {
+      fields.titleLine = m[1].trim();
+      continue;
+    }
+    if (
+      !fields.venueLine &&
+      (m = /^(?:会場名|会場|開催場所|場所|会场|地点|Venue)\s*:\s*(.+)$/i.exec(
+        cleaned
+      ))
+    ) {
+      fields.venueLine = m[1].trim();
+      continue;
+    }
+    if (
+      !fields.dateTimeLine &&
+      (m = /^(?:公演日時|開催日時|日時|日程|公演日|開催日)\s*:\s*(.+)$/i.exec(
+        cleaned
+      ))
+    ) {
+      fields.dateTimeLine = m[1].trim();
+      continue;
+    }
+    if (!fields.openLine && (m = /^(?:開場|開场|OPEN)\s*:\s*(.+)$/i.exec(cleaned))) {
+      fields.openLine = cleaned;
+      continue;
+    }
+    if (
+      !fields.startLine &&
+      (m = /^(?:開演|开演|START|開始|开始)\s*:\s*(.+)$/i.exec(cleaned))
+    ) {
+      fields.startLine = cleaned;
+      continue;
+    }
+    if (
+      !fields.seatLine &&
+      (m = /^(?:座席|席種|整理番号|座位)\s*:\s*(.+)$/i.exec(cleaned))
+    ) {
+      fields.seatLine = m[1].trim();
+    }
+  }
+  return fields;
+}
+
+function buildEmailActionableNote(
+  text: string,
+  lines: string[],
+  ticketStatus?: TicketStatus
+): string | undefined {
+  const parts: string[] = [];
+
+  if (ticketStatus === 'issued' && /スマチケ/i.test(text)) {
+    const noTransfer = /分配操作が行えない|分配不可/.test(text);
+    parts.push(
+      noTransfer
+        ? 'e+ スマチケ已可下载 · 本公演不可分配，请用入场当天手机下载'
+        : 'e+ スマチケ已可下载'
+    );
+  } else if (ticketStatus === 'won' && /イープラス|eplus/i.test(text)) {
+    parts.push('e+ 已中选');
+  }
+
+  // Extract concise deadline lines (skip support-center hours)
+  for (const line of lines) {
+    if (/(?:受付時間|サポートセンター|お問合せ|お問い合わせ|営業時間)/.test(line)) {
+      continue;
+    }
+    if (/(?:入金期限|支払期限|入金締切|付款截止|缴费截止|当落発表|発券開始)/.test(line)) {
+      const cleaned = line.replace(/^[・●■◆▶▼★☆※\-\s]+/, '').trim();
+      if (cleaned && !parts.includes(cleaned)) {
+        parts.push(cleaned);
+      }
+    }
+  }
+
+  // Include ticket portal / application status URL (exclude contact-form & bare home URL)
+  const urlMatches = text.match(/https?:\/\/[^\s)）>]+/gi) ?? [];
+  for (const url of urlMatches) {
+    if (/contact-form|support|faq|help|privacy/i.test(url)) continue;
+    if (/^https?:\/\/eplus\.jp\/?$/i.test(url)) continue;
+    if (!parts.some((p) => p.includes(url))) {
+      parts.push(`照会链接：${url}`);
       break;
     }
   }
 
-  return { venue, city };
+  if (parts.length === 0) return undefined;
+  return parts.slice(0, 4).join('\n');
 }
 
 function extractSeatInfo(text: string): string | undefined {
@@ -453,32 +711,57 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // Extract date/time primarily from lines that are NOT deadline/reminder lines
+  const structured = isMultiLine ? extractStructuredFields(lines) : {};
+  const isOfficialEmail = isMultiLine && isTicketingEmail(text);
+  const ticketStatus = inferTicketStatus(text);
+
+  // Extract date/time primarily from structured event lines so support hours / footer dates never pollute
   const eventLinesText = isMultiLine
-    ? lines
+    ? [structured.dateTimeLine, structured.openLine, structured.startLine]
+        .filter(Boolean)
+        .join('\n') ||
+      lines
         .filter(
-          (l) => !/(?:期限|締切|截止|入金|受付|物販|物贩|当落|発券)/i.test(l)
+          (l) =>
+            !isDecorativeOrGreetingLine(l) &&
+            !/(?:期限|締切|截止|入金|受付|物販|物贩|当落|発券|サポートセンター|お問合せ|お問い合わせ|営業時間)/.test(
+              l
+            )
         )
-        .join('\n') || text
+        .join('\n') ||
+      text
     : text;
 
   const date = extractDate(eventLinesText);
   const { openTime, startTime } = extractTimes(eventLinesText);
-  const { venue, city, defaultCategory } = extractVenueAndCity(eventLinesText);
-  const seatInfo = extractSeatInfo(text);
-  const category = inferCategory(eventLinesText, defaultCategory);
+  const { venue, city, defaultCategory } = extractVenueAndCity(
+    eventLinesText,
+    structured.venueLine
+  );
+  const seatInfo = structured.seatLine || extractSeatInfo(text);
+  const categorySource = isOfficialEmail
+    ? [structured.titleLine, structured.venueLine, structured.dateTimeLine]
+        .filter(Boolean)
+        .join(' ') || eventLinesText
+    : eventLinesText;
+  const category = inferCategory(categorySource, defaultCategory);
   const { ticketDeadline, ticketDeadlineKind } = extractDeadline(text);
 
   let title: string | undefined;
   let titleLineIndex = -1;
 
-  if (isMultiLine) {
+  if (structured.titleLine) {
+    title = structured.titleLine.slice(0, 64);
+    titleLineIndex = lines.findIndex((l) => l.includes(structured.titleLine!));
+  } else if (isMultiLine) {
     for (let i = 0; i < lines.length; i += 1) {
       const rawLine = lines[i];
+      if (isDecorativeOrGreetingLine(rawLine)) continue;
       if (/(?:期限|締切|截止|入金|受付|物販|物贩|http)/i.test(rawLine)) {
         continue;
       }
       const cleaned = rawLine
+        .replace(/^[・●■◆▶▼★☆※\-\s]+/, '')
         .replace(/^【(?:公演|イベント|ライブ|告知|当選|抽选|日程)】\s*/i, '')
         .replace(/^(?:公演名|イベント名|タイトル|活动|标题)\s*[:]\s*/i, '')
         .trim();
@@ -488,7 +771,7 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
       // Strip only temporal/seat fragments; preserve venue names in title
       const strippedTitle = stripTemporalAndSeatTokens(cleaned);
       if (strippedTitle.length >= 2) {
-        title = strippedTitle.slice(0, 48);
+        title = strippedTitle.slice(0, 64);
         titleLineIndex = i;
         break;
       }
@@ -501,19 +784,22 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
       .trim();
     const strippedSingle = stripTemporalAndSeatTokens(cleaned);
     if (strippedSingle.length >= 1) {
-      title = strippedSingle.slice(0, 48);
+      title = strippedSingle.slice(0, 64);
     } else if (venue) {
       title = venue;
     }
   }
 
-  // Losslessly preserve unmatched lines (deadlines, merch, links, extra info) into remainingNote
+  // Remaining note: concise actionable summary for official ticketing emails; lossless for short tweets
   let remainingNote: string | undefined;
-  if (isMultiLine) {
+  if (isOfficialEmail) {
+    remainingNote = buildEmailActionableNote(text, lines, ticketStatus);
+  } else if (isMultiLine) {
     const leftover: string[] = [];
     for (let i = 0; i < lines.length; i += 1) {
       if (i === titleLineIndex) continue;
       const line = lines[i];
+      if (isDecorativeOrGreetingLine(line)) continue;
       if (
         !isPureMetadataLine(line, { venue, seatInfo }) ||
         /(?:期限|締切|截止|入金|受付|物販|物贩|http)/i.test(line)
@@ -536,6 +822,7 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
   if (city) matchedLabels.push('城市');
   if (venue) matchedLabels.push('会场');
   if (seatInfo) matchedLabels.push('座位');
+  if (ticketStatus) matchedLabels.push('票态');
   if (category) matchedLabels.push('类型');
   if (ticketDeadline) matchedLabels.push('截止日');
   if (remainingNote) matchedLabels.push('备注');
@@ -549,6 +836,7 @@ export function parseJapanEventText(raw: string): ParsedEventResult {
     venue,
     category,
     seatInfo,
+    ticketStatus,
     ticketDeadline,
     ticketDeadlineKind,
     remainingNote,
