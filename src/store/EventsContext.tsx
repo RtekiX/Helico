@@ -1,0 +1,316 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import {
+  CheckInPayload,
+  EventInput,
+  EventItem,
+} from '../types/event';
+import { createSeedEvents } from '../data/seed';
+
+const STORAGE_EVENTS_KEY = '@flashguide_events_v3';
+const STORAGE_SEEDED_KEY = '@flashguide_seeded_v3';
+const LEGACY_EVENTS_KEY = '@flashguide_events_v2';
+
+function sanitizePersistedEvents(items: EventItem[]): EventItem[] {
+  return items.map((item) => {
+    const uri = item.photoUri;
+    if (!uri) return item;
+    if (Platform.OS === 'web' && uri.startsWith('blob:')) {
+      return { ...item, photoUri: undefined };
+    }
+    if (
+      item.isSample &&
+      !uri.startsWith('http://') &&
+      !uri.startsWith('https://') &&
+      !uri.startsWith('data:')
+    ) {
+      return { ...item, photoUri: undefined };
+    }
+    return item;
+  });
+}
+
+function generateId(): string {
+  return `evt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function sortUpcoming(a: EventItem, b: EventItem): number {
+  const keyA = `${a.date} ${a.startTime || a.openTime || '23:59'}`;
+  const keyB = `${b.date} ${b.startTime || b.openTime || '23:59'}`;
+  return keyA.localeCompare(keyB);
+}
+
+function sortAttended(a: EventItem, b: EventItem): number {
+  const keyA = `${a.date} ${a.startTime || a.openTime || '00:00'}`;
+  const keyB = `${b.date} ${b.startTime || b.openTime || '00:00'}`;
+  return keyB.localeCompare(keyA);
+}
+
+interface EventsContextValue {
+  events: EventItem[];
+  upcomingEvents: EventItem[];
+  attendedEvents: EventItem[];
+  loading: boolean;
+  hasSampleData: boolean;
+  addEvent: (input: EventInput) => EventItem;
+  updateEvent: (id: string, patch: Partial<EventItem>) => void;
+  deleteEvent: (id: string) => void;
+  markAttended: (id: string, payload?: CheckInPayload) => void;
+  restoreToUpcoming: (id: string) => void;
+  clearSampleData: () => void;
+  restoreSampleData: () => void;
+  replaceAllEvents: (next: EventItem[]) => void;
+}
+
+const EventsContext = createContext<EventsContextValue | null>(null);
+
+export function EventsProvider({ children }: { children: React.ReactNode }) {
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const persist = useCallback(async (next: EventItem[]) => {
+    try {
+      await AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(next));
+    } catch {
+      // Best-effort local persistence
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [rawEvents, seededFlag] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_EVENTS_KEY),
+          AsyncStorage.getItem(STORAGE_SEEDED_KEY),
+        ]);
+
+        if (rawEvents) {
+          const parsed = JSON.parse(rawEvents) as EventItem[];
+          if (active) {
+            setEvents(Array.isArray(parsed) ? sanitizePersistedEvents(parsed) : []);
+          }
+        } else if (!seededFlag) {
+          let userEvents: EventItem[] = [];
+          try {
+            const legacyRaw = await AsyncStorage.getItem(LEGACY_EVENTS_KEY);
+            if (legacyRaw) {
+              const legacyParsed = JSON.parse(legacyRaw) as EventItem[];
+              if (Array.isArray(legacyParsed)) {
+                userEvents = legacyParsed.filter((item) => !item.isSample);
+              }
+            }
+          } catch {
+            userEvents = [];
+          }
+          const seeded = [...userEvents, ...createSeedEvents()];
+          await Promise.all([
+            AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(seeded)),
+            AsyncStorage.setItem(STORAGE_SEEDED_KEY, '1'),
+          ]);
+          if (active) {
+            setEvents(seeded);
+          }
+        }
+      } catch {
+        if (active) {
+          setEvents(createSeedEvents());
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateList = useCallback(
+    (updater: (prev: EventItem[]) => EventItem[]) => {
+      setEvents((prev) => {
+        const next = updater(prev);
+        void persist(next);
+        return next;
+      });
+    },
+    [persist]
+  );
+
+  const addEvent = useCallback(
+    (input: EventInput): EventItem => {
+      const now = new Date().toISOString();
+      const created: EventItem = {
+        ...input,
+        id: generateId(),
+        createdAt: now,
+        updatedAt: now,
+        isSample: false,
+        attendedAt: input.status === 'attended' ? input.attendedAt ?? now : undefined,
+      };
+      updateList((prev) => [...prev, created]);
+      return created;
+    },
+    [updateList]
+  );
+
+  const updateEvent = useCallback(
+    (id: string, patch: Partial<EventItem>) => {
+      const now = new Date().toISOString();
+      updateList((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...patch,
+                updatedAt: now,
+              }
+            : item
+        )
+      );
+    },
+    [updateList]
+  );
+
+  const deleteEvent = useCallback(
+    (id: string) => {
+      updateList((prev) => prev.filter((item) => item.id !== id));
+    },
+    [updateList]
+  );
+
+  const markAttended = useCallback(
+    (id: string, payload?: CheckInPayload) => {
+      const now = new Date().toISOString();
+      updateList((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                status: 'attended',
+                attendedAt: now,
+                photoUri:
+                  payload?.photoUri !== undefined
+                    ? payload.photoUri
+                    : item.photoUri,
+                mood: payload?.mood !== undefined ? payload.mood : item.mood,
+                memoryLine:
+                  payload?.memoryLine !== undefined
+                    ? payload.memoryLine
+                    : item.memoryLine,
+                updatedAt: now,
+              }
+            : item
+        )
+      );
+    },
+    [updateList]
+  );
+
+  const restoreToUpcoming = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      updateList((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                status: 'upcoming',
+                updatedAt: now,
+              }
+            : item
+        )
+      );
+    },
+    [updateList]
+  );
+
+  const clearSampleData = useCallback(() => {
+    updateList((prev) => prev.filter((item) => !item.isSample));
+  }, [updateList]);
+
+  const restoreSampleData = useCallback(() => {
+    updateList((prev) => {
+      const nonSample = prev.filter((item) => !item.isSample);
+      return [...nonSample, ...createSeedEvents()];
+    });
+  }, [updateList]);
+
+  const replaceAllEvents = useCallback(
+    (next: EventItem[]) => {
+      setEvents(next);
+      void persist(next);
+    },
+    [persist]
+  );
+
+  const upcomingEvents = useMemo(
+    () => events.filter((e) => e.status === 'upcoming').sort(sortUpcoming),
+    [events]
+  );
+
+  const attendedEvents = useMemo(
+    () => events.filter((e) => e.status === 'attended').sort(sortAttended),
+    [events]
+  );
+
+  const hasSampleData = useMemo(
+    () => events.some((e) => Boolean(e.isSample)),
+    [events]
+  );
+
+  const value = useMemo<EventsContextValue>(
+    () => ({
+      events,
+      upcomingEvents,
+      attendedEvents,
+      loading,
+      hasSampleData,
+      addEvent,
+      updateEvent,
+      deleteEvent,
+      markAttended,
+      restoreToUpcoming,
+      clearSampleData,
+      restoreSampleData,
+      replaceAllEvents,
+    }),
+    [
+      events,
+      upcomingEvents,
+      attendedEvents,
+      loading,
+      hasSampleData,
+      addEvent,
+      updateEvent,
+      deleteEvent,
+      markAttended,
+      restoreToUpcoming,
+      clearSampleData,
+      restoreSampleData,
+      replaceAllEvents,
+    ]
+  );
+
+  return (
+    <EventsContext.Provider value={value}>{children}</EventsContext.Provider>
+  );
+}
+
+export function useEvents(): EventsContextValue {
+  const ctx = useContext(EventsContext);
+  if (!ctx) {
+    throw new Error('useEvents must be used within EventsProvider');
+  }
+  return ctx;
+}
