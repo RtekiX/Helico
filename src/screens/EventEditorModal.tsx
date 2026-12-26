@@ -43,6 +43,7 @@ import {
 } from '../utils/smartPaste';
 import {
   VenueSuggestion,
+  inferCityFromVenueText,
   searchCuratedVenues,
   searchPhotonVenues,
 } from '../utils/venueSearch';
@@ -130,7 +131,8 @@ export function EventEditorModal({
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(() => addDaysToDate(todayStr, 1));
-  const [city, setCity] = useState('东京');
+  const [city, setCity] = useState(() => editingEvent?.city ?? '');
+  const [cityEditOpen, setCityEditOpen] = useState(false);
   const [venue, setVenue] = useState('');
   const [venueFocused, setVenueFocused] = useState(false);
   const [photonResults, setPhotonResults] = useState<VenueSuggestion[]>([]);
@@ -152,6 +154,8 @@ export function EventEditorModal({
   const [dirty, setDirty] = useState(false);
 
   const pasteInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const cityInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const cityManualRef = useRef(false);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -172,6 +176,8 @@ export function EventEditorModal({
     setErrorMsg('');
     setDirty(false);
     setVenueFocused(false);
+    setCityEditOpen(false);
+    cityManualRef.current = false;
     setPhotonResults([]);
     setPasteText('');
     setPasteOpen(Boolean(initialOpenPaste));
@@ -179,7 +185,11 @@ export function EventEditorModal({
     if (editingEvent) {
       setTitle(editingEvent.title);
       setDate(editingEvent.date);
-      setCity(editingEvent.city || '东京');
+      setCity(
+        editingEvent.city ||
+          inferCityFromVenueText(editingEvent.venue || '') ||
+          ''
+      );
       setVenue(editingEvent.venue || '');
       setCategory(editingEvent.category);
       setOpenTime(editingEvent.openTime || '');
@@ -204,7 +214,11 @@ export function EventEditorModal({
     } else if (prefillDraft) {
       setTitle(prefillDraft.title || '');
       setDate(prefillDraft.date || addDaysToDate(todayStr, 1));
-      setCity(prefillDraft.city || '东京');
+      setCity(
+        prefillDraft.city ||
+          inferCityFromVenueText(prefillDraft.venue || '') ||
+          ''
+      );
       setVenue(prefillDraft.venue || '');
       setCategory(prefillDraft.category || 'live');
       setOpenTime(prefillDraft.openTime || '');
@@ -239,7 +253,7 @@ export function EventEditorModal({
     } else {
       setTitle('');
       setDate(addDaysToDate(todayStr, 1));
-      setCity('东京');
+      setCity('');
       setVenue('');
       setCategory('live');
       setOpenTime('');
@@ -451,6 +465,8 @@ export function EventEditorModal({
     setDirty(true);
     setVenue(item.venue);
     setCity(item.city);
+    cityManualRef.current = false;
+    setCityEditOpen(false);
     setVenueFocused(false);
     setPhotonResults([]);
     Keyboard.dismiss();
@@ -486,10 +502,18 @@ export function EventEditorModal({
           ? 'attended'
           : 'upcoming');
 
+    const resolvedCity =
+      city.trim() ||
+      (!isFlight
+        ? inferCityFromVenueText(venue) ||
+          inferCityFromVenueText(finalTitle) ||
+          ''
+        : '');
+
     const payload: EventInput = {
       title: finalTitle,
       date,
-      city: city.trim() || '东京',
+      city: resolvedCity,
       venue: isFlight
         ? departure.trim() && arrival.trim()
           ? `${departure.trim()} → ${arrival.trim()}`
@@ -915,6 +939,14 @@ export function EventEditorModal({
                 onChangeText={(val) => {
                   setDirty(true);
                   setVenue(val);
+                  if (!cityManualRef.current) {
+                    const inferred = inferCityFromVenueText(val);
+                    if (inferred) {
+                      setCity(inferred);
+                    } else if (!val.trim()) {
+                      setCity('');
+                    }
+                  }
                 }}
                 autoCorrect={false}
                 spellCheck={false}
@@ -922,10 +954,79 @@ export function EventEditorModal({
                 placeholderTextColor={soraInk.placeholder}
                 style={[styles.venueInput, webInputReset]}
               />
-              {city ? (
-                <Text style={styles.cityTag}>{city}</Text>
-              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="修改城市"
+                hitSlop={6}
+                onPress={() => {
+                  haptics.selection();
+                  if (blurTimerRef.current) {
+                    clearTimeout(blurTimerRef.current);
+                    blurTimerRef.current = null;
+                  }
+                  setVenueFocused(false);
+                  setCityEditOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setTimeout(() => cityInputRef.current?.focus(), 60);
+                    }
+                    return next;
+                  });
+                }}
+                style={({ pressed }) => [
+                  styles.cityPillBtn,
+                  city ? styles.cityPillBtnFilled : styles.cityPillBtnEmpty,
+                  pressed && styles.pressedSoft,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.cityTag,
+                    city ? styles.cityTagFilled : styles.cityTagEmpty,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {city || '城市'}
+                </Text>
+                <AppIcon
+                  name={cityEditOpen ? 'chevron-up' : 'chevron-down'}
+                  size={11}
+                  color={city ? soraAccent.irisPrimary : soraInk.cedarMist}
+                />
+              </Pressable>
             </View>
+
+            {cityEditOpen ? (
+              <FadeSlideIn distance={4} style={styles.cityOverrideBar}>
+                <TextInput
+                  ref={cityInputRef}
+                  value={city}
+                  onChangeText={(val) => {
+                    setDirty(true);
+                    setCity(val);
+                    cityManualRef.current = Boolean(val.trim());
+                  }}
+                  placeholder="城市"
+                  placeholderTextColor={soraInk.placeholder}
+                  returnKeyType="done"
+                  onSubmitEditing={() => setCityEditOpen(false)}
+                  style={[styles.cityOverrideInput, webInputReset]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="确认城市"
+                  hitSlop={6}
+                  onPress={() => {
+                    haptics.selection();
+                    setCityEditOpen(false);
+                    Keyboard.dismiss();
+                  }}
+                  style={styles.cityOverrideDoneBtn}
+                >
+                  <AppIcon name="check" size={14} color={soraInk.stageIvory} />
+                </Pressable>
+              </FadeSlideIn>
+            ) : null}
 
             {venueDropdownItems.length > 0 ? (
               <View style={styles.dropdown}>
@@ -1342,10 +1443,58 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     color: soraAccent.irisPrimary,
   },
+  cityPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    maxWidth: 96,
+    ...noOutline,
+  },
+  cityPillBtnFilled: {
+    backgroundColor: 'rgba(95,78,148,0.08)',
+  },
+  cityPillBtnEmpty: {
+    backgroundColor: 'rgba(116,142,178,0.10)',
+  },
   cityTag: {
     fontFamily: soraFonts.uiMedium,
     fontSize: 12,
+    flexShrink: 1,
+  },
+  cityTagFilled: {
+    color: soraAccent.irisPrimary,
+  },
+  cityTagEmpty: {
     color: soraInk.cedarMist,
+  },
+  cityOverrideBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 12,
+    backgroundColor: soraCanvas.recessedSoft,
+    paddingLeft: 14,
+    paddingRight: 6,
+    paddingVertical: 6,
+  },
+  cityOverrideInput: {
+    flex: 1,
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 13.5,
+    color: soraInk.cedarInk,
+    paddingVertical: 4,
+  },
+  cityOverrideDoneBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: soraInk.cedarInk,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...noOutline,
   },
   dropdown: {
     borderRadius: 14,

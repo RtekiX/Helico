@@ -442,7 +442,13 @@ export function resolveCityGeo(rawCity: string): CityGeo | null {
   for (const city of ALL_TOUR_CITIES) {
     if (
       city.label.toLowerCase() === normalized ||
-      city.aliases.some((alias) => normalized.includes(alias.toLowerCase()))
+      city.aliases.some((alias) => {
+        const a = alias.toLowerCase();
+        if (/^[a-z0-9]+$/.test(a) && a.length <= 3) {
+          return new RegExp(`\\b${a}\\b`, 'i').test(normalized);
+        }
+        return normalized.includes(a);
+      })
     ) {
       return city;
     }

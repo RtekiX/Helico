@@ -1,3 +1,5 @@
+import { resolveCityGeo } from '../data/japanGeo';
+
 export interface VenueSuggestion {
   venue: string;
   city: string;
@@ -65,6 +67,177 @@ export const CURATED_VENUES: VenueSuggestion[] = [
     lon: 136.8837,
     source: 'curated',
     aliases: ['zepp nagoya', '名古屋'],
+  },
+  {
+    venue: 'Zepp Fukuoka',
+    city: '福冈',
+    area: '中央区地行浜',
+    lat: 33.5919,
+    lon: 130.3635,
+    source: 'curated',
+    aliases: ['zepp fukuoka', '福冈', '福岡', '博多', '唐人町'],
+  },
+  {
+    venue: 'Zepp Sapporo',
+    city: '札幌',
+    area: '中央区南9条西',
+    lat: 43.0475,
+    lon: 141.3519,
+    source: 'curated',
+    aliases: ['zepp sapporo', '札幌', '中岛公园'],
+  },
+  {
+    venue: 'KT Zepp Yokohama',
+    city: '横滨',
+    area: '西区みなとみらい',
+    lat: 35.4623,
+    lon: 139.6263,
+    source: 'curated',
+    aliases: ['kt zepp', 'zepp yokohama', '横滨', '横浜'],
+  },
+  {
+    venue: 'DRUM LOGOS',
+    city: '福冈',
+    area: '中央区舞鶴',
+    lat: 33.5924,
+    lon: 130.3917,
+    source: 'curated',
+    aliases: ['drum logos', '福冈', '福岡', '天神'],
+  },
+  {
+    venue: 'みずほPayPayドーム福岡',
+    city: '福冈',
+    area: '中央区地行浜',
+    lat: 33.5954,
+    lon: 130.3621,
+    source: 'curated',
+    aliases: ['paypay dome', 'fukuoka dome', '福冈巨蛋', '福岡ドーム'],
+  },
+  {
+    venue: '札幌ドーム',
+    city: '札幌',
+    area: '豊平区羊ケ丘',
+    lat: 43.0151,
+    lon: 141.4097,
+    source: 'curated',
+    aliases: ['sapporo dome', '札幌巨蛋', '大和ハウス プレミストドーム'],
+  },
+  {
+    venue: '仙台PIT',
+    city: '仙台',
+    area: '太白区あすと長町',
+    lat: 38.2279,
+    lon: 140.8861,
+    source: 'curated',
+    aliases: ['sendai pit', '仙台'],
+  },
+  {
+    venue: '仙台GIGS',
+    city: '仙台',
+    area: '若林区荒井東',
+    lat: 38.2455,
+    lon: 140.9469,
+    source: 'curated',
+    aliases: ['sendai gigs', '仙台'],
+  },
+  {
+    venue: '広島CLUB QUATTRO',
+    city: '广岛',
+    area: '中区本通',
+    lat: 34.3924,
+    lon: 132.4565,
+    source: 'curated',
+    aliases: ['hiroshima club quattro', 'hiroshima quattro', '广岛', '広島'],
+  },
+  {
+    venue: 'バンテリンドーム ナゴヤ',
+    city: '名古屋',
+    area: '東区大幸南',
+    lat: 35.186,
+    lon: 136.9474,
+    source: 'curated',
+    aliases: ['vantelin dome', 'nagoya dome', '名古屋巨蛋', 'ナゴヤドーム'],
+  },
+  {
+    venue: 'ダイアモンドホール',
+    city: '名古屋',
+    area: '中区新栄',
+    lat: 35.1695,
+    lon: 136.9206,
+    source: 'curated',
+    aliases: ['diamond hall', '名古屋'],
+  },
+  {
+    venue: '横浜アリーナ',
+    city: '横滨',
+    area: '港北区新横浜',
+    lat: 35.5122,
+    lon: 139.6203,
+    source: 'curated',
+    aliases: ['yokohama arena', '横滨体育馆', '横アリ'],
+  },
+  {
+    venue: 'LaLa arena TOKYO-BAY',
+    city: '千叶',
+    area: '船橋市浜町',
+    lat: 35.6851,
+    lon: 139.9927,
+    source: 'curated',
+    aliases: ['lala arena', '南船桥', '船桥'],
+  },
+  {
+    venue: '豊洲PIT',
+    city: '东京',
+    area: '江东区豊洲',
+    lat: 35.6499,
+    lon: 139.7908,
+    source: 'curated',
+    aliases: ['toyosu pit', '丰洲pit', '豊洲'],
+  },
+  {
+    venue: 'EX THEATER ROPPONGI',
+    city: '东京',
+    area: '港区西麻布',
+    lat: 35.6612,
+    lon: 139.7276,
+    source: 'curated',
+    aliases: ['ex theater', '六本木'],
+  },
+  {
+    venue: 'LIQUIDROOM',
+    city: '东京',
+    area: '涩谷区東',
+    lat: 35.6486,
+    lon: 139.7107,
+    source: 'curated',
+    aliases: ['liquidroom', '恵比寿', '惠比寿'],
+  },
+  {
+    venue: 'LINE CUBE SHIBUYA',
+    city: '东京',
+    area: '涩谷区宇田川町',
+    lat: 35.6634,
+    lon: 139.6989,
+    source: 'curated',
+    aliases: ['line cube', '涩谷公会堂', '渋谷公会堂'],
+  },
+  {
+    venue: 'TACHIKAWA STAGE GARDEN',
+    city: '东京',
+    area: '立川市緑町',
+    lat: 35.7026,
+    lon: 139.4136,
+    source: 'curated',
+    aliases: ['tachikawa', '立川'],
+  },
+  {
+    venue: 'NHKホール',
+    city: '东京',
+    area: '涩谷区神南',
+    lat: 35.6656,
+    lon: 139.6959,
+    source: 'curated',
+    aliases: ['nhk hall', 'nhk大厅'],
   },
   {
     venue: '東京ガーデンシアター',
@@ -414,6 +587,54 @@ interface PhotonResponse {
   }[];
 }
 
+const EXTRA_WARD_CITY_HINTS: { city: string; tokens: string[] }[] = [
+  {
+    city: '东京',
+    tokens: ['羽田', '品川', '豊洲', '丰洲', '新木場', '新木场', '下北沢', '下北泽', '代々木', '代代木', '六本木', '恵比寿', '惠比寿', '立川', '有楽町', '有乐町', '舞浜', '台場', '台场', 'お台場', '調布', '调布'],
+  },
+  {
+    city: '大阪',
+    tokens: ['難波', '难波', '心斎橋', '心斋桥', '梅田', '中之島', '中之岛', '桜島', '南港', 'アメ村'],
+  },
+  {
+    city: '福冈',
+    tokens: ['天神', '地行浜', '唐人町'],
+  },
+];
+
+/**
+ * Infers city honestly from free-typed venue text (e.g. "Zepp Fukuoka" -> "福冈").
+ * Returns null if unknown — NEVER silently lies and returns "东京".
+ */
+export function inferCityFromVenueText(text: string): string | null {
+  const q = text.trim().toLowerCase();
+  if (!q) return null;
+
+  for (const item of CURATED_VENUES) {
+    const v = item.venue.toLowerCase();
+    if (v === q || (q.length >= 4 && v.includes(q)) || (v.length >= 4 && q.includes(v))) {
+      return item.city;
+    }
+    for (const al of item.aliases ?? []) {
+      const a = al.toLowerCase();
+      if (a.length >= 4 && (q === a || q.includes(a))) {
+        return item.city;
+      }
+    }
+  }
+
+  const geo = resolveCityGeo(q);
+  if (geo) return geo.label;
+
+  for (const hint of EXTRA_WARD_CITY_HINTS) {
+    if (hint.tokens.some((tok) => q.includes(tok.toLowerCase()))) {
+      return hint.city;
+    }
+  }
+
+  return null;
+}
+
 function normalizePhotonCity(p: NonNullable<NonNullable<PhotonResponse['features']>[number]['properties']>): string {
   const raw = p.city || p.county || p.state || '';
   if (/tokyo|東京/i.test(raw)) return '东京';
@@ -427,10 +648,26 @@ function normalizePhotonCity(p: NonNullable<NonNullable<PhotonResponse['features
   if (/kobe|神戸/i.test(raw)) return '神户';
   if (/chiba|千葉/i.test(raw)) return '千叶';
   if (/saitama|埼玉/i.test(raw)) return '埼玉';
+  if (/sendai|miyagi|宮城/i.test(raw)) return '仙台';
+  if (/hiroshima|広島/i.test(raw)) return '广岛';
+  if (/okinawa|naha|沖縄|那覇/i.test(raw)) return '冲绳';
+  if (/kumamoto|熊本/i.test(raw)) return '熊本';
+  if (/kagoshima|鹿児島/i.test(raw)) return '鹿儿岛';
+  if (/kanazawa|ishikawa|金沢|石川/i.test(raw)) return '金泽';
+  if (/shizuoka|静岡/i.test(raw)) return '静冈';
+  if (/takamatsu|kagawa|高松|香川/i.test(raw)) return '高松';
+  if (/nagano|長野/i.test(raw)) return '长野';
+  if (/niigata|新潟/i.test(raw)) return '新潟';
   if (/hong kong|香港/i.test(raw)) return '香港';
   if (/seoul|首尔|서울/i.test(raw)) return '首尔';
+  if (/busan|釜山|부산/i.test(raw)) return '釜山';
   if (/taipei|台北|臺北/i.test(raw)) return '台北';
-  return raw || '东京';
+  if (/shanghai|上海/i.test(raw)) return '上海';
+  if (/beijing|北京/i.test(raw)) return '北京';
+  if (/macau|macao|澳门|澳門/i.test(raw)) return '澳门';
+  if (/singapore|新加坡/i.test(raw)) return '新加坡';
+  if (/bangkok|曼谷/i.test(raw)) return '曼谷';
+  return raw;
 }
 
 /**

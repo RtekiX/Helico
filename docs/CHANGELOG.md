@@ -240,3 +240,14 @@
     - **`beta-user`**：**`9.7 / 10` PASS**。
     - **`design-critic`**：**PASS**（零阻断缺陷）。
 - **回滚命令**：`git checkout -b rollback-v4.0.0 v4.0.0-borderless-craft` 或 `git revert HEAD`。
+
+---
+
+## `v5.0.1-fix-venue-city` — 场馆自动识别城市（`Zepp Fukuoka` → `福冈`）与可点击城市修正胶囊
+- **根因**：新建表单将城市默认硬编码为 `'东京'`；离线场馆索引缺少 `Zepp Fukuoka` 等主要场馆；自由输入场馆名时未做实时城市推断，且右侧城市标签为只读纯文本，导致用户无法修正。
+- **修复**：
+  - [japanGeo.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/japanGeo.ts)：为短英文别名（如 `hk`）补充词边界匹配，避免 `NHK Hall` 等场馆误匹配为香港。
+  - [venueSearch.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/venueSearch.ts)：补充 `Zepp Fukuoka`、`Zepp Sapporo`、`KT Zepp Yokohama`、`DRUM LOGOS`、`みずほPayPayドーム福岡`、`札幌ドーム`、`仙台PIT`、`仙台GIGS`、`広島CLUB QUATTRO`、`バンテリンドーム ナゴヤ` 等 19 座常见场馆；扩展 `normalizePhotonCity` 且不再默认回退 `'东京'`；新增 `inferCityFromVenueText()`（未命中返回 `null`，绝不乱填东京）。
+  - [EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)：移除新建/预填/保存阶段的硬编码 `'东京'`；输入场馆名时实时自动推断城市；右侧静态文字升级为可点击的 `城市 ⌄` / `福冈 ⌄` 胶囊，轻点原地展开无边框城市输入框支持手动覆盖（正确处理 `blur` 时序避免闪烁关闭）。
+- **验证**：`TSC=0 LINT=0 SUITE=0 BUILD=0`（含 `Zepp Fukuoka`/`Zepp Sapporo`/`KT Zepp Yokohama`/`仙台PIT`/`NHK Hall`/未知场馆断言），浏览器 `390×844` 实测 `ConsoleErrors=0`、`FailedRequests=0`，输入 `Zepp Fukuoka` 即刻自动显示 `福冈 ⌄` 与下拉项，点击胶囊顺利展开手动覆盖输入框。
+- **回滚命令**：`git checkout -b rollback-v5.0.0 v5.0.0-silent-craft` 或 `git revert HEAD`。
