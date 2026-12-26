@@ -71,3 +71,17 @@
   - 实机验证（`390×844`）：`ConsoleErrors = 0`、`Failed requests = 0`、聚落气泡点击与详情回返状态保留全部通过。
   - 独立 `qa-engineer`：**PASS**；`beta-user`：**9.0/10 PASS**（区域列表联动建议已一并落地）。
 - **回滚命令**：`git checkout -b rollback-v0.6.0 v0.6.0-trip-pulse` 或 `git revert HEAD`。
+
+---
+
+## `v0.8.0-year-review` — 杂志感 4 卡年度巡礼画册（QA PASS / Beta 9.3 / 全三连发 9.5）
+- **协作评审**：`product-manager`（仅计入真实足迹 & 4 不做红线）+ `visual-designer`（深暮封面 / 离线白瓷版图+月度节律 / 剧照拼版 / 缺口纪念票根）+ `interaction-designer`（4 段可直跳进度条 & 纯离线一键复制摘要）；`qa-engineer` 复审 **PASS**（已修复 `360×640` 动态高度 P1 + 并列文案 + `reducedRef`）；`beta-user` 终轮验收 **9.3/10**（`v0.6.0 → v0.8.0` 三连发总评 **9.5/10**）。
+- **核心改动**：
+  - [yearReview.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/yearReview.ts)：纯函数年度聚合引擎（严格仅统计 `status === 'attended'`），复用 `clusterEventsIntoTrips` 计算远征趟数与单趟最多连看场次；`formatYearReviewShareText` 严格遵守隐私红线（绝不包含 `note` 与 `seatInfo`）。
+  - [YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)：In-Tree Frosted Sheet（`zIndex={38}`），支持 `全部 / 指定年份` 切换、4 段可直跳进度条、横滑 + 左右点击区 + 底部拇指栏、`Dimensions` 动态自适应卡片高度（兼容 `360×640` 小屏）、0 场虚线空白票根智能引导、1–2 场少数据精选卡降级、并列月份/品类自然文案、`copyText` + `MorphIcon` + Toast 闭环与 `reducedRef` 无障碍同步。
+  - [MemoriesScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/MemoriesScreen.tsx)、[App.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/App.tsx)：足迹页顶栏 `N 场 · M 城` 升级为轻胶囊入口 `✦ 3 场 · 2 城 ›`（绝不污染首页与底栏），完善 `anySheetOpen` 与 Android `BackHandler` 栈。
+- **验证与签收**：
+  - `npx tsc --noEmit` -> `TSC=0`；`npx @expo/agent-cli lint` -> `LINT=0`；`npx expo export --platform web` -> `EXPORT=0`（`482` modules）。
+  - 实机验证（`390×844`）：`ConsoleErrors = 0`、`Failed requests = 0`、补拍确认已打卡详情页右上 `[edit]` 圆球对称无裁切。
+  - 独立 `qa-engineer`：**PASS**；`beta-user`：**9.3/10 PASS**（三连发综合 **9.5/10**）。
+- **回滚命令**：`git checkout -b rollback-v0.7.0 v0.7.0-japan-map` 或 `git revert HEAD`。

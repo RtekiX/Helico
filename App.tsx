@@ -19,7 +19,9 @@ import { TabBar, TabKey } from './src/components/TabBar';
 import { CheckInModal } from './src/components/CheckInModal';
 import { UtilitySheet } from './src/components/UtilitySheet';
 import { JapanMapModal } from './src/components/JapanMapModal';
+import { YearReviewModal } from './src/components/YearReviewModal';
 import type { MapFilterScope } from './src/data/japanGeo';
+import type { ReviewScope } from './src/utils/yearReview';
 import { Toast, ToastPayload } from './src/components/Toast';
 import { AnchorRect, StatusPopover } from './src/components/StatusPopover';
 import type { ActiveDial } from './src/components/composer/DialDeck';
@@ -76,6 +78,10 @@ function FlashGuideApp() {
   const [mapOpen, setMapOpen] = useState(false);
   const [mapInitialFilter, setMapInitialFilter] =
     useState<MapFilterScope>('all');
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewInitialScope, setReviewInitialScope] = useState<
+    ReviewScope | undefined
+  >(undefined);
 
   const [statusPopover, setStatusPopover] = useState<PopoverState | null>(null);
   const [toastPayload, setToastPayload] = useState<ToastPayload | null>(null);
@@ -177,11 +183,16 @@ function FlashGuideApp() {
   );
 
   const anySheetOpen = Boolean(
-    selectedEvent || editorOpen || checkInEvent || utilityOpen || mapOpen
+    selectedEvent ||
+      editorOpen ||
+      checkInEvent ||
+      utilityOpen ||
+      mapOpen ||
+      reviewOpen
   );
 
   // Android hardware back priority stack:
-  // StatusPopover -> CheckIn -> Editor (dial / draft guard) -> Detail (inline edit / cover) -> JapanMap -> Utility
+  // StatusPopover -> CheckIn -> Editor (dial / draft guard) -> Detail (inline edit / cover) -> Utility -> JapanMap -> YearReview
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -213,6 +224,10 @@ function FlashGuideApp() {
         setMapOpen(false);
         return true;
       }
+      if (reviewOpen) {
+        setReviewOpen(false);
+        return true;
+      }
       return false;
     });
     return () => sub.remove();
@@ -221,6 +236,7 @@ function FlashGuideApp() {
     editorOpen,
     mapOpen,
     returnToDetailId,
+    reviewOpen,
     selectedEventId,
     statusPopover,
     utilityOpen,
@@ -532,6 +548,11 @@ function FlashGuideApp() {
                 setMapInitialFilter('attended');
                 setMapOpen(true);
               }}
+              onOpenYearReview={(scope) => {
+                setStatusPopover(null);
+                setReviewInitialScope(scope);
+                setReviewOpen(true);
+              }}
             />
           </View>
         </View>
@@ -632,6 +653,28 @@ function FlashGuideApp() {
           onSelectEvent={(e) => {
             setDetailFocusSeat(false);
             setSelectedEventId(e.id);
+          }}
+          onShowToast={(msg) => showToast(msg)}
+        />
+
+        <YearReviewModal
+          visible={reviewOpen}
+          attendedEvents={attendedEvents}
+          hasUpcomingEvents={upcomingEvents.length > 0}
+          initialScope={reviewInitialScope}
+          onClose={() => setReviewOpen(false)}
+          onGoToPlan={() => {
+            setActiveTab('plan');
+          }}
+          onCreateMemory={() => {
+            setStatusPopover(null);
+            setReturnToDetailId(null);
+            setEditingEventId(null);
+            setEditorPrefill(null);
+            setEditorOpenPaste(false);
+            setEditorInitialDial(null);
+            setEditorInitialIntent('memory');
+            setEditorOpen(true);
           }}
           onShowToast={(msg) => showToast(msg)}
         />

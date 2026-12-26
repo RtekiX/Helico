@@ -29,6 +29,7 @@ import {
 } from '../ui';
 import { motion } from '../theme/motion';
 import { getJapanCurrentYear, parseDateParts } from '../utils/date';
+import type { ReviewScope } from '../utils/yearReview';
 import * as haptics from '../utils/haptics';
 import { MemoryCard } from '../components/MemoryCard';
 import { FadeSlideIn } from '../components/motion/FadeSlideIn';
@@ -38,6 +39,7 @@ interface MemoriesScreenProps {
   loading: boolean;
   onSelectEvent: (event: EventItem) => void;
   onOpenMap?: () => void;
+  onOpenYearReview?: (scope: ReviewScope) => void;
 }
 
 interface YearGroup {
@@ -51,6 +53,7 @@ export function MemoriesScreen({
   loading,
   onSelectEvent,
   onOpenMap,
+  onOpenYearReview,
 }: MemoriesScreenProps) {
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -165,9 +168,39 @@ export function MemoriesScreen({
         )}
 
         <View style={styles.headerRight}>
-          <Text style={styles.statsInline}>
-            {total} 场 · {cities} 城
-          </Text>
+          {onOpenYearReview ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="年度巡礼总结"
+              onPress={() => {
+                haptics.selection();
+                const targetScope: ReviewScope =
+                  selectedYear !== 'all'
+                    ? selectedYear
+                    : availableYears[0] ?? fallbackYear;
+                onOpenYearReview(targetScope);
+              }}
+              style={styles.reviewPill}
+            >
+              <AppIcon
+                name="sparkle"
+                size={11}
+                color={mineralInk.secondary}
+              />
+              <Text style={styles.statsInline}>
+                {total > 0 ? `${total} 场 · ${cities} 城` : '年度总结'}
+              </Text>
+              <AppIcon
+                name="chevron-right"
+                size={12}
+                color={mineralInk.tertiary}
+              />
+            </Pressable>
+          ) : (
+            <Text style={styles.statsInline}>
+              {total} 场 · {cities} 城
+            </Text>
+          )}
           {onOpenMap ? (
             <GlassIconButton
               variant="light"
@@ -353,8 +386,20 @@ const styles = StyleSheet.create({
   statsInline: {
     ...typeScale.telemetry,
     fontSize: 11.5,
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
     color: mineralInk.secondary,
+  },
+  reviewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: mineralCanvas.recessedOnCanvas,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+      : null),
   },
   yearBarWrap: {
     paddingHorizontal: spacing.page,
