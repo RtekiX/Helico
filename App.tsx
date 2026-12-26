@@ -24,11 +24,10 @@ import type { MapFilterScope } from './src/data/japanGeo';
 import type { ReviewScope } from './src/utils/yearReview';
 import { Toast, ToastPayload } from './src/components/Toast';
 import { AnchorRect, StatusPopover } from './src/components/StatusPopover';
-import type { ActiveDial } from './src/components/composer/DialDeck';
 import { PlanScreen } from './src/screens/PlanScreen';
 import { MemoriesScreen } from './src/screens/MemoriesScreen';
 import { EventDetailModal } from './src/screens/EventDetailModal';
-import { EventEditorModal } from './src/screens/EventEditorModal';
+import { ActiveDial, EventEditorModal } from './src/screens/EventEditorModal';
 
 interface PopoverState {
   eventId: string;
@@ -78,6 +77,7 @@ function FlashGuideApp() {
   const [mapOpen, setMapOpen] = useState(false);
   const [mapInitialFilter, setMapInitialFilter] =
     useState<MapFilterScope>('all');
+  const [mapInitialTripId, setMapInitialTripId] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewInitialScope, setReviewInitialScope] = useState<
     ReviewScope | undefined
@@ -540,7 +540,16 @@ function FlashGuideApp() {
                 setStatusPopover(null);
                 setMapYearFilter(null);
                 setMapFromReview(false);
+                setMapInitialTripId(null);
                 setMapInitialFilter('upcoming');
+                setMapOpen(true);
+              }}
+              onOpenTripOnMap={(tripId) => {
+                setStatusPopover(null);
+                setMapYearFilter(null);
+                setMapFromReview(false);
+                setMapInitialFilter('upcoming');
+                setMapInitialTripId(tripId);
                 setMapOpen(true);
               }}
             />
@@ -563,6 +572,7 @@ function FlashGuideApp() {
                 setStatusPopover(null);
                 setMapYearFilter(null);
                 setMapFromReview(false);
+                setMapInitialTripId(null);
                 setMapInitialFilter('attended');
                 setMapOpen(true);
               }}
@@ -667,6 +677,7 @@ function FlashGuideApp() {
           visible={mapOpen}
           events={events}
           initialFilter={mapInitialFilter}
+          initialTripId={mapInitialTripId}
           yearFilter={mapYearFilter}
           zIndex={mapFromReview ? 41 : 38}
           onClearYearFilter={() => setMapYearFilter(null)}
@@ -675,12 +686,14 @@ function FlashGuideApp() {
               ? undefined
               : () => {
                   setMapOpen(false);
+                  setMapInitialTripId(null);
                   setReviewInitialScope(mapYearFilter ?? undefined);
                   setReviewOpen(true);
                 }
           }
           onClose={() => {
             setMapOpen(false);
+            setMapInitialTripId(null);
             setMapFromReview(false);
           }}
           onSelectEvent={(e) => {
@@ -702,6 +715,7 @@ function FlashGuideApp() {
           }}
           onOpenMapForYear={(yr) => {
             setMapYearFilter(yr);
+            setMapInitialTripId(null);
             setMapInitialFilter('attended');
             setMapFromReview(true);
             setMapOpen(true);

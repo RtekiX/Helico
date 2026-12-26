@@ -56,7 +56,7 @@ import {
 import { BottomSheet } from '../components/motion/BottomSheet';
 import { FadeSlideIn } from '../components/motion/FadeSlideIn';
 import { SmoothImage } from '../components/motion/SmoothImage';
-import type { ActiveDial } from '../components/composer/DialDeck';
+import type { ActiveDial } from './EventEditorModal';
 
 const TICKET_OPTIONS: SegmentedOption<TicketStatus>[] = TICKET_STATUS_ORDER.map(
   (key) => ({

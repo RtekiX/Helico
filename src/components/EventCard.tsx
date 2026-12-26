@@ -30,6 +30,10 @@ interface EventRowProps {
   onOpenStatusPopover?: (event: EventItem, rect: StatusDiscRect) => void;
   showSeparator?: boolean;
   isSameDayContinuation?: boolean;
+  hideDeadlinePill?: boolean;
+  inTripChain?: boolean;
+  isFirstInTrip?: boolean;
+  isLastInTrip?: boolean;
 }
 
 export function EventRow({
@@ -38,17 +42,24 @@ export function EventRow({
   onOpenStatusPopover,
   showSeparator = false,
   isSameDayContinuation = false,
+  hideDeadlinePill = false,
+  inTripChain = false,
+  isFirstInTrip = false,
+  isLastInTrip = false,
 }: EventRowProps) {
   const reduced = useReducedMotion();
   const parts = parseDateParts(event.date);
   const formatted = formatShortDate(event.date);
-  const deadlineWhisper = getUrgentDeadlineWhisper(event);
+  const deadlineWhisper = hideDeadlinePill
+    ? null
+    : getUrgentDeadlineWhisper(event);
 
   const scale = useRef(new Animated.Value(1)).current;
   const washOpacity = useRef(new Animated.Value(0)).current;
 
   const coreTime = event.startTime || event.openTime || '';
-  const whisper = [coreTime, event.city].filter(Boolean).join(' · ');
+  const placeLabel = event.venue || event.city;
+  const whisper = [coreTime, placeLabel].filter(Boolean).join(' · ');
 
   const handlePressIn = () => {
     if (reduced) return;
@@ -93,6 +104,16 @@ export function EventRow({
     <View style={styles.container}>
       {showSeparator ? <View style={styles.separator} /> : null}
       <View style={styles.rowWrap}>
+        {inTripChain ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.tripRail,
+              isFirstInTrip && styles.tripRailFirst,
+              isLastInTrip && styles.tripRailLast,
+            ]}
+          />
+        ) : null}
         <Pressable
           onPress={() => onPress(event)}
           onPressIn={handlePressIn}
@@ -107,6 +128,7 @@ export function EventRow({
           <Animated.View
             style={[
               styles.rowInner,
+              inTripChain && styles.rowInnerInTrip,
               reduced ? null : { transform: [{ scale }] },
             ]}
           >
@@ -208,6 +230,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'transparent',
+    position: 'relative',
+  },
+  tripRail: {
+    position: 'absolute',
+    left: -10,
+    top: 0,
+    bottom: 0,
+    width: 2,
+    backgroundColor: 'rgba(61, 84, 130, 0.16)',
+  },
+  tripRailFirst: {
+    top: 14,
+    borderTopLeftRadius: 1,
+    borderTopRightRadius: 1,
+  },
+  tripRailLast: {
+    bottom: 14,
+    borderBottomLeftRadius: 1,
+    borderBottomRightRadius: 1,
   },
   mainHit: {
     flex: 1,
@@ -215,11 +256,14 @@ const styles = StyleSheet.create({
   rowInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 13,
+    paddingVertical: 14,
     paddingHorizontal: 2,
     borderRadius: radii.md,
     position: 'relative',
     overflow: 'hidden',
+  },
+  rowInnerInTrip: {
+    paddingVertical: 12,
   },
   pressWash: {
     backgroundColor: mineralGlaze.rowPressWash,

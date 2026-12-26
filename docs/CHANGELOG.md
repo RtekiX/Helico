@@ -120,3 +120,24 @@
   - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`Failed requests = 0`、零裁切零灰条。
   - `design-critic`：**PASS**｜`qa-engineer`：**PASS**｜`beta-user`：**9.8/10 PASS**（`v0.9.0 → v1.0.0` 综合 **9.7/10**）。
 - **回滚命令**：`git checkout -b rollback-v0.9.0 v0.9.0-annual-chronicle` 或 `git revert HEAD`。
+
+---
+
+## `v1.1.0-home-and-composer` — 首页动态月份刊头与去折叠全量流、Composer v2 原地手风琴矿瓷工作台（Triple PASS · Beta 9.6）
+- **解决的用户痛点**：彻底取消远期计划折叠、移除无意义 `TOKYO HH:mm` 实时钟、将视觉与交互质变拉回每天打开 App 第一眼可见的「首页」与最高频的「`+` 添加行程」，告别暗色预览卡与底部 5 圆球盲盒抽屉。
+- **核心改动**：
+  - [PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)：
+    - 彻底移除 `HORIZON_THRESHOLD` / `PREVIEW_ROWS_AFTER_HERO` 远期折叠，全部待去活动在开放画布中平铺展开。
+    - 移除 `TOKYO HH:mm` 静态时钟与呼吸绿点，替换为 **滚动同步动态月份刊头**（`12月 2026` → `1月 2027` 矿靛年标，含 `16pt hysteresis` 防边界抖动、`140ms` 纵向棘轮过渡，点按一键平滑回顶）；右侧三颗圆钮统一收束至 `36×36pt` 平衡配重。
+    - 建立三档垂直呼吸律动（同趟远征紧凑 + `2pt` 矿靛竖线串联 / 独立活动 `14pt` 舒展间距 / 跨月 `18pt` 无横线留白 / 跨年 `28pt` 粗体年标）；Hero 下方已有紧急微条时行内不再重复显示 `明日放榜` 胶囊。
+    - 行程眉标（`大阪 · 京都 01/31–02/02 ›`）升级为可点击入口，一键直达地图 Trip Lens 并自动缩放至 `recommendedRegion`（如 `关西` 视角，`① 大阪 → ② 京都` 零重叠）。
+  - [trips.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/trips.ts)、[EventCard.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/EventCard.tsx)、[JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)：`tripId` 与地图端 `upcoming:${firstDate}:${clusterIdx}` 严格对齐；行副标题升级为 `venue || city` 直显日文场馆；新增 `initialTripId` 打开时同步 `recommendedRegion`。
+  - [EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)（**Composer v2**）：
+    - 彻底废除 `TicketPreviewCard` 与底部 5 颗 `DialTabBar` 盲盒圆球（已清理退役死代码）。
+    - 重构为 **3+1 组纯白无边框 `#FFFFFF` 矿瓷分组块 + 原地手风琴展开**（顶栏居中 `新行程` + 独立 `粘贴` 胶囊；块1 大号标题 + 6 品类直选；块2 `日期 / 时间 / 地点` 原地展开 `InlineCalendar`、`TouchTimePicker` 与城市/会场联想；块3 明面 4 态票务分段器 + 按需显露放榜/入金截止日与座位行；块4 可折叠「备注与封面」；底部吸底曜石黑 `保存`）。
+    - **彻底解耦智能粘贴与标题输入**：去除 150ms 防抖抢焦点，支持顶栏一键读剪贴板或展开内联「粘贴识别」卡片（含 `填入示例`），并支持多行直接粘入标题框解析；`ParseSnapshot` 完整保存并回滚 `ticketStatus` 等全部字段。
+- **验证与签收**：
+  - `npx tsc --noEmit` -> `TSC=0`；`npx @expo/agent-cli lint` -> `LINT=0`；`npx expo export --platform web` -> `EXPORT=0`。
+  - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`FailedRequests = 0`、跨月实时切换 `1月 2027` 实测通过、首页直达 `关西` 视角 `①→②` 零重叠通过、解耦粘贴与 `撤销` 完整回滚 `ticketStatus` 通过。
+  - `design-critic`：**PASS**｜`qa-engineer`：**PASS**（P1 `initialTripId` 自动缩放与 P2 `ticketStatus` 撤销均已闭环）｜`beta-user`：**9.6/10 PASS**。
+- **回滚命令**：`git checkout -b rollback-v1.0.0 v1.0.0-japan-companion` 或 `git revert HEAD`。

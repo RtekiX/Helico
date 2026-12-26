@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Animated,
   Image,
   Keyboard,
   Platform,
@@ -11,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  ViewStyle,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,15 +22,24 @@ import {
   TicketDeadlineKind,
   TicketStatus,
 } from '../types/event';
-import { CITY_PRESETS } from '../data/seed';
+import {
+  CATEGORY_META,
+  CATEGORY_ORDER,
+  CITY_PRESETS,
+  MOOD_META,
+  MOOD_ORDER,
+  TICKET_STATUS_META,
+  TICKET_STATUS_ORDER,
+} from '../data/seed';
 import {
   COVER_PRESETS,
   resolveEventCoverPresetId,
-  resolveEventSurface,
 } from '../assets/visuals';
 import {
   AppButton,
   AppIcon,
+  AppIconName,
+  GlassChip,
   GlassIconButton,
   LuminousPressable,
   mineralCanvas,
@@ -42,14 +51,15 @@ import {
   typeScale,
   webInputReset,
 } from '../ui';
-import { USE_NATIVE_DRIVER, useReducedMotion } from '../theme/motion';
 import {
   addDaysToDate,
-  formatHeroEyebrowTime,
+  formatEventTimeDetail,
   formatShortDate,
+  getDeadlineKindLabel,
   getJapanTodayString,
   isValidTimeString,
   normalizeTimeInput,
+  parseDateParts,
 } from '../utils/date';
 import { confirmAction } from '../utils/confirm';
 import { readClipboardText } from '../utils/clipboard';
@@ -58,19 +68,52 @@ import {
   parseJapanEventText,
 } from '../utils/smartPaste';
 import * as haptics from '../utils/haptics';
+import { SegmentedControl, SegmentedOption } from '../components/SegmentedControl';
 import { BottomSheet } from '../components/motion/BottomSheet';
 import { FadeSlideIn } from '../components/motion/FadeSlideIn';
-import { TicketPreviewCard } from '../components/composer/TicketPreviewCard';
-import {
-  ActiveDial,
-  DialPanelCard,
-  DialTabBar,
-} from '../components/composer/DialDeck';
+import { InlineCalendar } from '../components/composer/InlineCalendar';
+import { TouchTimePicker } from '../components/composer/TouchTimePicker';
 
-type LockKey = 'date' | 'time' | 'city' | 'venue' | 'category' | 'seat';
+export type ActiveDial =
+  | 'date'
+  | 'time'
+  | 'place'
+  | 'ticket'
+  | 'memory'
+  | 'note'
+  | null;
+
+type EditorSection = 'date' | 'time' | 'place' | 'deadline' | 'more' | null;
+
+const TICKET_SEGMENT_OPTIONS: SegmentedOption<TicketStatus>[] =
+  TICKET_STATUS_ORDER.map((key) => ({
+    key,
+    label: TICKET_STATUS_META[key].label,
+    icon:
+      key === 'lottery'
+        ? 'status-lottery'
+        : key === 'won'
+          ? 'status-won'
+          : key === 'issued'
+            ? 'status-issued'
+            : 'ticket',
+    iconColor:
+      key === 'lottery'
+        ? mineralGlaze.ochreInk
+        : key === 'won'
+          ? mineralGlaze.indigoInk
+          : key === 'issued'
+            ? mineralGlaze.slateInk
+            : mineralInk.tertiary,
+  }));
+
+const DEADLINE_KINDS: { key: TicketDeadlineKind; label: string }[] = [
+  { key: 'payment', label: '入金' },
+  { key: 'result', label: '放榜' },
+  { key: 'issue', label: '发券' },
+];
 
 interface ParseSnapshot {
-  rawInput: string;
   title: string;
   date: string;
   city: string;
@@ -79,6 +122,7 @@ interface ParseSnapshot {
   category: EventCategory;
   openTime: string;
   startTime: string;
+  ticketStatus: TicketStatus;
   ticketDeadline?: string;
   ticketDeadlineKind?: TicketDeadlineKind;
   seatInfo: string;
@@ -86,7 +130,6 @@ interface ParseSnapshot {
 }
 
 interface DraftState {
-  rawInput: string;
   title: string;
   date: string;
   city: string;
@@ -110,6 +153,15 @@ interface DraftState {
 // Module-level session draft (survives accidental Android swipe-back / backdrop taps)
 let stashedCreateDraft: DraftState | null = null;
 
+function mapDialToSection(dial: ActiveDial): EditorSection {
+  if (dial === 'date') return 'date';
+  if (dial === 'time') return 'time';
+  if (dial === 'place') return 'place';
+  if (dial === 'ticket') return 'deadline';
+  if (dial === 'note') return 'more';
+  return null;
+}
+
 interface EventEditorModalProps {
   visible: boolean;
   editingEvent: EventItem | null;
@@ -120,7 +172,7 @@ interface EventEditorModalProps {
   eventDates?: Set<string>;
   hasUserEvents?: boolean;
   onShowToast?: (msg: string) => void;
-  /** Registered by App.tsx Android BackHandler so active dial closes first & draft guard runs */
+  /** Registered by App.tsx Android BackHandler so active accordion/paste drawer closes first & draft guard runs */
   closeRequestRef?: React.MutableRefObject<(() => boolean) | null>;
   onClose: () => void;
   onSave: (input: EventInput, existingId?: string) => void;
@@ -135,7 +187,6 @@ export function EventEditorModal({
   initialDial = null,
   initialIntent = 'plan',
   eventDates,
-  hasUserEvents = true,
   onShowToast,
   closeRequestRef,
   onClose,
@@ -143,11 +194,11 @@ export function EventEditorModal({
   onDelete,
 }: EventEditorModalProps) {
   const insets = useSafeAreaInsets();
-  const reduced = useReducedMotion();
   const todayStr = getJapanTodayString();
-  const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const currentYear = parseDateParts(todayStr)?.year ?? 2026;
+  const titleInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const pasteInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
-  const [rawInput, setRawInput] = useState('');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(() => addDaysToDate(todayStr, 1));
   const [city, setCity] = useState('东京');
@@ -174,19 +225,17 @@ export function EventEditorModal({
   const [mood, setMood] = useState<MoodTag | undefined>(undefined);
   const [memoryLine, setMemoryLine] = useState('');
 
-  const [activeDial, setActiveDial] = useState<ActiveDial>(null);
-  const [coverTrayOpen, setCoverTrayOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<EditorSection>(null);
+  const [pasteDrawerOpen, setPasteDrawerOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [parseSnapshot, setParseSnapshot] = useState<ParseSnapshot | null>(
     null
   );
   const [draftRestored, setDraftRestored] = useState(false);
-  const [rejectedTokens, setRejectedTokens] = useState<Set<string>>(new Set());
 
-  const manualLocksRef = useRef<Set<LockKey>>(new Set());
-  const skipNextParseRef = useRef(false);
+  const cityManualRef = useRef(false);
   const isDirtyRef = useRef(false);
-  const flashOpacity = useRef(new Animated.Value(0)).current;
 
   const isCreateLiveMode = !editingEvent && !prefillDraft;
   const isMemoryMode = editingEvent
@@ -197,20 +246,8 @@ export function EventEditorModal({
     isDirtyRef.current = true;
   }, []);
 
-  const triggerTicketFlash = useCallback(() => {
-    if (reduced) return;
-    flashOpacity.stopAnimation();
-    flashOpacity.setValue(0.22);
-    Animated.timing(flashOpacity, {
-      toValue: 0,
-      duration: 240,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-  }, [flashOpacity, reduced]);
-
   const resetCreateFields = useCallback((intent: 'plan' | 'memory') => {
     const t = getJapanTodayString();
-    setRawInput('');
     setTitle('');
     setDate(intent === 'memory' ? t : addDaysToDate(t, 1));
     setCity('东京');
@@ -231,27 +268,23 @@ export function EventEditorModal({
     setMemoryLine('');
     setDraftRestored(false);
     setParseSnapshot(null);
-    setRejectedTokens(new Set());
-    manualLocksRef.current = new Set();
+    setPasteText('');
+    cityManualRef.current = false;
     isDirtyRef.current = false;
   }, []);
 
   useEffect(() => {
     if (!visible) return;
     setErrorMsg('');
-    setCoverTrayOpen(false);
     setParseSnapshot(null);
-    setRejectedTokens(new Set());
-    manualLocksRef.current = new Set();
-    skipNextParseRef.current = true;
+    setPasteText('');
+    cityManualRef.current = false;
     isDirtyRef.current = false;
-    flashOpacity.setValue(0);
 
     if (editingEvent) {
       const isPreset = (CITY_PRESETS as readonly string[]).includes(
         editingEvent.city
       );
-      setRawInput(editingEvent.title);
       setTitle(editingEvent.title);
       setDate(editingEvent.date);
       setCity(editingEvent.city);
@@ -271,11 +304,12 @@ export function EventEditorModal({
       setMood(editingEvent.mood);
       setMemoryLine(editingEvent.memoryLine ?? '');
       setDraftRestored(false);
-      setActiveDial(initialDial ?? null);
+      setPasteDrawerOpen(false);
+      setActiveSection(mapDialToSection(initialDial));
+      cityManualRef.current = true;
     } else if (prefillDraft) {
       const draftCity = prefillDraft.city ?? '东京';
       const isPreset = (CITY_PRESETS as readonly string[]).includes(draftCity);
-      setRawInput(prefillDraft.title ?? '');
       setTitle(prefillDraft.title ?? '');
       setDate(prefillDraft.date ?? addDaysToDate(getJapanTodayString(), 1));
       setCity(draftCity);
@@ -295,10 +329,11 @@ export function EventEditorModal({
       setMood(undefined);
       setMemoryLine('');
       setDraftRestored(false);
-      setActiveDial(initialDial ?? null);
+      setPasteDrawerOpen(false);
+      setActiveSection(mapDialToSection(initialDial));
+      cityManualRef.current = Boolean(prefillDraft.city);
     } else if (stashedCreateDraft && !initialOpenPaste) {
       const d = stashedCreateDraft;
-      setRawInput(d.rawInput);
       setTitle(d.title);
       setDate(d.date);
       setCity(d.city);
@@ -318,20 +353,21 @@ export function EventEditorModal({
       setMood(d.mood);
       setMemoryLine(d.memoryLine);
       setDraftRestored(true);
+      setPasteDrawerOpen(false);
       isDirtyRef.current = true;
-      setActiveDial(initialDial ?? null);
+      setActiveSection(mapDialToSection(initialDial));
     } else {
       resetCreateFields(initialIntent);
-      setActiveDial(initialDial ?? null);
+      setActiveSection(mapDialToSection(initialDial));
+      setPasteDrawerOpen(Boolean(initialOpenPaste));
       if (initialOpenPaste) {
         setTimeout(() => {
-          inputRef.current?.focus();
+          pasteInputRef.current?.focus();
         }, 200);
       }
     }
   }, [
     editingEvent,
-    flashOpacity,
     initialDial,
     initialIntent,
     initialOpenPaste,
@@ -340,89 +376,67 @@ export function EventEditorModal({
     visible,
   ]);
 
-  // Apply parsed fields without hijacking single-line cursor
-  const applyParsedResult = useCallback(
-    (inputText: string, saveSnapshot: boolean) => {
-      const trimmed = inputText.trim();
-      if (!trimmed) {
-        setTitle('');
-        return null;
-      }
+  // Explicit, decoupled Smart Paste parser (never fights normal Title typing)
+  const applySmartPasteText = useCallback(
+    (rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) return false;
 
       const parsed = parseJapanEventText(trimmed);
-      const isMultiLine = trimmed.includes('\n');
-      const hasMeta = Boolean(
-        parsed.date ||
-          parsed.openTime ||
-          parsed.startTime ||
-          parsed.city ||
-          parsed.venue ||
-          parsed.seatInfo ||
-          parsed.remainingNote
-      );
+      setParseSnapshot({
+        title,
+        date,
+        city,
+        useCustomCity,
+        venue,
+        category,
+        openTime,
+        startTime,
+        ticketStatus,
+        ticketDeadline,
+        ticketDeadlineKind,
+        seatInfo,
+        note,
+      });
 
-      if (saveSnapshot && isMultiLine && hasMeta) {
-        setParseSnapshot({
-          rawInput: trimmed,
-          title,
-          date,
-          city,
-          useCustomCity,
-          venue,
-          category,
-          openTime,
-          startTime,
-          ticketDeadline,
-          ticketDeadlineKind,
-          seatInfo,
-          note,
-        });
+      markDirty();
+      setDraftRestored(false);
+      if (errorMsg) setErrorMsg('');
+
+      if (parsed.title) {
+        setTitle(parsed.title);
+      } else if (!title.trim()) {
+        setTitle(trimmed.split('\n')[0].trim());
       }
-
-      const locks = manualLocksRef.current;
-      let didChange = false;
-
-      if (parsed.date && !locks.has('date')) {
-        if (parsed.date !== date) didChange = true;
+      if (parsed.date) {
         setDate(parsed.date);
-        if (parsed.date > todayStr) {
+        if (!editingEvent && parsed.date > todayStr) {
           setLogAsAttended(false);
         }
       }
-      if (parsed.openTime && !locks.has('time')) {
-        if (parsed.openTime !== openTime) didChange = true;
-        setOpenTime(parsed.openTime);
-      }
-      if (parsed.startTime && !locks.has('time')) {
-        if (parsed.startTime !== startTime) didChange = true;
-        setStartTime(parsed.startTime);
-      }
-      if (parsed.city && !locks.has('city')) {
-        if (parsed.city !== city) didChange = true;
+      if (parsed.openTime) setOpenTime(parsed.openTime);
+      if (parsed.startTime) setStartTime(parsed.startTime);
+      if (parsed.city) {
         const isPreset = (CITY_PRESETS as readonly string[]).includes(
           parsed.city
         );
         setCity(parsed.city);
         setUseCustomCity(!isPreset);
+        cityManualRef.current = true;
       }
-      if (parsed.venue && !locks.has('venue')) {
-        if (parsed.venue !== venue) didChange = true;
-        setVenue(parsed.venue);
-      }
-      if (parsed.category && !locks.has('category')) {
-        if (parsed.category !== category) didChange = true;
-        setCategory(parsed.category);
-      }
-      if (parsed.seatInfo && !locks.has('seat')) {
-        if (parsed.seatInfo !== seatInfo) didChange = true;
+      if (parsed.venue) setVenue(parsed.venue);
+      if (parsed.category) setCategory(parsed.category);
+      if (parsed.seatInfo) {
         setSeatInfo(parsed.seatInfo);
+        if (ticketStatus === 'lottery') {
+          setTicketStatus('issued');
+        }
       }
-      if (parsed.ticketDeadline && !ticketDeadline) {
+      if (parsed.ticketDeadline) {
         setTicketDeadline(parsed.ticketDeadline);
         setTicketDeadlineKind(parsed.ticketDeadlineKind ?? 'payment');
-        didChange = true;
       }
-      if (isMultiLine && parsed.remainingNote) {
+      if (parsed.remainingNote) {
         setNote((prev) =>
           prev.includes(parsed.remainingNote!)
             ? prev
@@ -430,30 +444,29 @@ export function EventEditorModal({
               ? `${prev.trim()}\n${parsed.remainingNote}`
               : parsed.remainingNote!
         );
-        didChange = true;
+        setActiveSection('more');
+      } else {
+        setActiveSection(null);
       }
 
-      const nextTitle = parsed.title || (isMultiLine ? '' : trimmed);
-      setTitle(nextTitle);
-
-      if (isMultiLine && parsed.title && hasMeta) {
-        skipNextParseRef.current = true;
-        setRawInput(parsed.title);
-        haptics.notifySuccess();
-        triggerTicketFlash();
-        if (parsed.remainingNote) {
-          onShowToast?.('已提取信息，其余已存入备注');
-        }
-      } else if (didChange && hasMeta) {
-        triggerTicketFlash();
-      }
-
-      return { ...parsed, cleanedTitle: nextTitle };
+      setPasteDrawerOpen(false);
+      setPasteText('');
+      Keyboard.dismiss();
+      haptics.notifySuccess();
+      onShowToast?.(
+        parsed.remainingNote
+          ? '已识别填入，其余已存入备注'
+          : '已识别并填入，可随时撤销'
+      );
+      return true;
     },
     [
       category,
       city,
       date,
+      editingEvent,
+      errorMsg,
+      markDirty,
       note,
       onShowToast,
       openTime,
@@ -461,75 +474,84 @@ export function EventEditorModal({
       startTime,
       ticketDeadline,
       ticketDeadlineKind,
+      ticketStatus,
       title,
       todayStr,
-      triggerTicketFlash,
       useCustomCity,
       venue,
     ]
   );
 
-  // Live debounced parsing for the single Magic Input Bar (create mode only)
-  useEffect(() => {
-    if (!visible || !isCreateLiveMode) return;
-    if (skipNextParseRef.current) {
-      skipNextParseRef.current = false;
-      return;
-    }
-
-    const trimmed = rawInput.trim();
-    if (!trimmed) {
-      setTitle('');
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      applyParsedResult(trimmed, true);
-    }, 150);
-
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawInput, isCreateLiveMode, visible]);
-
-  const handleRawInputChange = (val: string) => {
+  const handleTitleChange = (val: string) => {
     markDirty();
     setDraftRestored(false);
-    // Intercept single Return key press so single-line typing doesn't trigger multi-line wipe
-    if (isCreateLiveMode && val.endsWith('\n') && val.slice(0, -1) === rawInput) {
+    if (errorMsg) setErrorMsg('');
+
+    // If user directly pastes a multi-line tweet/email into Title box, smart-parse it cleanly
+    if (isCreateLiveMode && val.includes('\n')) {
+      const nonEmptyLines = val
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (nonEmptyLines.length >= 2) {
+        applySmartPasteText(val);
+        return;
+      }
+      setTitle(val.replace(/\n+/g, ''));
       Keyboard.dismiss();
       return;
     }
-    setRawInput(val);
-    if (!isCreateLiveMode) {
-      setTitle(val);
-    }
-    if (errorMsg) setErrorMsg('');
+    setTitle(val);
   };
 
-  const handlePasteClipboard = async () => {
+  const handleVenueChange = (val: string) => {
+    markDirty();
+    setVenue(val);
+    // Gentle city assist when typing a recognizable Japanese venue
+    if (!cityManualRef.current && val.trim().length >= 2) {
+      const inferred = parseJapanEventText(val);
+      if (inferred.city) {
+        const isPreset = (CITY_PRESETS as readonly string[]).includes(
+          inferred.city
+        );
+        setCity(inferred.city);
+        setUseCustomCity(!isPreset);
+      }
+    }
+  };
+
+  const handleTopPastePress = async () => {
     haptics.selection();
-    const text = await readClipboardText();
-    if (!text) {
-      onShowToast?.('剪贴板为空，可直接粘贴或输入');
+    if (pasteDrawerOpen) {
+      setPasteDrawerOpen(false);
       return;
     }
-    markDirty();
-    skipNextParseRef.current = false;
-    setRawInput(text);
+    const text = await readClipboardText();
+    if (text && text.trim()) {
+      applySmartPasteText(text);
+      return;
+    }
+    Keyboard.dismiss();
+    setActiveSection(null);
+    setPasteDrawerOpen(true);
+    setTimeout(() => {
+      pasteInputRef.current?.focus();
+    }, 120);
   };
 
-  const handleTrySample = () => {
+  const handleFillSampleIntoPaste = () => {
     haptics.selection();
-    markDirty();
-    skipNextParseRef.current = false;
-    setRawInput(SMART_PASTE_SAMPLE_TEXT);
+    setPasteText(SMART_PASTE_SAMPLE_TEXT);
+  };
+
+  const handleApplyPasteDrawer = () => {
+    if (!pasteText.trim()) return;
+    applySmartPasteText(pasteText);
   };
 
   const handleUndoParse = () => {
     if (!parseSnapshot) return;
     haptics.selection();
-    skipNextParseRef.current = true;
-    setRawInput(parseSnapshot.title || '');
     setTitle(parseSnapshot.title);
     setDate(parseSnapshot.date);
     setCity(parseSnapshot.city);
@@ -538,11 +560,13 @@ export function EventEditorModal({
     setCategory(parseSnapshot.category);
     setOpenTime(parseSnapshot.openTime);
     setStartTime(parseSnapshot.startTime);
+    setTicketStatus(parseSnapshot.ticketStatus);
     setTicketDeadline(parseSnapshot.ticketDeadline);
     setTicketDeadlineKind(parseSnapshot.ticketDeadlineKind);
     setSeatInfo(parseSnapshot.seatInfo);
     setNote(parseSnapshot.note);
     setParseSnapshot(null);
+    onShowToast?.('已撤销上次识别');
   };
 
   const handleClearDraft = () => {
@@ -551,26 +575,38 @@ export function EventEditorModal({
     resetCreateFields(initialIntent);
   };
 
+  const toggleSection = useCallback((section: Exclude<EditorSection, null>) => {
+    haptics.selection();
+    if (section === 'date' || section === 'time' || section === 'deadline') {
+      Keyboard.dismiss();
+    }
+    setPasteDrawerOpen(false);
+    setActiveSection((prev) => (prev === section ? null : section));
+  }, []);
+
   const requestClose = useCallback(
     (fromBackButton = false): boolean => {
       if (!visible) return false;
-      if (fromBackButton && activeDial) {
-        setActiveDial(null);
+      if (fromBackButton && pasteDrawerOpen) {
+        setPasteDrawerOpen(false);
         return true;
       }
-      if (fromBackButton && coverTrayOpen) {
-        setCoverTrayOpen(false);
+      if (fromBackButton && activeSection) {
+        setActiveSection(null);
         return true;
       }
 
       const hasContent = Boolean(
-        rawInput.trim() || venue.trim() || seatInfo.trim() || note.trim() || memoryLine.trim()
+        title.trim() ||
+          venue.trim() ||
+          seatInfo.trim() ||
+          note.trim() ||
+          memoryLine.trim()
       );
 
       if (isCreateLiveMode) {
         if (isDirtyRef.current && hasContent) {
           stashedCreateDraft = {
-            rawInput,
             title,
             date,
             city,
@@ -616,11 +652,10 @@ export function EventEditorModal({
       return true;
     },
     [
-      activeDial,
+      activeSection,
       category,
       city,
       coverPresetId,
-      coverTrayOpen,
       date,
       isCreateLiveMode,
       logAsAttended,
@@ -630,8 +665,8 @@ export function EventEditorModal({
       onClose,
       onShowToast,
       openTime,
+      pasteDrawerOpen,
       photoUri,
-      rawInput,
       seatInfo,
       startTime,
       ticketDeadline,
@@ -657,16 +692,6 @@ export function EventEditorModal({
     };
   }, [closeRequestRef, requestClose, visible]);
 
-  const handleSelectDial = useCallback((dialKey: Exclude<ActiveDial, null>) => {
-    Keyboard.dismiss();
-    setCoverTrayOpen(false);
-    setActiveDial((prev) => (prev === dialKey ? null : dialKey));
-  }, []);
-
-  const handleCloseDial = useCallback(() => {
-    setActiveDial(null);
-  }, []);
-
   const handlePickPhoto = useCallback(async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -686,228 +711,29 @@ export function EventEditorModal({
     }
   }, [markDirty]);
 
-  const handleSetDateLocked = useCallback(
-    (nextDate: string) => {
-      markDirty();
-      manualLocksRef.current.add('date');
-      setDate(nextDate);
-      if (!editingEvent && nextDate > todayStr) {
-        setLogAsAttended(false);
-      }
-    },
-    [editingEvent, markDirty, todayStr]
-  );
-
-  const handleSetOpenTimeLocked = useCallback(
-    (v: string) => {
-      markDirty();
-      manualLocksRef.current.add('time');
-      setOpenTime(v);
-    },
-    [markDirty]
-  );
-
-  const handleSetStartTimeLocked = useCallback(
-    (v: string) => {
-      markDirty();
-      manualLocksRef.current.add('time');
-      setStartTime(v);
-    },
-    [markDirty]
-  );
-
-  const handleSetCategoryLocked = useCallback(
-    (cat: EventCategory) => {
-      markDirty();
-      manualLocksRef.current.add('category');
-      setCategory(cat);
-    },
-    [markDirty]
-  );
-
-  const handleSetCityLocked = useCallback(
-    (v: string) => {
-      markDirty();
-      manualLocksRef.current.add('city');
-      setCity(v);
-    },
-    [markDirty]
-  );
-
-  const handleSetUseCustomCityLocked = useCallback(
-    (flag: boolean) => {
-      markDirty();
-      manualLocksRef.current.add('city');
-      setUseCustomCity(flag);
-    },
-    [markDirty]
-  );
-
-  const handleSetVenueLocked = useCallback(
-    (v: string) => {
-      markDirty();
-      manualLocksRef.current.add('venue');
-      setVenue(v);
-    },
-    [markDirty]
-  );
-
-  const handleSetSeatInfoLocked = useCallback(
-    (v: string) => {
-      markDirty();
-      manualLocksRef.current.add('seat');
-      setSeatInfo(v);
-    },
-    [markDirty]
-  );
-
-  const handleSetTicketStatus = useCallback(
-    (status: TicketStatus) => {
-      markDirty();
-      setTicketStatus(status);
-      // Keep ticketDeadline in local state until Save so accidental taps are reversible
-    },
-    [markDirty]
-  );
-
-  const handleSetTicketDeadline = useCallback(
-    (nextDate?: string, nextKind?: TicketDeadlineKind) => {
-      markDirty();
-      setTicketDeadline(nextDate);
-      setTicketDeadlineKind(nextKind);
-    },
-    [markDirty]
-  );
-
-  const handleSetNote = useCallback(
-    (v: string) => {
-      markDirty();
-      setNote(v);
-    },
-    [markDirty]
-  );
-
-  const handleSetMood = useCallback(
-    (m?: MoodTag) => {
-      markDirty();
-      setMood(m);
-    },
-    [markDirty]
-  );
-
-  const handleSetMemoryLine = useCallback(
-    (v: string) => {
-      markDirty();
-      setMemoryLine(v);
-    },
-    [markDirty]
-  );
-
-  const handleClearPhoto = useCallback(() => {
-    markDirty();
-    setPhotoUri(undefined);
-  }, [markDirty]);
-
-  const handleTapCategory = useCallback(() => {
-    handleSelectDial('place');
-  }, [handleSelectDial]);
-
-  const handleTapTicket = useCallback(() => {
-    handleSelectDial('ticket');
-  }, [handleSelectDial]);
-
-  const handleToggleCoverTray = useCallback(() => {
-    Keyboard.dismiss();
-    setCoverTrayOpen((prev) => !prev);
-  }, []);
-
-  const handleTapDate = useCallback(() => {
-    handleSelectDial('date');
-  }, [handleSelectDial]);
-
-  const handleTapTitle = useCallback(() => {
-    setActiveDial(null);
-    inputRef.current?.focus();
-  }, []);
-
-  const handleTapPlace = useCallback(() => {
-    handleSelectDial('place');
-  }, [handleSelectDial]);
-
-  const handleToggleLogAsAttended = useCallback(() => {
-    markDirty();
-    setLogAsAttended((prev) => !prev);
-  }, [markDirty]);
-
-  const handleRejectToken = (key: string) => {
-    haptics.selection();
-    markDirty();
-    setRejectedTokens((prev) => new Set(prev).add(key));
-    if (key === 'date') {
-      manualLocksRef.current.add('date');
-      setDate(addDaysToDate(todayStr, 1));
-    } else if (key === 'time') {
-      manualLocksRef.current.add('time');
-      setOpenTime('');
-      setStartTime('');
-    } else if (key === 'venue') {
-      manualLocksRef.current.add('venue');
-      setVenue('');
-    } else if (key === 'city') {
-      manualLocksRef.current.add('city');
-      setCity('东京');
-      setUseCustomCity(false);
-    } else if (key === 'seat') {
-      manualLocksRef.current.add('seat');
-      setSeatInfo('');
-    }
-  };
-
   const handleSave = () => {
-    let finalTitle = (title || rawInput).trim();
-    let finalDate = date;
-    let finalOpen = normalizeTimeInput(openTime);
-    let finalStart = normalizeTimeInput(startTime);
-    let finalCity = city.trim() || '东京';
-    let finalVenue = venue.trim() || undefined;
-    let finalCat = category;
-    let finalSeat = seatInfo.trim() || undefined;
-    let finalNote = note.trim() || undefined;
-    let finalDeadline =
+    const finalTitle = title.trim();
+    const finalOpen = normalizeTimeInput(openTime);
+    const finalStart = normalizeTimeInput(startTime);
+    const finalCity = city.trim() || '东京';
+    const finalVenue = venue.trim() || undefined;
+    const finalSeat = seatInfo.trim() || undefined;
+    const finalNote = note.trim() || undefined;
+    const finalDeadline =
       ticketStatus === 'lottery' || ticketStatus === 'won'
         ? ticketDeadline
         : undefined;
-    let finalDeadlineKind = finalDeadline ? ticketDeadlineKind : undefined;
-
-    // Synchronous fallback parse on instant Save (if debounce hasn't fired yet)
-    if (isCreateLiveMode && rawInput.trim()) {
-      const parsed = parseJapanEventText(rawInput);
-      const locks = manualLocksRef.current;
-      if (parsed.title) finalTitle = parsed.title;
-      if (parsed.date && !locks.has('date')) finalDate = parsed.date;
-      if (parsed.openTime && !locks.has('time')) finalOpen = parsed.openTime;
-      if (parsed.startTime && !locks.has('time')) finalStart = parsed.startTime;
-      if (parsed.city && !locks.has('city')) finalCity = parsed.city;
-      if (parsed.venue && !locks.has('venue')) finalVenue = parsed.venue;
-      if (parsed.category && !locks.has('category')) finalCat = parsed.category;
-      if (parsed.seatInfo && !locks.has('seat')) finalSeat = parsed.seatInfo;
-      if (parsed.ticketDeadline && !finalDeadline) {
-        finalDeadline = parsed.ticketDeadline;
-        finalDeadlineKind = parsed.ticketDeadlineKind ?? 'payment';
-      }
-      if (rawInput.includes('\n') && parsed.remainingNote && !finalNote) {
-        finalNote = parsed.remainingNote;
-      }
-    }
+    const finalDeadlineKind = finalDeadline ? ticketDeadlineKind : undefined;
 
     if (!finalTitle) {
-      setErrorMsg('输入一句话或活动名称即可保存');
+      setErrorMsg('请输入活动名称');
+      titleInputRef.current?.focus();
       return;
     }
 
     if (!isValidTimeString(finalOpen) || !isValidTimeString(finalStart)) {
       Keyboard.dismiss();
-      setActiveDial('time');
+      setActiveSection('time');
       setErrorMsg('时间格式请使用 HH:mm（例如 18:00）');
       return;
     }
@@ -920,12 +746,12 @@ export function EventEditorModal({
 
     const payload: EventInput = {
       title: finalTitle,
-      date: finalDate,
+      date,
       openTime: finalOpen || undefined,
       startTime: finalStart || undefined,
       city: finalCity,
       venue: finalVenue,
-      category: finalCat,
+      category,
       coverPresetId,
       ticketStatus,
       ticketDeadline: finalDeadline,
@@ -970,94 +796,43 @@ export function EventEditorModal({
     });
   };
 
-  const surface = useMemo(
-    () => resolveEventSurface({ photoUri, coverPresetId, category }),
-    [category, coverPresetId, photoUri]
-  );
-  const activePresetId = resolveEventCoverPresetId({ coverPresetId, category });
+  const dateParts = parseDateParts(date);
   const formattedDate = formatShortDate(date);
-  const eyebrowTime = formatHeroEyebrowTime(openTime, startTime, category);
-  const dateEyebrow = [
-    `${formattedDate.monthDay} ${formattedDate.weekday}`.trim(),
-    eyebrowTime,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const dateDisplay = `${
+    dateParts && dateParts.year !== currentYear ? `${dateParts.year}/` : ''
+  }${formattedDate.monthDay} ${formattedDate.weekday}`.trim();
 
-  const previewMeta = [venue.trim() || city.trim() || '东京', !isMemoryMode ? seatInfo.trim() : '']
+  const timeDetail = formatEventTimeDetail(openTime, startTime, category);
+  const placeDisplay = [city.trim() || '东京', venue.trim()]
     .filter(Boolean)
     .join(' · ');
 
   const isPastDate = date <= todayStr;
+  const activeDeadlineKind: TicketDeadlineKind =
+    ticketDeadlineKind ?? 'payment';
+  const showDeadlineRow =
+    ticketStatus === 'lottery' || ticketStatus === 'won';
+  const showSeatRow =
+    ticketStatus === 'won' ||
+    ticketStatus === 'issued' ||
+    Boolean(seatInfo.trim());
+
+  const activePresetId = resolveEventCoverPresetId({ coverPresetId, category });
+  const activePresetObj = useMemo(
+    () =>
+      COVER_PRESETS.find((p) => p.id === activePresetId) ?? COVER_PRESETS[0],
+    [activePresetId]
+  );
+
   const headerTitle = editingEvent
-    ? '编辑票根'
+    ? '编辑行程'
     : prefillDraft
       ? '次日连场'
       : logAsAttended
         ? '补记足迹'
-        : '新票根';
+        : '新行程';
 
-  const detectedTokens = useMemo(() => {
-    if (!isCreateLiveMode || !rawInput.trim()) return [];
-    const tokens: {
-      key: string;
-      label: string;
-      dial: Exclude<ActiveDial, null>;
-    }[] = [];
-    const defaultDate = logAsAttended ? todayStr : addDaysToDate(todayStr, 1);
-    if (date !== defaultDate && !rejectedTokens.has('date')) {
-      tokens.push({ key: 'date', label: formattedDate.monthDay, dial: 'date' });
-    }
-    if ((startTime || openTime) && !rejectedTokens.has('time')) {
-      tokens.push({
-        key: 'time',
-        label: startTime || openTime,
-        dial: 'time',
-      });
-    }
-    if (venue.trim() && !rejectedTokens.has('venue')) {
-      tokens.push({ key: 'venue', label: venue.trim(), dial: 'place' });
-    } else if (
-      city.trim() &&
-      city.trim() !== '东京' &&
-      !rejectedTokens.has('city')
-    ) {
-      tokens.push({ key: 'city', label: city.trim(), dial: 'place' });
-    }
-    if (seatInfo.trim() && !rejectedTokens.has('seat')) {
-      tokens.push({ key: 'seat', label: seatInfo.trim(), dial: 'ticket' });
-    }
-    return tokens;
-  }, [
-    city,
-    date,
-    formattedDate.monthDay,
-    isCreateLiveMode,
-    logAsAttended,
-    openTime,
-    rawInput,
-    rejectedTokens,
-    seatInfo,
-    startTime,
-    todayStr,
-    venue,
-  ]);
-
-  const filledMap: Record<Exclude<ActiveDial, null>, boolean> = useMemo(
-    () => ({
-      date: Boolean(date),
-      time: Boolean(openTime || startTime),
-      place: Boolean(venue.trim() || (city.trim() && city.trim() !== '东京')),
-      ticket: Boolean(
-        seatInfo.trim() || ticketDeadline || ticketStatus !== 'lottery'
-      ),
-      memory: Boolean(photoUri || mood || memoryLine.trim()),
-      note: Boolean(note.trim()),
-    }),
-    [city, date, memoryLine, mood, note, openTime, photoUri, seatInfo, startTime, ticketDeadline, ticketStatus, venue]
-  );
-
-  const canSave = Boolean((title || rawInput).trim());
+  const canSave = Boolean(title.trim());
 
   return (
     <BottomSheet
@@ -1068,19 +843,21 @@ export function EventEditorModal({
       maxHeight="92%"
       zIndex={48}
     >
-      {/* Top Bar: Cancel | Title (+ mode pill when from Memories) | Isolated Trash (edit only) */}
+      {/* Clean 3-Slot Header: Close | Title (+ intent toggle) | Smart Paste / Undo OR Trash */}
       <View style={styles.topBar}>
-        <GlassIconButton
-          variant="tonal"
-          size={34}
-          iconSize={16}
-          icon="close"
-          iconColor={mineralInk.secondary}
-          accessibilityLabel="取消"
-          onPress={() => requestClose(false)}
-        />
+        <View style={styles.headerLeft}>
+          <GlassIconButton
+            variant="tonal"
+            size={34}
+            iconSize={16}
+            icon="close"
+            iconColor={mineralInk.secondary}
+            accessibilityLabel="取消"
+            onPress={() => requestClose(false)}
+          />
+        </View>
 
-        <View style={styles.headerCenter}>
+        <View pointerEvents="box-none" style={styles.headerCenter}>
           <Text style={styles.headerLabel}>{headerTitle}</Text>
           {isCreateLiveMode && initialIntent === 'memory' ? (
             <Pressable
@@ -1092,8 +869,6 @@ export function EventEditorModal({
                   if (!next && date <= todayStr) {
                     setDate(addDaysToDate(todayStr, 1));
                   }
-                  if (activeDial === 'memory' && !next) setActiveDial('ticket');
-                  if (activeDial === 'ticket' && next) setActiveDial('memory');
                   return next;
                 });
               }}
@@ -1117,17 +892,42 @@ export function EventEditorModal({
               accessibilityLabel="删除活动"
               onPress={handleDelete}
             />
+          ) : parseSnapshot ? (
+            <LuminousPressable
+              scaleTo={0.93}
+              onPress={handleUndoParse}
+              accessibilityLabel="撤销识别"
+              contentStyle={styles.headerUndoPill}
+            >
+              <AppIcon
+                name="refresh"
+                size={12.5}
+                color={mineralInk.secondary}
+              />
+              <Text style={styles.headerUndoText}>撤销</Text>
+            </LuminousPressable>
           ) : (
-            <View style={styles.headerPlaceholder} />
+            <LuminousPressable
+              scaleTo={0.93}
+              onPress={handleTopPastePress}
+              accessibilityLabel="粘贴行程文案"
+              contentStyle={styles.headerPastePill}
+            >
+              <AppIcon
+                name="sparkle"
+                size={12.5}
+                color={mineralGlaze.indigoInk}
+                active
+              />
+              <Text style={styles.headerPasteText}>粘贴</Text>
+            </LuminousPressable>
           )}
         </View>
       </View>
 
-      {/* Scrollable Body (keeps Preview + MagicBar + Active Dial smooth on 360×640) */}
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        bounces={Boolean(activeDial)}
         contentContainerStyle={styles.scrollContent}
       >
         {draftRestored ? (
@@ -1145,213 +945,669 @@ export function EventEditorModal({
           </View>
         ) : null}
 
-        <TicketPreviewCard
-          source={surface.source}
-          category={category}
-          ticketStatus={ticketStatus}
-          isMemoryMode={isMemoryMode}
-          coverTrayOpen={coverTrayOpen}
-          title={title || rawInput}
-          dateEyebrow={dateEyebrow}
-          metaLine={previewMeta}
-          flashOpacity={flashOpacity}
-          onTapCategory={handleTapCategory}
-          onTapTicket={handleTapTicket}
-          onToggleCoverTray={handleToggleCoverTray}
-          onTapDate={handleTapDate}
-          onTapTitle={handleTapTitle}
-          onTapPlace={handleTapPlace}
-        />
-
-        {coverTrayOpen ? (
-          <FadeSlideIn distance={4} style={styles.coverTray}>
-            {COVER_PRESETS.map((preset) => {
-              const active = !photoUri && activePresetId === preset.id;
-              return (
-                <Pressable
-                  key={preset.id}
-                  onPress={() => {
-                    haptics.selection();
-                    markDirty();
-                    setCoverPresetId(preset.id);
-                    setPhotoUri(undefined);
-                  }}
-                  style={[styles.swatch, active && styles.swatchActive]}
-                >
-                  <Image
-                    source={preset.source}
-                    style={StyleSheet.absoluteFill}
-                    resizeMode="cover"
-                  />
-                  <View
-                    style={[
-                      styles.swatchScrim,
-                      active && styles.swatchScrimActive,
-                    ]}
-                  >
-                    <Text style={styles.swatchLabel}>{preset.label}</Text>
-                  </View>
-                </Pressable>
-              );
-            })}
+        {/* Decoupled Inline Smart Paste Drawer */}
+        {pasteDrawerOpen ? (
+          <FadeSlideIn distance={5} style={styles.pasteCard}>
+            <View style={styles.pasteHeader}>
+              <View style={styles.pasteTitleRow}>
+                <AppIcon
+                  name="sparkle"
+                  size={13.5}
+                  color={mineralGlaze.indigoInk}
+                  active
+                />
+                <Text style={styles.pasteTitle}>粘贴识别</Text>
+              </View>
+              <Pressable
+                hitSlop={8}
+                accessibilityLabel="关闭粘贴框"
+                onPress={() => setPasteDrawerOpen(false)}
+              >
+                <AppIcon name="close" size={14} color={mineralInk.tertiary} />
+              </Pressable>
+            </View>
+            <TextInput
+              ref={pasteInputRef}
+              value={pasteText}
+              onChangeText={setPasteText}
+              placeholder="粘贴日本活动官宣、e+ 邮件或推文…"
+              placeholderTextColor={mineralInk.placeholder}
+              multiline
+              textAlignVertical="top"
+              style={styles.pasteInput}
+            />
+            <View style={styles.pasteFooter}>
+              <Pressable
+                hitSlop={6}
+                onPress={handleFillSampleIntoPaste}
+                style={styles.pasteSampleBtn}
+              >
+                <Text style={styles.pasteSampleText}>填入示例</Text>
+              </Pressable>
+              <AppButton
+                variant="primary"
+                size="sm"
+                icon="sparkle"
+                label="识别填入"
+                disabled={!pasteText.trim()}
+                onPress={handleApplyPasteDrawer}
+              />
+            </View>
           </FadeSlideIn>
         ) : null}
 
-        {/* Magic Input Bar (does NOT auto-focus on plain '+' tap!) */}
-        <View style={styles.magicBar}>
-          <TextInput
-            ref={inputRef}
-            value={rawInput}
-            onChangeText={handleRawInputChange}
-            onFocus={() => {
-              setActiveDial(null);
-              setCoverTrayOpen(false);
-            }}
-            placeholder={
-              isCreateLiveMode
-                ? '如 5/17 武道馆 17:30'
-                : '活动名称'
-            }
-            placeholderTextColor={mineralInk.placeholder}
-            multiline={isCreateLiveMode}
-            style={[
-              styles.magicInput,
-              isCreateLiveMode && styles.magicInputMulti,
-            ]}
-            returnKeyType="done"
-          />
+        {/* Block 1: Title & Category (Pure Ceramic Surface) */}
+        <View style={styles.block}>
+          <View style={styles.blockTitlePad}>
+            <TextInput
+              ref={titleInputRef}
+              value={title}
+              onChangeText={handleTitleChange}
+              onFocus={() => {
+                if (
+                  activeSection === 'date' ||
+                  activeSection === 'time' ||
+                  activeSection === 'deadline'
+                ) {
+                  setActiveSection(null);
+                }
+              }}
+              placeholder="活动名称"
+              placeholderTextColor={mineralInk.placeholder}
+              multiline={isCreateLiveMode}
+              returnKeyType="done"
+              onSubmitEditing={() => Keyboard.dismiss()}
+              style={styles.titleInput}
+            />
 
-          {isCreateLiveMode && parseSnapshot ? (
-            <LuminousPressable
-              scaleTo={0.93}
-              onPress={handleUndoParse}
-              accessibilityLabel="撤销解析"
-              contentStyle={styles.magicInlineBtn}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.categoryRow}
             >
-              <AppIcon
-                name="refresh"
-                size={12.5}
-                color={mineralInk.secondary}
-              />
-              <Text style={styles.magicInlineText}>撤销</Text>
-            </LuminousPressable>
-          ) : isCreateLiveMode && !rawInput.trim() ? (
-            <View style={styles.magicActions}>
-              {!hasUserEvents ? (
-                <LuminousPressable
-                  scaleTo={0.93}
-                  onPress={handleTrySample}
-                  accessibilityLabel="试试示例推文"
-                  contentStyle={styles.magicInlineBtn}
-                >
-                  <Text style={styles.magicInlineText}>示例</Text>
-                </LuminousPressable>
-              ) : null}
-              <LuminousPressable
-                scaleTo={0.93}
-                onPress={handlePasteClipboard}
-                accessibilityLabel="粘贴剪贴板"
-                contentStyle={styles.magicPasteBtn}
-              >
+              {CATEGORY_ORDER.map((cat) => {
+                const meta = CATEGORY_META[cat];
+                return (
+                  <GlassChip
+                    key={cat}
+                    size="sm"
+                    tone="tonal"
+                    icon={cat as AppIconName}
+                    label={meta.label}
+                    active={category === cat}
+                    accentColor={meta.color}
+                    accentWash={meta.softBg}
+                    onPress={() => {
+                      markDirty();
+                      setCategory(cat);
+                    }}
+                  />
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+
+        {/* Block 2: Schedule & Place — In-Place Accordion Rows */}
+        <View style={styles.block}>
+          {/* Row 2A: Date */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`日期 ${dateDisplay}`}
+            onPress={() => toggleSection('date')}
+            style={({ pressed }) => [
+              styles.row,
+              pressed && styles.rowPressed,
+              noOutlineWeb,
+            ]}
+          >
+            <View style={styles.rowLeft}>
+              <View style={styles.iconWell}>
                 <AppIcon
-                  name="paste"
-                  size={12.5}
-                  color={mineralInk.primary}
-                  active
+                  name="calendar"
+                  size={15}
+                  color={mineralGlaze.indigoInk}
+                  active={activeSection === 'date'}
                 />
-                <Text style={styles.magicPasteText}>粘贴</Text>
-              </LuminousPressable>
+              </View>
+              <Text style={styles.rowLabel}>日期</Text>
             </View>
+            <View
+              style={[
+                styles.valuePill,
+                activeSection === 'date' && styles.valuePillActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.valuePillText,
+                  activeSection === 'date' && styles.valuePillTextActive,
+                ]}
+              >
+                {dateDisplay}
+              </Text>
+            </View>
+          </Pressable>
+
+          {activeSection === 'date' ? (
+            <FadeSlideIn distance={4} style={styles.inlineExpand}>
+              <InlineCalendar
+                value={date}
+                todayStr={todayStr}
+                eventDates={eventDates}
+                onSelect={(nextDate) => {
+                  markDirty();
+                  setDate(nextDate);
+                  if (!editingEvent && nextDate > todayStr) {
+                    setLogAsAttended(false);
+                  }
+                  setActiveSection(null);
+                }}
+              />
+              {!editingEvent && isPastDate ? (
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    markDirty();
+                    setLogAsAttended((prev) => !prev);
+                  }}
+                  style={styles.pastToggle}
+                >
+                  <AppIcon
+                    name={logAsAttended ? 'check-circle' : 'memories'}
+                    size={15}
+                    color={
+                      logAsAttended ? mineralGlaze.cinnabar : mineralInk.tertiary
+                    }
+                    active={logAsAttended}
+                  />
+                  <Text style={styles.pastToggleText}>直接记为足迹</Text>
+                </Pressable>
+              ) : null}
+            </FadeSlideIn>
+          ) : null}
+
+          <View style={styles.insetHairline} />
+
+          {/* Row 2B: Time */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`时间 ${timeDetail || '添加时间'}`}
+            onPress={() => toggleSection('time')}
+            style={({ pressed }) => [
+              styles.row,
+              pressed && styles.rowPressed,
+              noOutlineWeb,
+            ]}
+          >
+            <View style={styles.rowLeft}>
+              <View style={styles.iconWell}>
+                <AppIcon
+                  name="clock"
+                  size={15}
+                  color={
+                    activeSection === 'time'
+                      ? mineralGlaze.indigoInk
+                      : mineralInk.secondary
+                  }
+                  active={activeSection === 'time'}
+                />
+              </View>
+              <Text style={styles.rowLabel}>时间</Text>
+            </View>
+            <View
+              style={[
+                styles.valuePill,
+                activeSection === 'time' && styles.valuePillActive,
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.valuePillText,
+                  !timeDetail && styles.valuePillPlaceholder,
+                  activeSection === 'time' && styles.valuePillTextActive,
+                ]}
+              >
+                {timeDetail || '添加时间'}
+              </Text>
+            </View>
+          </Pressable>
+
+          {activeSection === 'time' ? (
+            <FadeSlideIn distance={4} style={styles.inlineExpand}>
+              <TouchTimePicker
+                openTime={openTime}
+                startTime={startTime}
+                category={category}
+                onChangeOpen={(v) => {
+                  markDirty();
+                  setOpenTime(v);
+                }}
+                onChangeStart={(v) => {
+                  markDirty();
+                  setStartTime(v);
+                }}
+              />
+            </FadeSlideIn>
+          ) : null}
+
+          <View style={styles.insetHairline} />
+
+          {/* Row 2C: Place */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`地点 ${placeDisplay}`}
+            onPress={() => toggleSection('place')}
+            style={({ pressed }) => [
+              styles.row,
+              pressed && styles.rowPressed,
+              noOutlineWeb,
+            ]}
+          >
+            <View style={styles.rowLeft}>
+              <View style={styles.iconWell}>
+                <AppIcon
+                  name="location"
+                  size={15}
+                  color={mineralGlaze.ochreInk}
+                  active={activeSection === 'place'}
+                />
+              </View>
+              <Text style={styles.rowLabel}>地点</Text>
+            </View>
+            <View style={styles.placeValueWrap}>
+              <Text numberOfLines={1} style={styles.placeValueText}>
+                {placeDisplay}
+              </Text>
+              <AppIcon
+                name={activeSection === 'place' ? 'chevron-up' : 'chevron-down'}
+                size={13}
+                color={mineralInk.tertiary}
+              />
+            </View>
+          </Pressable>
+
+          {activeSection === 'place' ? (
+            <FadeSlideIn distance={4} style={styles.inlineExpand}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.chipRow}
+              >
+                {CITY_PRESETS.map((preset) => (
+                  <GlassChip
+                    key={preset}
+                    size="sm"
+                    tone="tonal"
+                    label={preset}
+                    active={!useCustomCity && city === preset}
+                    onPress={() => {
+                      markDirty();
+                      cityManualRef.current = true;
+                      setUseCustomCity(false);
+                      setCity(preset);
+                    }}
+                  />
+                ))}
+                <GlassChip
+                  size="sm"
+                  tone="tonal"
+                  label="其他"
+                  active={useCustomCity}
+                  onPress={() => {
+                    markDirty();
+                    cityManualRef.current = true;
+                    setUseCustomCity(true);
+                    if ((CITY_PRESETS as readonly string[]).includes(city)) {
+                      setCity('');
+                    }
+                  }}
+                />
+              </ScrollView>
+
+              {useCustomCity ? (
+                <TextInput
+                  value={city}
+                  onChangeText={(v) => {
+                    markDirty();
+                    cityManualRef.current = true;
+                    setCity(v);
+                  }}
+                  placeholder="城市名，如：神户、仙台"
+                  placeholderTextColor={mineralInk.placeholder}
+                  style={styles.recessedInput}
+                />
+              ) : null}
+
+              <TextInput
+                value={venue}
+                onChangeText={handleVenueChange}
+                placeholder="会场（如：日本武道館 / 京セラドーム）"
+                placeholderTextColor={mineralInk.placeholder}
+                style={styles.recessedInput}
+              />
+            </FadeSlideIn>
           ) : null}
         </View>
 
-        {detectedTokens.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.tokenStrip}
-          >
-            {detectedTokens.map((tok) => (
-              <View key={tok.key} style={styles.tokenChip}>
-                <Pressable
-                  onPress={() => handleSelectDial(tok.dial)}
-                  hitSlop={4}
-                >
-                  <Text style={styles.tokenText}>{tok.label}</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleRejectToken(tok.key)}
-                  hitSlop={6}
-                  accessibilityLabel={`移除识别项 ${tok.label}`}
-                >
-                  <AppIcon
-                    name="close"
-                    size={10}
-                    color={mineralInk.tertiary}
-                  />
-                </Pressable>
-              </View>
-            ))}
-          </ScrollView>
-        ) : null}
+        {/* Block 3: Ticket Status (Plan Mode) OR Memory Record (Memory Mode) */}
+        <View style={[styles.block, styles.blockPad]}>
+          {!isMemoryMode ? (
+            <>
+              <SegmentedControl
+                options={TICKET_SEGMENT_OPTIONS}
+                value={ticketStatus}
+                onChange={(nextStatus) => {
+                  markDirty();
+                  setTicketStatus(nextStatus);
+                  if (
+                    nextStatus !== 'lottery' &&
+                    nextStatus !== 'won' &&
+                    activeSection === 'deadline'
+                  ) {
+                    setActiveSection(null);
+                  }
+                }}
+              />
 
-        {activeDial ? (
-          <DialPanelCard
-            activeDial={activeDial}
-            onCloseDial={handleCloseDial}
-            todayStr={todayStr}
-            date={date}
-            eventDates={eventDates}
-            onSetDate={handleSetDateLocked}
-            isEditing={Boolean(editingEvent)}
-            isPastDate={isPastDate}
-            logAsAttended={logAsAttended}
-            onToggleLogAsAttended={handleToggleLogAsAttended}
-            openTime={openTime}
-            startTime={startTime}
-            onSetOpenTime={handleSetOpenTimeLocked}
-            onSetStartTime={handleSetStartTimeLocked}
-            category={category}
-            onSetCategory={handleSetCategoryLocked}
-            city={city}
-            useCustomCity={useCustomCity}
-            onSetCity={handleSetCityLocked}
-            onSetUseCustomCity={handleSetUseCustomCityLocked}
-            venue={venue}
-            onSetVenue={handleSetVenueLocked}
-            ticketStatus={ticketStatus}
-            onSetTicketStatus={handleSetTicketStatus}
-            ticketDeadline={ticketDeadline}
-            ticketDeadlineKind={ticketDeadlineKind}
-            onSetTicketDeadline={handleSetTicketDeadline}
-            seatInfo={seatInfo}
-            onSetSeatInfo={handleSetSeatInfoLocked}
-            note={note}
-            onSetNote={handleSetNote}
-            photoUri={photoUri}
-            onPickPhoto={handlePickPhoto}
-            onClearPhoto={handleClearPhoto}
-            mood={mood}
-            onSetMood={handleSetMood}
-            memoryLine={memoryLine}
-            onSetMemoryLine={handleSetMemoryLine}
-          />
-        ) : null}
+              {showDeadlineRow ? (
+                <View style={styles.deadlineWrap}>
+                  <View style={styles.deadlineTriggerRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => toggleSection('deadline')}
+                      style={[
+                        styles.deadlineRow,
+                        activeSection === 'deadline' && styles.deadlineRowActive,
+                      ]}
+                    >
+                      <AppIcon
+                        name="calendar"
+                        size={13.5}
+                        color={
+                          ticketDeadline
+                            ? mineralGlaze.ochreInk
+                            : mineralInk.secondary
+                        }
+                        active={Boolean(ticketDeadline)}
+                      />
+                      <Text
+                        style={[
+                          styles.deadlineText,
+                          Boolean(ticketDeadline) && {
+                            color: mineralGlaze.ochreInk,
+                            fontWeight: '600',
+                          },
+                        ]}
+                      >
+                        {ticketDeadline
+                          ? `${getDeadlineKindLabel(activeDeadlineKind)} · ${formatShortDate(ticketDeadline).monthDay}`
+                          : '添加放榜 / 入金截止日'}
+                      </Text>
+                    </Pressable>
+
+                    {ticketDeadline ? (
+                      <Pressable
+                        hitSlop={8}
+                        accessibilityLabel="清除截止日"
+                        onPress={() => {
+                          haptics.selection();
+                          markDirty();
+                          if (activeSection === 'deadline') {
+                            setActiveSection(null);
+                          }
+                          setTicketDeadline(undefined);
+                          setTicketDeadlineKind(undefined);
+                        }}
+                        style={styles.deadlineClearBtn}
+                      >
+                        <AppIcon
+                          name="close"
+                          size={12}
+                          color={mineralInk.tertiary}
+                        />
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {activeSection === 'deadline' ? (
+                    <FadeSlideIn distance={4} style={styles.deadlineDrawer}>
+                      <View style={styles.deadlineKinds}>
+                        {DEADLINE_KINDS.map((k) => (
+                          <GlassChip
+                            key={k.key}
+                            size="sm"
+                            tone="tonal"
+                            label={k.label}
+                            active={activeDeadlineKind === k.key}
+                            accentColor={mineralGlaze.ochreInk}
+                            accentWash={mineralGlaze.ochreBg}
+                            onPress={() => {
+                              markDirty();
+                              setTicketDeadline(ticketDeadline || todayStr);
+                              setTicketDeadlineKind(k.key);
+                            }}
+                          />
+                        ))}
+                      </View>
+                      <InlineCalendar
+                        value={ticketDeadline || todayStr}
+                        todayStr={todayStr}
+                        onSelect={(d) => {
+                          markDirty();
+                          setTicketDeadline(d);
+                          if (!ticketDeadlineKind) {
+                            setTicketDeadlineKind(
+                              ticketStatus === 'lottery' ? 'result' : 'payment'
+                            );
+                          }
+                          setActiveSection(null);
+                        }}
+                      />
+                    </FadeSlideIn>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {showSeatRow ? (
+                <TextInput
+                  value={seatInfo}
+                  onChangeText={(v) => {
+                    markDirty();
+                    setSeatInfo(v);
+                  }}
+                  onFocus={() => {
+                    if (
+                      activeSection === 'date' ||
+                      activeSection === 'time' ||
+                      activeSection === 'deadline'
+                    ) {
+                      setActiveSection(null);
+                    }
+                  }}
+                  placeholder="座位 / 整理番号（如：1F 南西 B列 14番）"
+                  placeholderTextColor={mineralInk.placeholder}
+                  style={styles.recessedInput}
+                />
+              ) : null}
+            </>
+          ) : (
+            <>
+              {photoUri ? (
+                <View style={styles.photoPreviewRow}>
+                  <Image source={{ uri: photoUri }} style={styles.photoThumb} />
+                  <View style={styles.photoBtns}>
+                    <GlassChip
+                      size="sm"
+                      tone="tonal"
+                      icon="refresh"
+                      label="更换照片"
+                      onPress={handlePickPhoto}
+                    />
+                    <GlassChip
+                      size="sm"
+                      tone="tonal"
+                      icon="close"
+                      label="移除"
+                      onPress={() => {
+                        markDirty();
+                        setPhotoUri(undefined);
+                      }}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <GlassChip
+                  size="sm"
+                  tone="tonal"
+                  icon="camera"
+                  label="添加现场照 / 票根"
+                  onPress={handlePickPhoto}
+                />
+              )}
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.chipRow}
+              >
+                {MOOD_ORDER.map((key) => (
+                  <GlassChip
+                    key={key}
+                    size="sm"
+                    tone="tonal"
+                    label={`${MOOD_META[key].symbol} ${MOOD_META[key].label}`}
+                    active={mood === key}
+                    onPress={() => {
+                      markDirty();
+                      setMood(mood === key ? undefined : key);
+                    }}
+                  />
+                ))}
+              </ScrollView>
+
+              <TextInput
+                value={memoryLine}
+                onChangeText={(v) => {
+                  markDirty();
+                  setMemoryLine(v);
+                }}
+                placeholder="一句话感想…"
+                placeholderTextColor={mineralInk.placeholder}
+                style={styles.recessedInput}
+                maxLength={80}
+              />
+            </>
+          )}
+        </View>
+
+        {/* Block 4: Quiet Collapsible Note & Cover */}
+        <View style={styles.block}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="备注与封面"
+            onPress={() => toggleSection('more')}
+            style={({ pressed }) => [
+              styles.row,
+              styles.rowCompact,
+              pressed && styles.rowPressed,
+              noOutlineWeb,
+            ]}
+          >
+            <View style={styles.rowLeft}>
+              <View style={styles.iconWell}>
+                <AppIcon
+                  name="note"
+                  size={14.5}
+                  color={mineralInk.secondary}
+                  active={activeSection === 'more'}
+                />
+              </View>
+              <Text style={styles.rowLabel}>备注与封面</Text>
+            </View>
+            <View style={styles.moreRight}>
+              {note.trim() ? (
+                <Text numberOfLines={1} style={styles.morePreview}>
+                  {note.trim()}
+                </Text>
+              ) : (
+                <Text style={styles.morePlaceholder}>选填</Text>
+              )}
+              <Image
+                source={activePresetObj.source}
+                style={styles.coverMiniSwatch}
+                resizeMode="cover"
+              />
+              <AppIcon
+                name={activeSection === 'more' ? 'chevron-up' : 'chevron-down'}
+                size={13}
+                color={mineralInk.tertiary}
+              />
+            </View>
+          </Pressable>
+
+          {activeSection === 'more' ? (
+            <FadeSlideIn distance={4} style={styles.inlineExpand}>
+              <TextInput
+                value={note}
+                onChangeText={(v) => {
+                  markDirty();
+                  setNote(v);
+                }}
+                placeholder="物贩时间、交通贴士、换乘备注…"
+                placeholderTextColor={mineralInk.placeholder}
+                multiline
+                textAlignVertical="top"
+                style={[styles.recessedInput, styles.noteInput]}
+              />
+
+              <View style={styles.coverTray}>
+                {COVER_PRESETS.map((preset) => {
+                  const active = !photoUri && activePresetId === preset.id;
+                  return (
+                    <Pressable
+                      key={preset.id}
+                      onPress={() => {
+                        haptics.selection();
+                        markDirty();
+                        setCoverPresetId(preset.id);
+                        setPhotoUri(undefined);
+                      }}
+                      style={[styles.swatch, active && styles.swatchActive]}
+                    >
+                      <Image
+                        source={preset.source}
+                        style={StyleSheet.absoluteFill}
+                        resizeMode="cover"
+                      />
+                      <View
+                        style={[
+                          styles.swatchScrim,
+                          active && styles.swatchScrimActive,
+                        ]}
+                      >
+                        <Text style={styles.swatchLabel}>{preset.label}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </FadeSlideIn>
+          ) : null}
+        </View>
       </ScrollView>
 
-      {/* Sticky Thumb Footer: 5 Labeled Dials + Primary Save CTA (300pt+ away from Trash!) */}
+      {/* Sticky Thumb Footer: Single Clean Obsidian Save CTA */}
       <View
         style={[
           styles.stickyFooter,
           { paddingBottom: Math.max(insets.bottom, 12) },
         ]}
       >
-        <DialTabBar
-          activeDial={activeDial}
-          isMemoryMode={isMemoryMode}
-          filledMap={filledMap}
-          onSelectDial={handleSelectDial}
-        />
         <AppButton
           variant="primary"
           size="lg"
@@ -1365,25 +1621,42 @@ export function EventEditorModal({
   );
 }
 
+const noOutlineWeb =
+  Platform.OS === 'web'
+    ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+    : undefined;
+
 const styles = StyleSheet.create({
   topBar: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.page,
     paddingTop: 2,
-    paddingBottom: 8,
+    paddingBottom: 10,
+    minHeight: 44,
+  },
+  headerLeft: {
+    zIndex: 2,
   },
   headerCenter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 2,
+    bottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
+    zIndex: 1,
   },
   headerLabel: {
-    ...typeScale.telemetry,
-    fontSize: 12.5,
-    letterSpacing: 0.6,
-    color: mineralInk.secondary,
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+    color: mineralInk.primary,
   },
   intentToggle: {
     paddingHorizontal: 8,
@@ -1397,18 +1670,45 @@ const styles = StyleSheet.create({
     color: mineralGlaze.indigoInk,
   },
   headerRight: {
-    width: 34,
+    minWidth: 34,
     alignItems: 'flex-end',
+    zIndex: 2,
   },
-  headerPlaceholder: {
-    width: 34,
-    height: 34,
+  headerPastePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 32,
+    paddingHorizontal: 11,
+    borderRadius: radii.pill,
+    backgroundColor: mineralGlaze.indigoBg,
+    overflow: 'hidden',
+  },
+  headerPasteText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
+  },
+  headerUndoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 32,
+    paddingHorizontal: 11,
+    borderRadius: radii.pill,
+    backgroundColor: mineralCanvas.recessedOnSheet,
+    overflow: 'hidden',
+  },
+  headerUndoText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: mineralInk.secondary,
   },
   scrollContent: {
     paddingHorizontal: spacing.page,
     paddingTop: 2,
-    paddingBottom: 10,
-    gap: 10,
+    paddingBottom: 16,
+    gap: 11,
   },
   draftBanner: {
     flexDirection: 'row',
@@ -1417,7 +1717,7 @@ const styles = StyleSheet.create({
     backgroundColor: mineralGlaze.indigoBg,
     borderRadius: radii.sm,
     paddingHorizontal: 12,
-    paddingVertical: 6.5,
+    paddingVertical: 7,
   },
   draftText: {
     fontSize: 12,
@@ -1440,13 +1740,291 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: mineralGlaze.cinnabar,
   },
+  pasteCard: {
+    backgroundColor: mineralCanvas.surfacePure,
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
+    ...shadows.surfaceCard,
+  },
+  pasteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pasteTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  pasteTitle: {
+    ...typeScale.telemetry,
+    fontSize: 12,
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
+  },
+  pasteInput: {
+    minHeight: 74,
+    maxHeight: 120,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: mineralInk.primary,
+    ...webInputReset,
+  },
+  pasteFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pasteSampleBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
+  pasteSampleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: mineralInk.secondary,
+  },
+  block: {
+    backgroundColor: mineralCanvas.surfacePure,
+    borderRadius: 20,
+    overflow: 'hidden',
+    ...shadows.surfaceCard,
+  },
+  blockTitlePad: {
+    paddingHorizontal: 15,
+    paddingTop: 14,
+    paddingBottom: 13,
+    gap: 11,
+  },
+  blockPad: {
+    padding: 14,
+    gap: 10,
+  },
+  titleInput: {
+    fontSize: 19,
+    lineHeight: 26,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: mineralInk.primary,
+    paddingVertical: 2,
+    minHeight: 28,
+    maxHeight: 56,
+    ...(Platform.OS === 'web'
+      ? ({ fieldSizing: 'content' } as unknown as ViewStyle)
+      : null),
+    ...webInputReset,
+  },
+  categoryRow: {
+    gap: 7,
+  },
+  row: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 15,
+    gap: 12,
+  },
+  rowCompact: {
+    minHeight: 48,
+  },
+  rowPressed: {
+    backgroundColor: 'rgba(18, 20, 27, 0.025)',
+  },
+  rowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 0,
+  },
+  iconWell: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: mineralInk.secondary,
+  },
+  valuePill: {
+    maxWidth: '68%',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
+  valuePillActive: {
+    backgroundColor: mineralGlaze.indigoBg,
+  },
+  valuePillText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: mineralInk.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  valuePillPlaceholder: {
+    fontWeight: '500',
+    color: mineralInk.placeholder,
+  },
+  valuePillTextActive: {
+    color: mineralGlaze.indigoInk,
+  },
+  placeValueWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 5,
+  },
+  placeValueText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: mineralInk.primary,
+    textAlign: 'right',
+    flexShrink: 1,
+  },
+  insetHairline: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(18, 20, 27, 0.055)',
+    marginLeft: 53,
+    marginRight: 15,
+  },
+  inlineExpand: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    paddingTop: 2,
+    gap: 10,
+  },
+  chipRow: {
+    gap: 7,
+  },
+  recessedInput: {
+    minWidth: 0,
+    width: '100%',
+    backgroundColor: mineralCanvas.recessedOnWhite,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13.5,
+    color: mineralInk.primary,
+    ...webInputReset,
+  },
+  noteInput: {
+    minHeight: 72,
+    maxHeight: 130,
+  },
+  pastToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 2,
+  },
+  pastToggleText: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    color: mineralInk.secondary,
+  },
+  deadlineWrap: {
+    gap: 8,
+  },
+  deadlineTriggerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  deadlineRow: {
+    flex: 1,
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
+  deadlineRowActive: {
+    backgroundColor: mineralGlaze.indigoBg,
+  },
+  deadlineText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: mineralInk.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  deadlineClearBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deadlineDrawer: {
+    gap: 8,
+    paddingTop: 2,
+  },
+  deadlineKinds: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  photoPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  photoThumb: {
+    width: 68,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
+  photoBtns: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  moreRight: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 7,
+  },
+  morePreview: {
+    fontSize: 12.5,
+    color: mineralInk.secondary,
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  morePlaceholder: {
+    fontSize: 12.5,
+    color: mineralInk.placeholder,
+  },
+  coverMiniSwatch: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    backgroundColor: mineralCanvas.recessedOnWhite,
+  },
   coverTray: {
     flexDirection: 'row',
     gap: 8,
   },
   swatch: {
     flex: 1,
-    height: 40,
+    height: 38,
     borderRadius: radii.sm,
     overflow: 'hidden',
     position: 'relative',
@@ -1468,87 +2046,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: mineralInk.onDarkPrimary,
   },
-  magicBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 46,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: radii.md,
-    backgroundColor: mineralCanvas.surfacePure,
-    ...shadows.floatingOrb,
-  },
-  magicInput: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 14,
-    lineHeight: 19,
-    color: mineralInk.primary,
-    paddingVertical: 2,
-    ...webInputReset,
-  },
-  magicInputMulti: {
-    maxHeight: 68,
-  },
-  magicActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 0,
-  },
-  magicInlineBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: radii.pill,
-    backgroundColor: mineralCanvas.recessedOnSheet,
-    overflow: 'hidden',
-  },
-  magicInlineText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralInk.secondary,
-  },
-  magicPasteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radii.pill,
-    backgroundColor: mineralGlaze.indigoBg,
-    overflow: 'hidden',
-  },
-  magicPasteText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralGlaze.indigoInk,
-  },
-  tokenStrip: {
-    gap: 6,
-  },
-  tokenChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: mineralCanvas.recessedOnSheet,
-    paddingHorizontal: 10,
-    paddingVertical: 4.5,
-    borderRadius: radii.pill,
-  },
-  tokenText: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    color: mineralInk.secondary,
-    fontVariant: ['tabular-nums'],
-  },
   stickyFooter: {
     paddingHorizontal: spacing.page,
     paddingTop: 10,
-    gap: 10,
     backgroundColor: 'rgba(236, 238, 242, 0.78)',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(18, 20, 27, 0.055)',

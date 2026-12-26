@@ -62,12 +62,17 @@ export function clusterEventsIntoTrips(
 
 export interface TimelineTripHint {
   tripEyebrow?: string;
+  tripId?: string;
   isSameDayContinuation: boolean;
   startsAfterTripEnd: boolean;
+  isInMultiEventTrip: boolean;
+  isFirstInVisibleTrip: boolean;
+  isLastInVisibleTrip: boolean;
 }
 
 /**
  * Computes subtle open-canvas trip grouping eyebrows, same-day continuation flags,
+ * clickable Trip Lens IDs (matching japanGeo.ts `upcoming:${firstDate}:${clusterIdx}`),
  * and post-trip breathing gaps for each visible row in PlanScreen.
  */
 export function buildTimelineTripHints(
@@ -79,7 +84,7 @@ export function buildTimelineTripHints(
   if (visibleRows.length === 0) return hints;
 
   const clusters = clusterEventsIntoTrips(allUpcoming, TRIP_GAP_DAYS);
-  const tripByFirstVisibleId = new Map<string, string>();
+  const tripByFirstVisibleId = new Map<string, { label: string; tripId: string }>();
   const clusterIndexByEventId = new Map<string, number>();
   const multiEventClusterIds = new Set<number>();
   const visibleIds = new Set(visibleRows.map((r) => r.id));
@@ -100,24 +105,49 @@ export function buildTimelineTripHints(
     const startMM = formatShortDate(cluster[0].date).monthDay;
     const endMM = formatShortDate(cluster[cluster.length - 1].date).monthDay;
     const range = startMM === endMM ? startMM : `${startMM}–${endMM}`;
-    tripByFirstVisibleId.set(firstVisible.id, `${citiesLabel}  ${range}`);
+    const tripId = `upcoming:${cluster[0].date}:${clusterIdx}`;
+    tripByFirstVisibleId.set(firstVisible.id, {
+      label: `${citiesLabel}  ${range}`,
+      tripId,
+    });
   });
+
+  // Count how many visible rows belong to each multi-event cluster (so single-leftover rows aren't chained)
+  const visibleCountByCluster = new Map<number, number>();
+  for (const row of visibleRows) {
+    const cIdx = clusterIndexByEventId.get(row.id);
+    if (cIdx !== undefined && multiEventClusterIds.has(cIdx)) {
+      visibleCountByCluster.set(cIdx, (visibleCountByCluster.get(cIdx) ?? 0) + 1);
+    }
+  }
 
   for (let i = 0; i < visibleRows.length; i += 1) {
     const row = visibleRows[i];
     const prev = i > 0 ? visibleRows[i - 1] : null;
+    const next = i < visibleRows.length - 1 ? visibleRows[i + 1] : null;
     const prevClusterIdx = prev ? clusterIndexByEventId.get(prev.id) : undefined;
     const currClusterIdx = clusterIndexByEventId.get(row.id);
+    const nextClusterIdx = next ? clusterIndexByEventId.get(next.id) : undefined;
     const startsAfterTripEnd = Boolean(
       prev &&
         prevClusterIdx !== undefined &&
         multiEventClusterIds.has(prevClusterIdx) &&
         currClusterIdx !== prevClusterIdx
     );
+    const inMultiEventTrip = Boolean(
+      currClusterIdx !== undefined &&
+        multiEventClusterIds.has(currClusterIdx) &&
+        (visibleCountByCluster.get(currClusterIdx) ?? 0) >= 2
+    );
+    const eyebrowMeta = tripByFirstVisibleId.get(row.id);
     hints[row.id] = {
-      tripEyebrow: tripByFirstVisibleId.get(row.id),
+      tripEyebrow: eyebrowMeta?.label,
+      tripId: eyebrowMeta?.tripId,
       isSameDayContinuation: Boolean(prev && prev.date === row.date),
       startsAfterTripEnd,
+      isInMultiEventTrip: inMultiEventTrip,
+      isFirstInVisibleTrip: inMultiEventTrip && prevClusterIdx !== currClusterIdx,
+      isLastInVisibleTrip: inMultiEventTrip && nextClusterIdx !== currClusterIdx,
     };
   }
 

@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   Easing,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,7 +23,6 @@ import {
   GlassChip,
   GlassIconButton,
   GlassSurface,
-  LuminousPressable,
   mineralCanvas,
   mineralGlaze,
   mineralInk,
@@ -33,13 +34,14 @@ import {
   webInputReset,
 } from '../ui';
 import type { StatusDiscRect } from '../ui/StatusDisc';
-import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
+import { USE_NATIVE_DRIVER, useReducedMotion } from '../theme/motion';
 import {
-  getJapanTimeString,
+  getJapanTodayString,
   getUrgentDeadlineWhisper,
   parseDateParts,
 } from '../utils/date';
 import { buildTimelineTripHints } from '../utils/trips';
+import * as haptics from '../utils/haptics';
 import { HeroNextCard } from '../components/HeroNextCard';
 import { EventRow } from '../components/EventCard';
 import { FadeSlideIn } from '../components/motion/FadeSlideIn';
@@ -47,8 +49,10 @@ import { FadeSlideIn } from '../components/motion/FadeSlideIn';
 type FilterKey = 'all' | EventCategory;
 type StatusFilterKey = 'all' | 'lottery' | 'won';
 
-const HORIZON_THRESHOLD = 6;
-const PREVIEW_ROWS_AFTER_HERO = 4;
+interface MonthAnchor {
+  year: number;
+  month: number;
+}
 
 const FILTER_ITEMS: {
   key: FilterKey;
@@ -97,6 +101,7 @@ interface PlanScreenProps {
   onQuickPastePress: () => void;
   onOpenUtility: () => void;
   onOpenMap?: () => void;
+  onOpenTripOnMap?: (tripId: string) => void;
 }
 
 export function PlanScreen({
@@ -110,6 +115,7 @@ export function PlanScreen({
   onQuickPastePress,
   onOpenUtility,
   onOpenMap,
+  onOpenTripOnMap,
 }: PlanScreenProps) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -118,18 +124,19 @@ export function PlanScreen({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
-  const [jstTime, setJstTime] = useState(() => getJapanTimeString());
 
+  const todayParts = useMemo(
+    () => parseDateParts(getJapanTodayString()) ?? { year: 2026, month: 12, day: 1 },
+    []
+  );
+
+  const scrollViewRef = useRef<React.ComponentRef<typeof Animated.ScrollView> | null>(null);
   const scrollY = useRef(new Animated.Value(0)).current;
-  const dotOpacity = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setJstTime(getJapanTimeString());
-    }, 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const lastScrollYRef = useRef(0);
+  const timelineListYRef = useRef(0);
+  const rowOffsetsRef = useRef<Record<string, number>>({});
+  const monthOpacity = useRef(new Animated.Value(1)).current;
+  const monthTranslateY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (
@@ -142,31 +149,6 @@ export function PlanScreen({
       setStatusFilter('all');
     }
   }, [events.length, filterOpen, searchQuery, selectedCategory, statusFilter]);
-
-  useEffect(() => {
-    if (reduced) {
-      dotOpacity.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(dotOpacity, {
-          toValue: 0.34,
-          duration: 1200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: motion.timingEnter.useNativeDriver,
-        }),
-        Animated.timing(dotOpacity, {
-          toValue: 1,
-          duration: 1200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: motion.timingEnter.useNativeDriver,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [dotOpacity, reduced]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -193,64 +175,122 @@ export function PlanScreen({
     Boolean(normalizedQuery);
   const showHero = !isFiltered && filtered.length > 0;
   const heroEvent = showHero ? filtered[0] : null;
-  const upcomingAfterHero = useMemo(
+  const visibleRows = useMemo(
     () => (showHero ? filtered.slice(1) : filtered),
     [filtered, showHero]
   );
 
-  const hasHiddenHorizon = !isFiltered && filtered.length >= HORIZON_THRESHOLD;
-  const visibleRows =
-    hasHiddenHorizon && !showAllUpcoming
-      ? upcomingAfterHero.slice(0, PREVIEW_ROWS_AFTER_HERO)
-      : upcomingAfterHero;
-  const hiddenRows = useMemo(
-    () =>
-      hasHiddenHorizon ? upcomingAfterHero.slice(PREVIEW_ROWS_AFTER_HERO) : [],
-    [hasHiddenHorizon, upcomingAfterHero]
+  const defaultMonth = useMemo<MonthAnchor>(() => {
+    const first = heroEvent ?? visibleRows[0] ?? events[0];
+    const parts = first ? parseDateParts(first.date) : null;
+    return parts
+      ? { year: parts.year, month: parts.month }
+      : { year: todayParts.year, month: todayParts.month };
+  }, [events, heroEvent, todayParts.month, todayParts.year, visibleRows]);
+
+  const [activeMonth, setActiveMonth] = useState<MonthAnchor>(defaultMonth);
+  const activeMonthRef = useRef<MonthAnchor>(defaultMonth);
+
+  const animateMonthSwap = useCallback(
+    (next: MonthAnchor) => {
+      const prev = activeMonthRef.current;
+      if (prev.year === next.year && prev.month === next.month) return;
+      const movingForward =
+        next.year > prev.year ||
+        (next.year === prev.year && next.month > prev.month);
+      activeMonthRef.current = next;
+      setActiveMonth(next);
+
+      if (reduced) {
+        monthOpacity.setValue(1);
+        monthTranslateY.setValue(0);
+        return;
+      }
+
+      monthOpacity.stopAnimation();
+      monthTranslateY.stopAnimation();
+      monthOpacity.setValue(0.25);
+      monthTranslateY.setValue(movingForward ? 8 : -8);
+      Animated.parallel([
+        Animated.timing(monthOpacity, {
+          toValue: 1,
+          duration: 140,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(monthTranslateY, {
+          toValue: 0,
+          duration: 140,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]).start();
+    },
+    [monthOpacity, monthTranslateY, reduced]
   );
 
-  const horizonMonthHint = useMemo(() => {
-    if (hiddenRows.length === 0) return '';
-    const first = parseDateParts(hiddenRows[0].date);
-    const last = parseDateParts(hiddenRows[hiddenRows.length - 1].date);
-    if (!first || !last) return '';
-    return first.month === last.month
-      ? `${first.month}月`
-      : `${first.month}–${last.month}月`;
-  }, [hiddenRows]);
+  // Sync default month when dataset or filters change near the top
+  useEffect(() => {
+    if (lastScrollYRef.current < 40) {
+      activeMonthRef.current = defaultMonth;
+      setActiveMonth(defaultMonth);
+    }
+  }, [defaultMonth]);
 
   const timelineItems = useMemo(() => {
-    const heroYear = heroEvent
-      ? parseDateParts(heroEvent.date)?.year ?? null
-      : null;
+    const heroParts = heroEvent ? parseDateParts(heroEvent.date) : null;
+    const heroYear = heroParts?.year ?? null;
+    const heroMonth = heroParts?.month ?? null;
     const tripHints = buildTimelineTripHints(events, visibleRows, heroEvent);
 
     return visibleRows.map((item, idx) => {
-      const year = parseDateParts(item.date)?.year ?? null;
-      const prevYear =
-        idx === 0
-          ? heroYear
-          : parseDateParts(visibleRows[idx - 1].date)?.year ?? heroYear;
+      const parts = parseDateParts(item.date);
+      const year = parts?.year ?? null;
+      const month = parts?.month ?? null;
+      const prevParts =
+        idx === 0 ? heroParts : parseDateParts(visibleRows[idx - 1].date);
+      const prevYear = prevParts?.year ?? heroYear;
+      const prevMonth = prevParts?.month ?? heroMonth;
       const showYearDivider = Boolean(
         year !== null && prevYear !== null && year !== prevYear
       );
       const hint = tripHints[item.id];
       const tripEyebrow = hint?.tripEyebrow;
+      const tripId = hint?.tripId;
       const isSameDayContinuation = Boolean(hint?.isSameDayContinuation);
       const startsAfterTripEnd = Boolean(hint?.startsAfterTripEnd);
+      const inTripChain = Boolean(hint?.isInMultiEventTrip);
+      const isFirstInTrip = Boolean(hint?.isFirstInVisibleTrip);
+      const isLastInTrip = Boolean(hint?.isLastInVisibleTrip);
+      const showMonthGap = Boolean(
+        idx > 0 &&
+          !showYearDivider &&
+          !tripEyebrow &&
+          !inTripChain &&
+          month !== null &&
+          prevMonth !== null &&
+          month !== prevMonth
+      );
       const showSeparator =
         idx > 0 &&
         !showYearDivider &&
         !tripEyebrow &&
+        !showMonthGap &&
         !isSameDayContinuation &&
         !startsAfterTripEnd;
       return {
         item,
         year,
+        month,
         showYearDivider,
+        showMonthGap,
         tripEyebrow,
+        tripId,
         isSameDayContinuation,
         startsAfterTripEnd,
+        inTripChain,
+        isFirstInTrip,
+        isLastInTrip,
         showSeparator,
       };
     });
@@ -272,6 +312,82 @@ export function PlanScreen({
   }, [events, isFiltered]);
 
   const topUrgent = urgentItems[0] ?? null;
+
+  const updateMonthFromScroll = useCallback(
+    (offsetY: number) => {
+      lastScrollYRef.current = offsetY;
+      if (offsetY < 32) {
+        animateMonthSwap(defaultMonth);
+        return;
+      }
+
+      const readLine = offsetY + 96;
+      const listBaseY = timelineListYRef.current;
+      let candidate = defaultMonth;
+      let activeBoundaryY = 0;
+
+      for (const entry of timelineItems) {
+        if (entry.year === null || entry.month === null) continue;
+        const rowY = rowOffsetsRef.current[entry.item.id];
+        if (rowY === undefined) continue;
+        const absY = listBaseY + rowY;
+        if (absY <= readLine) {
+          candidate = { year: entry.year, month: entry.month };
+          activeBoundaryY = absY;
+        } else {
+          break;
+        }
+      }
+
+      const current = activeMonthRef.current;
+      if (candidate.year === current.year && candidate.month === current.month) {
+        return;
+      }
+
+      // 16pt hysteresis against boundary jitter
+      const HYSTERESIS = 16;
+      const movingForward =
+        candidate.year > current.year ||
+        (candidate.year === current.year && candidate.month > current.month);
+      if (movingForward && readLine < activeBoundaryY + HYSTERESIS) {
+        return;
+      }
+
+      animateMonthSwap(candidate);
+    },
+    [animateMonthSwap, defaultMonth, timelineItems]
+  );
+
+  const onScrollListener = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      updateMonthFromScroll(e.nativeEvent.contentOffset.y);
+    },
+    [updateMonthFromScroll]
+  );
+
+  const handleScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+        useNativeDriver: USE_NATIVE_DRIVER,
+        listener: onScrollListener,
+      }),
+    [onScrollListener, scrollY]
+  );
+
+  const handleTapMonthCompass = useCallback(() => {
+    haptics.selection();
+    const node = scrollViewRef.current as unknown as {
+      scrollTo?: (opts: { y: number; animated: boolean }) => void;
+      getNode?: () => { scrollTo?: (opts: { y: number; animated: boolean }) => void };
+    } | null;
+    if (node?.scrollTo) {
+      node.scrollTo({ y: 0, animated: !reduced });
+    } else if (node?.getNode) {
+      node.getNode()?.scrollTo?.({ y: 0, animated: !reduced });
+    }
+  }, [reduced]);
+
+  const isFutureYear = activeMonth.year > todayParts.year;
 
   const clearAllFilters = () => {
     setSelectedCategory('all');
@@ -321,14 +437,6 @@ export function PlanScreen({
     extrapolate: 'clamp',
   });
 
-  const handleScroll = useMemo(
-    () =>
-      Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-    [scrollY]
-  );
-
   return (
     <View style={styles.container}>
       <View style={[styles.topBarOuter, { paddingTop: insets.top }]}>
@@ -342,17 +450,44 @@ export function PlanScreen({
         />
 
         <View style={styles.topBar}>
-          <View style={styles.liveClockPill}>
-            <Animated.View style={[styles.liveDot, { opacity: dotOpacity }]} />
-            <Text style={styles.liveText}>TOKYO {jstTime}</Text>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`当前 ${activeMonth.year}年${activeMonth.month}月，点按回到顶部`}
+            hitSlop={8}
+            onPress={handleTapMonthCompass}
+            style={styles.monthCompassBtn}
+          >
+            <Animated.View
+              style={[
+                styles.monthCompassInner,
+                reduced
+                  ? null
+                  : {
+                      opacity: monthOpacity,
+                      transform: [{ translateY: monthTranslateY }],
+                    },
+              ]}
+            >
+              <Text style={styles.monthCompassMonth}>
+                {`${activeMonth.month}月`}
+              </Text>
+              <Text
+                style={[
+                  styles.monthCompassYear,
+                  isFutureYear && styles.monthCompassYearFuture,
+                ]}
+              >
+                {activeMonth.year}
+              </Text>
+            </Animated.View>
+          </Pressable>
 
           <View style={styles.topActions}>
             {events.length > 0 && onOpenMap ? (
               <GlassIconButton
                 variant="light"
-                size={38}
-                iconSize={17}
+                size={36}
+                iconSize={16.5}
                 icon="map"
                 iconColor={mineralInk.secondary}
                 accessibilityLabel="日本版图"
@@ -366,8 +501,8 @@ export function PlanScreen({
             {events.length > 0 ? (
               <GlassIconButton
                 variant="light"
-                size={38}
-                iconSize={17}
+                size={36}
+                iconSize={16.5}
                 icon={activeFilterIcon}
                 active={filterOpen || isFiltered}
                 accessibilityLabel="筛选与搜索"
@@ -380,8 +515,8 @@ export function PlanScreen({
 
             <GlassIconButton
               variant="light"
-              size={38}
-              iconSize={18}
+              size={36}
+              iconSize={17}
               icon="more"
               iconColor={mineralInk.secondary}
               accessibilityLabel="数据与管理"
@@ -537,6 +672,7 @@ export function PlanScreen({
         </FadeSlideIn>
       ) : (
         <Animated.ScrollView
+          ref={scrollViewRef}
           showsVerticalScrollIndicator={false}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
@@ -641,75 +777,96 @@ export function PlanScreen({
           ) : null}
 
           {timelineItems.length > 0 ? (
-            <View style={styles.timelineList}>
+            <View
+              style={styles.timelineList}
+              onLayout={(e) => {
+                timelineListYRef.current = e.nativeEvent.layout.y;
+              }}
+            >
               {timelineItems.map(
                 ({
                   item,
                   year,
                   showYearDivider,
+                  showMonthGap,
                   tripEyebrow,
+                  tripId,
                   isSameDayContinuation,
                   startsAfterTripEnd,
+                  inTripChain,
+                  isFirstInTrip,
+                  isLastInTrip,
                   showSeparator,
                 }) => (
                   <View
                     key={item.id}
-                    style={
+                    onLayout={(e) => {
+                      rowOffsetsRef.current[item.id] = e.nativeEvent.layout.y;
+                    }}
+                    style={[
                       startsAfterTripEnd && !showYearDivider && !tripEyebrow
                         ? styles.afterTripGap
-                        : undefined
-                    }
+                        : undefined,
+                      showMonthGap ? styles.monthGap : undefined,
+                    ]}
                   >
                     {showYearDivider && year !== null ? (
                       <Text style={styles.yearDivider}>{year}</Text>
                     ) : null}
                     {tripEyebrow ? (
-                      <Text style={styles.tripEyebrow}>{tripEyebrow}</Text>
+                      tripId && onOpenTripOnMap ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`在地图中查看 ${tripEyebrow}`}
+                          hitSlop={6}
+                          onPress={() => {
+                            haptics.selection();
+                            onDismissStatusPopover();
+                            onOpenTripOnMap(tripId);
+                          }}
+                          style={({ pressed }) => [
+                            styles.tripEyebrowBtn,
+                            pressed && styles.tripEyebrowPressed,
+                          ]}
+                        >
+                          <Text style={styles.tripEyebrowText} numberOfLines={1}>
+                            {tripEyebrow}
+                          </Text>
+                          <View style={styles.tripEyebrowRight}>
+                            <AppIcon
+                              name="map"
+                              size={11.5}
+                              color={mineralGlaze.indigoInk}
+                            />
+                            <AppIcon
+                              name="chevron-right"
+                              size={11}
+                              color={mineralInk.tertiary}
+                            />
+                          </View>
+                        </Pressable>
+                      ) : (
+                        <Text style={styles.tripEyebrowTextPlain}>
+                          {tripEyebrow}
+                        </Text>
+                      )
                     ) : null}
                     <EventRow
                       event={item}
                       showSeparator={showSeparator}
                       isSameDayContinuation={isSameDayContinuation}
+                      hideDeadlinePill={Boolean(
+                        topUrgent && topUrgent.event.id === item.id
+                      )}
+                      inTripChain={inTripChain}
+                      isFirstInTrip={isFirstInTrip}
+                      isLastInTrip={isLastInTrip}
                       onPress={onSelectEvent}
                       onOpenStatusPopover={onOpenStatusPopover}
                     />
                   </View>
                 )
               )}
-            </View>
-          ) : null}
-
-          {hasHiddenHorizon ? (
-            <View style={styles.horizonWrap}>
-              <LuminousPressable
-                scaleTo={motion.pressScale.chip}
-                haptic="selection"
-                sheenTone="light"
-                accessibilityRole="button"
-                accessibilityLabel={
-                  showAllUpcoming ? '收起远期计划' : '展开远期计划'
-                }
-                onPress={() => setShowAllUpcoming((prev) => !prev)}
-                contentStyle={styles.horizonPill}
-              >
-                <Text style={styles.horizonText}>
-                  {showAllUpcoming
-                    ? '收起远期计划'
-                    : `还有 ${hiddenRows.length} 场远期计划`}
-                </Text>
-                <View style={styles.horizonRight}>
-                  {!showAllUpcoming && horizonMonthHint ? (
-                    <Text style={styles.horizonMeta}>
-                      {horizonMonthHint}
-                    </Text>
-                  ) : null}
-                  <AppIcon
-                    name={showAllUpcoming ? 'chevron-up' : 'chevron-down'}
-                    size={14}
-                    color={mineralInk.tertiary}
-                  />
-                </View>
-              </LuminousPressable>
             </View>
           ) : null}
         </Animated.ScrollView>
@@ -741,23 +898,33 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 10,
   },
-  liveClockPill: {
+  monthCompassBtn: {
+    paddingVertical: 2,
+    paddingRight: 10,
+  },
+  monthCompassInner: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingVertical: 6,
+    alignItems: 'baseline',
   },
-  liveDot: {
-    width: 6.5,
-    height: 6.5,
-    borderRadius: 3.25,
-    backgroundColor: mineralGlaze.emeraldDot,
+  monthCompassMonth: {
+    fontSize: 23,
+    lineHeight: 28,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    color: mineralInk.primary,
+    fontVariant: ['tabular-nums'],
   },
-  liveText: {
-    ...typeScale.telemetry,
-    fontSize: 12,
-    letterSpacing: 1.0,
-    color: mineralInk.secondary,
+  monthCompassYear: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '500',
+    color: mineralInk.tertiary,
+    marginLeft: 6,
+    fontVariant: ['tabular-nums'],
+  },
+  monthCompassYearFuture: {
+    fontWeight: '600',
+    color: mineralGlaze.indigoInk,
   },
   topActions: {
     flexDirection: 'row',
@@ -873,51 +1040,49 @@ const styles = StyleSheet.create({
   yearDivider: {
     ...typeScale.yearHeading,
     color: mineralInk.primary,
-    marginTop: 24,
-    marginBottom: 6,
+    marginTop: 28,
+    marginBottom: 8,
   },
-  tripEyebrow: {
-    ...typeScale.telemetry,
-    fontSize: 11,
-    letterSpacing: 0.45,
-    color: mineralInk.tertiary,
-    marginTop: 12,
-    marginBottom: 2,
+  monthGap: {
+    marginTop: 18,
   },
-  afterTripGap: {
-    marginTop: 14,
-  },
-  horizonWrap: {
-    alignItems: 'center',
-    marginTop: 4,
-    marginBottom: 10,
-  },
-  horizonPill: {
+  tripEyebrowBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: radii.pill,
-    backgroundColor: mineralCanvas.recessedOnCanvas,
-    overflow: 'hidden',
+    marginTop: 16,
+    marginBottom: 4,
+    paddingVertical: 3,
+    borderRadius: radii.sm,
   },
-  horizonText: {
-    fontSize: 12.5,
+  tripEyebrowPressed: {
+    opacity: 0.68,
+  },
+  tripEyebrowText: {
+    ...typeScale.telemetry,
+    fontSize: 11.5,
     fontWeight: '600',
+    letterSpacing: 0.35,
     color: mineralInk.secondary,
-    fontVariant: ['tabular-nums'],
+    flex: 1,
+    paddingRight: 8,
   },
-  horizonRight: {
+  tripEyebrowTextPlain: {
+    ...typeScale.telemetry,
+    fontSize: 11.5,
+    fontWeight: '600',
+    letterSpacing: 0.35,
+    color: mineralInk.tertiary,
+    marginTop: 16,
+    marginBottom: 4,
+  },
+  tripEyebrowRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 3,
   },
-  horizonMeta: {
-    ...typeScale.telemetry,
-    fontSize: 11,
-    color: mineralInk.tertiary,
+  afterTripGap: {
+    marginTop: 16,
   },
   centerState: {
     flex: 1,

@@ -60,6 +60,7 @@ interface JapanMapModalProps {
   visible: boolean;
   events: EventItem[];
   initialFilter?: MapFilterScope;
+  initialTripId?: string | null;
   yearFilter?: number | null;
   zIndex?: number;
   onClearYearFilter?: () => void;
@@ -73,6 +74,7 @@ export function JapanMapModal({
   visible,
   events,
   initialFilter = 'all',
+  initialTripId = null,
   yearFilter = null,
   zIndex = 38,
   onClearYearFilter,
@@ -97,12 +99,21 @@ export function JapanMapModal({
   useEffect(() => {
     if (visible && !wasVisibleRef.current) {
       setFilter(initialFilter);
-      setRegion('all');
       setSelectedCityKey(null);
-      setSelectedTripId(null);
+      if (initialTripId) {
+        const fresh = aggregateMapData(events, initialFilter, yearFilter);
+        const matchedTrip = fresh.tripLensItems.find(
+          (t) => t.id === initialTripId
+        );
+        setSelectedTripId(matchedTrip ? matchedTrip.id : null);
+        setRegion(matchedTrip?.recommendedRegion ?? 'all');
+      } else {
+        setSelectedTripId(null);
+        setRegion('all');
+      }
     }
     wasVisibleRef.current = visible;
-  }, [initialFilter, visible]);
+  }, [events, initialFilter, initialTripId, visible, yearFilter]);
 
   const mapData = useMemo(
     () => aggregateMapData(events, filter, yearFilter),
