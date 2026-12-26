@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -10,14 +11,13 @@ import {
 } from 'react-native';
 import {
   AppIcon,
-  GlassChip,
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
-  radii,
+  soraAccent,
+  soraCanvas,
+  soraFonts,
+  soraInk,
+  soraSemantics,
 } from '../../ui';
 import {
-  addDaysToDate,
   buildMonthCalendar,
   datePartsToString,
   parseDateParts,
@@ -25,19 +25,7 @@ import {
 import * as haptics from '../../utils/haptics';
 
 const WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
-
-function getNextWeekday(todayStr: string, targetDow: number, nextWeek: boolean): string {
-  const p = parseDateParts(todayStr)!;
-  const d = new Date(Date.UTC(p.year, p.month - 1, p.day));
-  const cur = d.getUTCDay();
-  if (nextWeek) {
-    const mondayOffset = (cur + 6) % 7;
-    const targetFromMonday = targetDow === 0 ? 6 : targetDow - 1;
-    return addDaysToDate(todayStr, 7 - mondayOffset + targetFromMonday);
-  }
-  const delta = (targetDow - cur + 7) % 7;
-  return addDaysToDate(todayStr, delta === 0 ? 7 : delta);
-}
+const SWIPE_THRESHOLD = 42;
 
 interface InlineCalendarProps {
   value: string;
@@ -47,9 +35,11 @@ interface InlineCalendarProps {
 }
 
 /**
- * Single-layer inline calendar for Composer (zero stacked modal sheets!).
- * Tapping "{year}年 {month}月 ▾" toggles a future-12-months 4×3 grid so picking
- * next year's concert month takes exactly 1 tap, plus year pills for backfilling.
+ * Soraori v7 Swipeable Inline Month Calendar:
+ * - Zero todo shortcuts (no 今天 / 明天 / 本周六 / 下周六)
+ * - Horizontal swipe left/right to page months smoothly
+ * - Quick year/month grid jump for concert bookings months/years ahead
+ * - Selected day = Iris Weave #5F4E94 circle; Today = micro-gold glint safely below numeral
  */
 export const InlineCalendar = React.memo(function InlineCalendar({
   value,
@@ -63,21 +53,11 @@ export const InlineCalendar = React.memo(function InlineCalendar({
   const [viewYear, setViewYear] = useState(selectedParts.year);
   const [viewMonth, setViewMonth] = useState(selectedParts.month);
   const [ymPickerOpen, setYmPickerOpen] = useState(false);
-  const [ymYearFilter, setYmYearFilter] = useState<'next12' | number>('next12');
+  const [ymYearFilter, setYmYearFilter] = useState<number>(selectedParts.year);
 
   const cells = useMemo(
     () => buildMonthCalendar(viewYear, viewMonth),
     [viewYear, viewMonth]
-  );
-
-  const quickOptions = useMemo(
-    () => [
-      { label: '今天', val: todayStr },
-      { label: '明天', val: addDaysToDate(todayStr, 1) },
-      { label: '本周六', val: getNextWeekday(todayStr, 6, false) },
-      { label: '下周六', val: getNextWeekday(todayStr, 6, true) },
-    ],
-    [todayStr]
   );
 
   const yearTabs = useMemo(
@@ -90,50 +70,40 @@ export const InlineCalendar = React.memo(function InlineCalendar({
     [todayParts.year]
   );
 
-  const monthGridItems = useMemo(() => {
-    if (ymYearFilter === 'next12') {
-      return Array.from({ length: 12 }, (_, idx) => {
-        const totalMonths = todayParts.month - 1 + idx;
-        const y = todayParts.year + Math.floor(totalMonths / 12);
-        const m = (totalMonths % 12) + 1;
-        return {
-          year: y,
-          month: m,
-          isCrossYear: y !== todayParts.year,
-        };
-      });
-    }
-    return Array.from({ length: 12 }, (_, idx) => ({
-      year: ymYearFilter,
-      month: idx + 1,
-      isCrossYear: false,
-    }));
-  }, [todayParts.month, todayParts.year, ymYearFilter]);
-
   const shiftMonth = (delta: number) => {
     haptics.selection();
-    let nextMonth = viewMonth + delta;
-    let nextYear = viewYear;
-    if (nextMonth < 1) {
-      nextMonth = 12;
-      nextYear -= 1;
-    } else if (nextMonth > 12) {
-      nextMonth = 1;
-      nextYear += 1;
-    }
-    setViewYear(nextYear);
-    setViewMonth(nextMonth);
+    setViewMonth((prevM) => {
+      const next = prevM + delta;
+      if (next < 1) {
+        setViewYear((y) => y - 1);
+        return 12;
+      }
+      if (next > 12) {
+        setViewYear((y) => y + 1);
+        return 1;
+      }
+      return next;
+    });
   };
 
-  const handleQuickSelect = (dateStr: string) => {
-    const p = parseDateParts(dateStr);
-    if (p) {
-      setViewYear(p.year);
-      setViewMonth(p.month);
-    }
-    setYmPickerOpen(false);
-    onSelect(dateStr);
-  };
+  const shiftMonthRef = useRef(shiftMonth);
+  shiftMonthRef.current = shiftMonth;
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+        onPanResponderRelease: (_, g) => {
+          if (g.dx <= -SWIPE_THRESHOLD) {
+            shiftMonthRef.current(1);
+          } else if (g.dx >= SWIPE_THRESHOLD) {
+            shiftMonthRef.current(-1);
+          }
+        },
+      }),
+    []
+  );
 
   const handlePickMonth = (y: number, m: number) => {
     haptics.selection();
@@ -144,70 +114,57 @@ export const InlineCalendar = React.memo(function InlineCalendar({
 
   return (
     <View style={styles.wrap}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.quickRow}
-      >
-        {quickOptions.map((opt) => (
-          <GlassChip
-            key={opt.label}
-            size="sm"
-            tone="tonal"
-            label={opt.label}
-            active={value === opt.val}
-            onPress={() => handleQuickSelect(opt.val)}
-          />
-        ))}
-      </ScrollView>
-
-      {/* Month header: <  2026年 12月 ▾  > */}
+      {/* Month header + swipe indicator dots */}
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="上个月"
-          hitSlop={8}
-          onPress={() => shiftMonth(-1)}
-          style={styles.navOrb}
-        >
-          <View style={styles.flipLeft}>
-            <AppIcon name="chevron-right" size={14} color={mineralInk.primary} />
-          </View>
-        </Pressable>
+        <View style={styles.headerLeft}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="上个月"
+            hitSlop={8}
+            onPress={() => shiftMonth(-1)}
+            style={styles.navOrb}
+          >
+            <View style={styles.flipLeft}>
+              <AppIcon name="chevron-right" size={13} color={soraInk.cedarSlate} />
+            </View>
+          </Pressable>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="快速选择年月"
-          hitSlop={8}
-          onPress={() => {
-            haptics.selection();
-            setYmPickerOpen((prev) => !prev);
-          }}
-          style={({ pressed }) => [
-            styles.monthTrigger,
-            ymPickerOpen && styles.monthTriggerActive,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.monthTitle}>
-            {viewYear}年 {viewMonth}月
-          </Text>
-          <AppIcon
-            name={ymPickerOpen ? 'chevron-up' : 'chevron-down'}
-            size={12}
-            color={mineralInk.secondary}
-          />
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="快速选择年月"
+            onPress={() => {
+              haptics.selection();
+              setYmYearFilter(viewYear);
+              setYmPickerOpen((prev) => !prev);
+            }}
+            style={styles.titlePill}
+          >
+            <Text style={styles.monthTitle}>
+              {`${viewYear}年 ${viewMonth}月`}
+            </Text>
+            <AppIcon
+              name={ymPickerOpen ? 'chevron-up' : 'chevron-down'}
+              size={12}
+              color={soraInk.cedarMist}
+            />
+          </Pressable>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="下个月"
-          hitSlop={8}
-          onPress={() => shiftMonth(1)}
-          style={styles.navOrb}
-        >
-          <AppIcon name="chevron-right" size={14} color={mineralInk.primary} />
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="下个月"
+            hitSlop={8}
+            onPress={() => shiftMonth(1)}
+            style={styles.navOrb}
+          >
+            <AppIcon name="chevron-right" size={13} color={soraInk.cedarSlate} />
+          </Pressable>
+        </View>
+
+        <View style={styles.pageDots}>
+          <View style={styles.dotIdle} />
+          <View style={styles.dotActive} />
+          <View style={styles.dotIdle} />
+        </View>
       </View>
 
       {ymPickerOpen ? (
@@ -215,58 +172,52 @@ export const InlineCalendar = React.memo(function InlineCalendar({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.yearTabs}
+            contentContainerStyle={styles.yearRow}
           >
-            <GlassChip
-              size="sm"
-              tone="tonal"
-              label="近12月"
-              active={ymYearFilter === 'next12'}
-              onPress={() => setYmYearFilter('next12')}
-            />
-            {yearTabs.map((yr) => (
-              <GlassChip
-                key={yr}
-                size="sm"
-                tone="tonal"
-                label={`${yr}`}
-                active={ymYearFilter === yr}
-                onPress={() => setYmYearFilter(yr)}
-              />
-            ))}
+            {yearTabs.map((yr) => {
+              const active = ymYearFilter === yr;
+              return (
+                <Pressable
+                  key={yr}
+                  onPress={() => {
+                    haptics.selection();
+                    setYmYearFilter(yr);
+                  }}
+                  style={[styles.yearPill, active && styles.yearPillActive]}
+                >
+                  <Text
+                    style={[
+                      styles.yearPillText,
+                      active && styles.yearPillTextActive,
+                    ]}
+                  >
+                    {yr}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
 
           <View style={styles.monthGrid}>
-            {monthGridItems.map((item) => {
-              const active =
-                item.year === viewYear && item.month === viewMonth;
+            {Array.from({ length: 12 }, (_, idx) => {
+              const m = idx + 1;
+              const isCurrent = viewYear === ymYearFilter && viewMonth === m;
               return (
                 <Pressable
-                  key={`${item.year}-${item.month}`}
-                  accessibilityRole="button"
-                  onPress={() => handlePickMonth(item.year, item.month)}
+                  key={m}
+                  onPress={() => handlePickMonth(ymYearFilter, m)}
                   style={[
                     styles.monthCell,
-                    active && styles.monthCellActive,
+                    isCurrent && styles.monthCellActive,
                   ]}
                 >
-                  {item.isCrossYear ? (
-                    <Text
-                      style={[
-                        styles.crossYearTag,
-                        active && styles.crossYearTagActive,
-                      ]}
-                    >
-                      {String(item.year).slice(-2)}
-                    </Text>
-                  ) : null}
                   <Text
                     style={[
                       styles.monthCellText,
-                      active && styles.monthCellTextActive,
+                      isCurrent && styles.monthCellTextActive,
                     ]}
                   >
-                    {item.month}月
+                    {`${m}月`}
                   </Text>
                 </Pressable>
               );
@@ -274,15 +225,15 @@ export const InlineCalendar = React.memo(function InlineCalendar({
           </View>
         </View>
       ) : (
-        <>
+        <View {...panResponder.panHandlers}>
           <View style={styles.weekRow}>
-            {WEEKDAY_HEADERS.map((w, i) => (
+            {WEEKDAY_HEADERS.map((w, idx) => (
               <Text
                 key={w}
                 style={[
-                  styles.weekCell,
-                  i === 5 && styles.satText,
-                  i === 6 && styles.sunText,
+                  styles.weekText,
+                  idx === 5 && styles.weekSat,
+                  idx === 6 && styles.weekSun,
                 ]}
               >
                 {w}
@@ -292,58 +243,57 @@ export const InlineCalendar = React.memo(function InlineCalendar({
 
           <View style={styles.grid}>
             {cells.map((day, idx) => {
-              if (!day) {
-                return <View key={`e-${idx}`} style={styles.dayCell} />;
+              if (day === null) {
+                return <View key={`e-${idx}`} style={styles.cell} />;
               }
               const dateStr = datePartsToString(viewYear, viewMonth, day);
-              const isSelected = dateStr === value;
+              const isSelected = value === dateStr;
               const isToday = dateStr === todayStr;
-              const hasEvent = Boolean(eventDates?.has(dateStr));
-              const col = idx % 7;
+              const hasEvent = eventDates?.has(dateStr) ?? false;
 
               return (
                 <Pressable
                   key={dateStr}
                   accessibilityRole="button"
+                  accessibilityLabel={dateStr}
+                  accessibilityState={{ selected: isSelected }}
                   onPress={() => {
                     haptics.selection();
                     onSelect(dateStr);
                   }}
-                  style={styles.dayCell}
+                  style={styles.cell}
                 >
                   <View
                     style={[
                       styles.dayCircle,
-                      isSelected && styles.daySelected,
+                      isSelected && styles.dayCircleSelected,
+                      !isSelected && isToday && styles.dayCircleToday,
                     ]}
                   >
                     <Text
                       style={[
                         styles.dayText,
-                        col === 5 && !isSelected && styles.satText,
-                        col === 6 && !isSelected && styles.sunText,
-                        isToday && !isSelected && styles.dayTodayText,
-                        isSelected && styles.daySelectedText,
+                        isSelected && styles.dayTextSelected,
+                        !isSelected && isToday && styles.dayTextToday,
                       ]}
                     >
                       {day}
                     </Text>
-                    {hasEvent ? (
-                      <View
-                        style={[
-                          styles.eventDot,
-                          isSelected && styles.eventDotSelected,
-                        ]}
-                      />
-                    ) : isToday && !isSelected ? (
-                      <View style={styles.todayDot} />
-                    ) : null}
                   </View>
+                  {isToday && !isSelected ? (
+                    <View style={styles.todayDot} />
+                  ) : hasEvent && !isSelected ? (
+                    <View style={styles.eventDot} />
+                  ) : (
+                    <View style={styles.dotSpacer} />
+                  )}
                 </Pressable>
               );
             })}
           </View>
-        </>
+
+          <Text style={styles.swipeHint}>左右滑动切换月份</Text>
+        </View>
       )}
     </View>
   );
@@ -351,22 +301,25 @@ export const InlineCalendar = React.memo(function InlineCalendar({
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: 8,
-  },
-  quickRow: {
-    gap: 6,
+    paddingTop: 4,
+    paddingBottom: 4,
+    gap: 10,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 1,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   navOrb: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: mineralCanvas.recessedOnWhite,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: soraCanvas.recessedSoft,
     alignItems: 'center',
     justifyContent: 'center',
     ...(Platform.OS === 'web'
@@ -376,152 +329,168 @@ const styles = StyleSheet.create({
   flipLeft: {
     transform: [{ rotate: '180deg' }],
   },
-  monthTrigger: {
+  titlePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: 'transparent',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
     ...(Platform.OS === 'web'
       ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
       : null),
-  },
-  monthTriggerActive: {
-    backgroundColor: mineralCanvas.recessedOnWhite,
-  },
-  pressed: {
-    opacity: 0.72,
   },
   monthTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    color: mineralInk.primary,
+    fontFamily: soraFonts.displaySemiBold,
+    fontSize: 15,
+    color: soraInk.cedarInk,
     fontVariant: ['tabular-nums'],
   },
-  ymPanel: {
-    gap: 10,
-    paddingVertical: 2,
-  },
-  yearTabs: {
-    gap: 6,
-  },
-  monthGrid: {
+  pageDots: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-  },
-  monthCell: {
-    width: '23%',
-    flexGrow: 1,
-    height: 44,
-    borderRadius: radii.sm,
-    backgroundColor: mineralCanvas.recessedOnWhite,
     alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+    gap: 4,
   },
-  monthCellActive: {
-    backgroundColor: mineralGlaze.obsidianAction,
+  dotIdle: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: soraCanvas.silverMetallic,
+    opacity: 0.55,
   },
-  crossYearTag: {
-    position: 'absolute',
-    top: 4,
-    left: 6,
-    fontSize: 9,
-    fontWeight: '600',
-    color: mineralGlaze.indigoInk,
-    fontVariant: ['tabular-nums'],
-  },
-  crossYearTagActive: {
-    color: 'rgba(255, 255, 255, 0.78)',
-  },
-  monthCellText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: mineralInk.primary,
-    fontVariant: ['tabular-nums'],
-  },
-  monthCellTextActive: {
-    color: mineralInk.onDarkPrimary,
+  dotActive: {
+    width: 14,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: soraAccent.irisPrimary,
   },
   weekRow: {
     flexDirection: 'row',
-    marginTop: 2,
+    marginBottom: 4,
   },
-  weekCell: {
+  weekText: {
     flex: 1,
     textAlign: 'center',
+    fontFamily: soraFonts.uiMedium,
     fontSize: 11,
-    fontWeight: '600',
-    color: mineralInk.tertiary,
+    color: soraInk.cedarMist,
   },
-  satText: {
-    color: mineralGlaze.indigoInk,
+  weekSat: {
+    color: '#5D7FAA',
   },
-  sunText: {
-    color: mineralGlaze.cinnabar,
+  weekSun: {
+    color: soraAccent.irisPrimary,
+    opacity: 0.78,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    rowGap: 4,
   },
-  dayCell: {
+  cell: {
     width: '14.2857%',
-    height: 31,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 2,
     ...(Platform.OS === 'web'
       ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
       : null),
   },
   dayCircle: {
-    width: 29,
-    height: 29,
-    borderRadius: 14.5,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
   },
-  daySelected: {
-    backgroundColor: mineralGlaze.obsidianAction,
+  dayCircleSelected: {
+    backgroundColor: soraAccent.irisPrimary,
+  },
+  dayCircleToday: {
+    backgroundColor: soraSemantics.amber.bg,
   },
   dayText: {
+    fontFamily: soraFonts.monoMedium,
     fontSize: 13,
-    fontWeight: '500',
-    color: mineralInk.primary,
+    color: soraInk.cedarInk,
     fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
   },
-  dayTodayText: {
-    fontWeight: '700',
-    color: mineralGlaze.indigoInk,
+  dayTextSelected: {
+    color: soraInk.stageIvory,
   },
-  daySelectedText: {
-    fontWeight: '700',
-    color: mineralInk.onDarkPrimary,
-  },
-  eventDot: {
-    position: 'absolute',
-    bottom: 2.5,
-    width: 3.5,
-    height: 3.5,
-    borderRadius: 2,
-    backgroundColor: mineralGlaze.ochreInk,
-  },
-  eventDotSelected: {
-    backgroundColor: '#FFFFFF',
+  dayTextToday: {
+    color: soraSemantics.amber.ink,
   },
   todayDot: {
-    position: 'absolute',
-    bottom: 2.5,
-    width: 3.5,
-    height: 3.5,
+    width: 4,
+    height: 4,
     borderRadius: 2,
-    backgroundColor: mineralGlaze.indigoInk,
+    backgroundColor: soraSemantics.amber.dot,
+    marginTop: 2,
+  },
+  eventDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: soraAccent.irisPrimary,
+    opacity: 0.55,
+    marginTop: 2,
+  },
+  dotSpacer: {
+    height: 6,
+  },
+  swipeHint: {
+    marginTop: 4,
+    textAlign: 'center',
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 10.5,
+    color: soraInk.cedarMist,
+  },
+  ymPanel: {
+    gap: 10,
+    paddingTop: 4,
+  },
+  yearRow: {
+    gap: 8,
+  },
+  yearPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: soraCanvas.recessedSoft,
+  },
+  yearPillActive: {
+    backgroundColor: soraInk.cedarInk,
+  },
+  yearPillText: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 12.5,
+    color: soraInk.cedarSlate,
+  },
+  yearPillTextActive: {
+    color: soraInk.stageIvory,
+  },
+  monthGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  monthCell: {
+    width: '23%',
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: soraCanvas.recessedSoft,
+    alignItems: 'center',
+  },
+  monthCellActive: {
+    backgroundColor: soraAccent.irisPrimary,
+  },
+  monthCellText: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 13,
+    color: soraInk.cedarInk,
+  },
+  monthCellTextActive: {
+    color: soraInk.stageIvory,
   },
 });

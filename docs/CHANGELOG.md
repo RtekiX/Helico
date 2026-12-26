@@ -158,3 +158,22 @@
   - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`FailedRequests = 0`。
   - `design-critic`：**PASS**｜`qa-engineer`：**PASS**｜`beta-user`：**9.2/10 PASS**。
 - **回滚命令**：`git checkout -b rollback-v1.1.0 v1.1.0-home-and-composer` 或 `git revert HEAD`。
+
+---
+
+## `v3.0.0-soraori` — 「空織 · Soraori」v7 原创设计体系全量重构（4-Way PASS · Beta 9.1）
+- **设计灵魂与防劣化体系**（[DESIGN_SYSTEM_V7_SORAORI.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/DESIGN_SYSTEM_V7_SORAORI.md)、[soraori.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/theme/soraori.ts)、[TEAM_FLOW.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/TEAM_FLOW.md)）：
+  - 直接从用户 2026 年度最满意摄影提炼原创色彩与光影：晴空画布 `#F4F7FB`、杉影墨 `#1D292F`、低彩织紫 `#5F4E94`、星夜幕布 `#1B2438 → #2A3454`、微金点缀 `#D6A54B`（`<=1%`），彻底告别通用 AI 米黄模板与红色 `済` 章堆叠。
+  - 引入三声部字体（`Sora 300Light/600SemiBold` + `Manrope 400/500/600` + `IBM Plex Mono 400/500` + Web `Zen Kaku Gothic New`），锁死 `Sora` 字重下限为 `300Light`。
+  - 沉淀 6 个封闭原语（`SoraSkyCanvas`、`SoraStarMark`/`SoraMedallion`、`SoraCoverFrame`、`SoraText`、`SoraCard`、`SoraBadge`）与 ESLint `no-restricted-syntax` 规则防审美劣化；在「数据与管理」底部新增隐藏长按入口 [DesignSpecimenSheet.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/DesignSpecimenSheet.tsx)。
+- **核心产品与交互重构**：
+  - **2026–2027 真实数据基线（18 条）**（[real2026.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/real2026.ts)、[EventsContext.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/store/EventsContext.tsx)）：在 2026 年 17 条已打卡记录基础上新增 **`2027-02-03 · She is Legend Live 2027 · Zepp Haneda (TOKYO)`**，迁移升级至 `@flashguide_seed_ver_v6`。
+  - **多态首页 `0 / 1 / N`**（[PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx)）：State 0 为全屏晴空列岛星图画布（无悬浮白盒）；State 1 为星纱倒计时海报（`39 天` + 柔化 `HND` 水印 + 直传 `+ 添加封面` + `场馆` / `关联往返航班` 双辅助卡），适配 `360×640` 小屏响应式高度；拆分兄弟 `<Pressable>` 消除嵌套 `<button>` 水合报错。
+  - **新赴约 Composer v3**（[EventEditorModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventEditorModal.tsx)、[InlineCalendar.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/composer/InlineCalendar.tsx)、[venueSearch.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/venueSearch.ts)）：去抽选态、去 4 渐变色块、去 8 城市胶囊与虚线框；顶部 `62px` 无框封面上传横条保证 `保存行程` 默认首屏 100% 露出；左右滑动切月日历；40+ 离线 0ms 日/港/韩场馆联想（命中本地时不请求外部 Photon、移除经纬度与英文红线）；修复 `App.tsx` 保存与删除后未自动关闭弹层的 P0/交互问题。
+  - **足迹杂志编年轴 & Folio 详情**（[MemoriesScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/MemoriesScreen.tsx)、[EventDetailModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/EventDetailModal.tsx)）：月内正序阅读（`10.09 MU539` 先于 `DAY1 ◇ DAY2 ◇ DAY3`）、`<=3` 天真连战银铃纵线；`#FFFFFF` 阅读纸底详情页保留右上角已打卡编辑铅笔按钮与 `+ 封面`；消除 `SoraSkyCanvas` 顶部天光渐层水平断层。
+  - **口径统一的巡礼年鉴与一屏全月海报**（[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)、[posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts)、[titleFormat.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/titleFormat.ts)、[JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)）：彻底移除 `FG-2026-JP-014`、航班/观光免责声明、虚假 `7,349 km` 累计里程与黑底 `12` 大方块；全站统一 **`14 场现场 · 5 座城`**（`东京 8 / 大阪 2 / 横滨 2 / 首尔 1 / 香港 1`），地图明确标注 `已点亮 6 城（日本 4 · 海外 2 · 含观光）`；**晴空 / 星夜** 单列按月年报海报在 `390×844` 一屏完整呈现 `01–12` 全月 14 场与银星 `26` 徽章，完整保留乐队名与 `DAY2` 并支持 `1080px` PNG 导出。
+- **质量门禁与四方盲测签收**：
+  - `TSC=0`、`LINT=0`（0 errors / 0 warnings）、`SUITE=0`（`test_v30_soraori.cjs`）、`BUILD=0`（Expo Web 527 modules），`expo go: compatible`。
+  - 双视口实机（`390×844` + `360×640`）：`ConsoleErrors = 0`、`FailedRequests = 0`（50/50）、`saveAutoClosed = true`、删除自动关闭通过。
+  - Team Flow v3 四方闸门：**`design-critic` PASS（7/7 闸门全绿）｜`qa-engineer` PASS｜`competitor-ux-researcher` PASS（无剧透盲测）｜`beta-user` 9.1/10 PASS（无剧透盲测）**。
+- **回滚命令**：`git checkout -b rollback-v2.0.0 v2.0.0-real-expedition` 或 `git revert HEAD`。

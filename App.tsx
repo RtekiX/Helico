@@ -1,7 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useFonts } from 'expo-font';
+import {
+  Sora_300Light,
+  Sora_600SemiBold,
+} from '@expo-google-fonts/sora';
+import {
+  Manrope_400Regular,
+  Manrope_500Medium,
+  Manrope_600SemiBold,
+} from '@expo-google-fonts/manrope';
+import {
+  IBMPlexMono_400Regular,
+  IBMPlexMono_500Medium,
+} from '@expo-google-fonts/ibm-plex-mono';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   CheckInPayload,
@@ -429,6 +442,7 @@ function FlashGuideApp() {
     if (existingId) {
       updateEvent(existingId, input);
       showToast('已保存修改');
+      handleCloseEditor();
     } else {
       const created = addEvent(input);
       if (created.status === 'attended') {
@@ -438,6 +452,12 @@ function FlashGuideApp() {
         setActiveTab('plan');
         showToast('已记下活动');
       }
+      setReturnToDetailId(null);
+      setEditingEventId(null);
+      setEditorPrefill(null);
+      setEditorOpenPaste(false);
+      setEditorInitialDial(null);
+      setEditorOpen(false);
     }
   };
 
@@ -516,14 +536,6 @@ function FlashGuideApp() {
     <View style={styles.outerShell}>
       <StatusBar style="dark" />
       <View ref={appFrameRef} collapsable={false} style={styles.appFrame}>
-        <LinearGradient
-          colors={[mineralCanvas.skyWashStart, mineralCanvas.skyWashEnd]}
-          start={{ x: 0.75, y: 0 }}
-          end={{ x: 0.35, y: 1 }}
-          pointerEvents="none"
-          style={styles.skyWash}
-        />
-
         <View
           style={styles.content}
           pointerEvents={anySheetOpen ? 'none' : 'auto'}
@@ -540,6 +552,7 @@ function FlashGuideApp() {
           >
             <PlanScreen
               events={upcomingEvents}
+              attendedEvents={attendedEvents}
               attendedCount={attendedEvents.length}
               loading={loading}
               onSelectEvent={(e) => {
@@ -551,6 +564,24 @@ function FlashGuideApp() {
               onOpenStatusPopover={handleOpenStatusPopover}
               onDismissStatusPopover={() => setStatusPopover(null)}
               onAddPress={handleOpenCreate}
+              onAddFlightPress={(suggestedDate, suggestedCity) => {
+                setStatusPopover(null);
+                setEditingEventId(null);
+                setEditorOpenPaste(false);
+                setEditorInitialDial(null);
+                setEditorInitialIntent('plan');
+                setEditorPrefill({
+                  category: 'flight',
+                  date: suggestedDate || addDaysToDate(new Date().toISOString().slice(0, 10), 1),
+                  city: suggestedCity || '东京',
+                  ticketStatus: 'none',
+                });
+                setEditorOpen(true);
+              }}
+              onUpdateCover={(id, photoUri) => {
+                updateEvent(id, { photoUri });
+                showToast('已更新封面');
+              }}
               onQuickPastePress={handleOpenQuickPaste}
               onOpenUtility={() => setUtilityOpen(true)}
               onOpenMap={() => {
@@ -681,6 +712,9 @@ function FlashGuideApp() {
           onSave={handleSave}
           onDelete={(id) => {
             setReturnToDetailId(null);
+            setEditingEventId(null);
+            setEditorPrefill(null);
+            setEditorOpen(false);
             deleteEvent(id);
             showToast('已删除活动');
           }}
@@ -814,6 +848,32 @@ function FlashGuideApp() {
 }
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    Sora_300Light,
+    Sora_600SemiBold,
+    Manrope_400Regular,
+    Manrope_500Medium,
+    Manrope_600SemiBold,
+    IBMPlexMono_400Regular,
+    IBMPlexMono_500Medium,
+  });
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (!document.getElementById('soraori-zen-kaku')) {
+      const link = document.createElement('link');
+      link.id = 'soraori-zen-kaku';
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap';
+      document.head.appendChild(link);
+    }
+  }, []);
+
+  if (!fontsLoaded && Platform.OS !== 'web') {
+    return null;
+  }
+
   return (
     <SafeAreaProvider>
       <EventsProvider>

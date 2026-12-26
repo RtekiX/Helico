@@ -19,7 +19,7 @@ import Svg, {
 } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventItem } from '../types/event';
-import { CATEGORY_META, TICKET_STATUS_META } from '../data/seed';
+import { CATEGORY_META } from '../data/seed';
 import {
   CityPinAggregate,
   IslandKey,
@@ -33,15 +33,16 @@ import {
 } from '../data/japanGeo';
 import {
   AppIcon,
-  AppIconName,
   GlassIconButton,
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
+  SoraStarMark,
+  soraAccent,
+  soraCanvas,
+  soraFonts,
+  soraInk,
+  soraSemantics,
   radii,
   shadows,
   spacing,
-  typeScale,
 } from '../ui';
 import { formatShortDate, parseDateParts } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
@@ -96,7 +97,6 @@ export function JapanMapModal({
   const pillOffsetMapRef = useRef<Record<string, number>>({});
   const wasVisibleRef = useRef(false);
 
-  // Only reset filter/region/selection when opening freshly from closed state
   useEffect(() => {
     if (visible && !wasVisibleRef.current) {
       setFilter(initialFilter);
@@ -121,7 +121,6 @@ export function JapanMapModal({
     [events, filter, yearFilter]
   );
 
-  // Clear invalid trip/city selections when filter changes
   useEffect(() => {
     if (
       selectedTripId &&
@@ -149,7 +148,6 @@ export function JapanMapModal({
     [activePins]
   );
 
-  // Keep selectedCityKey valid when filter or region changes
   useEffect(() => {
     if (
       !selectedTrip &&
@@ -194,7 +192,9 @@ export function JapanMapModal({
     if (!p) return null;
     const offset = Math.max(
       0,
-      Math.round((Date.UTC(p.year, p.month - 1, p.day) - tripDayBaseMs) / 86_400_000)
+      Math.round(
+        (Date.UTC(p.year, p.month - 1, p.day) - tripDayBaseMs) / 86_400_000
+      )
     );
     return `D${offset + 1}`;
   };
@@ -213,6 +213,7 @@ export function JapanMapModal({
       top: offsetY + (svgY - vy) * scale,
     };
   };
+
   const scopeIndex = Math.max(
     0,
     SCOPE_OPTIONS.findIndex((o) => o.key === filter)
@@ -227,7 +228,6 @@ export function JapanMapModal({
     return mapData.mappedPins.filter((pin) => {
       if (!pin.geo) return false;
       if (selectedTrip) {
-        // Spotlight mode: show all stops in selectedTrip directly (no cluster hiding)
         if (region === 'all') return true;
         return pin.geo.region === region;
       }
@@ -291,11 +291,11 @@ export function JapanMapModal({
   };
 
   const getIslandFill = (key: IslandKey): string => {
-    if (selectedTrip) return '#F5F7FA';
+    if (selectedTrip) return '#F5F8FC';
     const st = mapData.islandStatus[key];
-    if (st === 'attended_dense') return '#FBF2F1';
-    if (st === 'attended') return '#FDF8F7';
-    if (st === 'upcoming') return '#F5F7FB';
+    if (st === 'attended_dense') return '#ECEAF6';
+    if (st === 'attended') return '#F2F0FA';
+    if (st === 'upcoming') return '#EAF3EE';
     return '#FFFFFF';
   };
 
@@ -311,31 +311,31 @@ export function JapanMapModal({
     return mapData.tripArcs;
   }, [activeArcSet, mapData.allTripArcs, mapData.tripArcs, selectedTrip]);
 
+  // Pure truthful copy — NO fake chained 7,349 km mileage!
   const subtitleText = useMemo(() => {
     if (mapData.litCities === 0) return '点亮你的下一座城市';
     const parts: string[] = [];
     if (yearFilter) parts.push(`${yearFilter} 年`);
+    const hasSight = mapData.pins.some((p) =>
+      p.events.some(
+        (e) =>
+          e.category === 'pilgrimage' &&
+          /(?:観光|观光|东大寺|兴福寺|東大寺|興福寺)/i.test(`${e.title} ${e.venue ?? ''}`)
+      )
+    );
     if (mapData.overseasCityCount > 0) {
       parts.push(
-        `已点亮 ${mapData.litCities} 城（日本 ${mapData.japanCityCount} · 海外 ${mapData.overseasCityCount}）`
+        `已点亮 ${mapData.litCities} 城（日本 ${mapData.japanCityCount} · 海外 ${mapData.overseasCityCount}${hasSight ? ' · 含观光' : ''}）`
       );
     } else {
       parts.push(`已点亮 ${mapData.litCities} 城`);
-      if (mapData.distance.regionsCovered.length > 0) {
-        parts.push(`覆盖 ${mapData.distance.regionsCovered.length}/7 大区`);
-      }
-    }
-    if (mapData.distance.distanceScope === 'cross_city') {
-      parts.push(
-        `约 ${mapData.distance.totalDistanceKm.toLocaleString('en-US')} km`
-      );
     }
     return parts.join(' · ');
   }, [
-    mapData.distance,
     mapData.japanCityCount,
     mapData.litCities,
     mapData.overseasCityCount,
+    mapData.pins,
     yearFilter,
   ]);
 
@@ -359,24 +359,20 @@ export function JapanMapModal({
   }, [region, selectedPin]);
 
   const pinColorForKind = (kind: CityPinAggregate['kind']) =>
-    kind === 'upcoming' ? mineralGlaze.indigoInk : mineralGlaze.cinnabar;
-
-  const dotColorForKind = (kind: CityPinAggregate['kind']) =>
-    kind === 'upcoming' ? mineralGlaze.indigoInk : mineralGlaze.cinnabar;
+    kind === 'upcoming' ? soraSemantics.pine.dot : soraAccent.irisPrimary;
 
   return (
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      surface="frosted"
+      surface="solid"
       maxHeight="92%"
       zIndex={zIndex}
     >
       <View style={styles.container}>
-        {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerText}>
-            <Text style={styles.title}>日本版图</Text>
+            <Text style={styles.title}>足迹版图</Text>
             <Text style={styles.subtitle}>{subtitleText}</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -388,22 +384,9 @@ export function JapanMapModal({
                   haptics.selection();
                   onClearYearFilter();
                 }}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: radii.pill,
-                  backgroundColor: mineralCanvas.recessedOnSheet,
-                }}
+                style={styles.headerPill}
               >
-                <Text
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: '600',
-                    color: mineralInk.primary,
-                  }}
-                >
-                  {`${yearFilter} ×`}
-                </Text>
+                <Text style={styles.headerPillText}>{`${yearFilter} ×`}</Text>
               </Pressable>
             ) : onOpenYearReview && filter === 'attended' ? (
               <Pressable
@@ -413,36 +396,23 @@ export function JapanMapModal({
                   haptics.selection();
                   onOpenYearReview();
                 }}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: radii.pill,
-                  backgroundColor: mineralCanvas.recessedOnSheet,
-                }}
+                style={styles.headerPill}
               >
-                <Text
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: '600',
-                    color: mineralInk.primary,
-                  }}
-                >
-                  年鉴 ›
-                </Text>
+                <Text style={styles.headerPillText}>年鉴 ›</Text>
               </Pressable>
             ) : null}
             <GlassIconButton
-              variant="light"
-              size={36}
+              variant="tonal"
+              size={34}
               iconSize={16}
               icon="close"
+              iconColor={soraInk.cedarSlate}
               accessibilityLabel="关闭地图"
               onPress={onClose}
             />
           </View>
         </View>
 
-        {/* Scope Segmented Control */}
         <View style={styles.segmentWrap}>
           <View style={styles.segmentTrack}>
             <View
@@ -464,7 +434,7 @@ export function JapanMapModal({
                     width: `${100 / SCOPE_OPTIONS.length}%`,
                     left: `${(scopeIndex * 100) / SCOPE_OPTIONS.length}%`,
                     borderRadius: radii.pill,
-                    backgroundColor: mineralCanvas.surfacePure,
+                    backgroundColor: soraCanvas.readingPaper,
                     ...shadows.segmentedThumb,
                   },
                   Platform.OS === 'web'
@@ -510,21 +480,19 @@ export function JapanMapModal({
             { paddingBottom: Math.max(insets.bottom, 20) + 12 },
           ]}
         >
-          {/* Ceramic Relief SVG Map Card */}
           <LinearGradient
-            colors={['#E7EBF2', '#EFF2F6']}
+            colors={['#E7F0FA', '#EFF4FB']}
             start={{ x: 0.1, y: 0 }}
             end={{ x: 0.9, y: 1 }}
             style={styles.mapCard}
           >
-            {/* Regional Focus Mini Pills */}
             <View style={styles.regionRow}>
               <View style={styles.legendRow}>
                 <View style={styles.legendItem}>
                   <View
                     style={[
                       styles.legendDot,
-                      { backgroundColor: mineralGlaze.cinnabar },
+                      { backgroundColor: soraAccent.irisPrimary },
                     ]}
                   />
                   <Text style={styles.legendText}>足迹</Text>
@@ -579,13 +547,12 @@ export function JapanMapModal({
                 preserveAspectRatio="xMidYMid meet"
                 pointerEvents="none"
               >
-                {/* Faint cartographic graticule */}
                 <Line
                   x1="0"
                   y1="115"
                   x2="340"
                   y2="115"
-                  stroke="rgba(18,20,27,0.045)"
+                  stroke="rgba(79,96,107,0.06)"
                   strokeWidth={0.75 * invZoom}
                   strokeDasharray={`${2 * invZoom} ${6 * invZoom}`}
                 />
@@ -594,91 +561,79 @@ export function JapanMapModal({
                   y1="225"
                   x2="340"
                   y2="225"
-                  stroke="rgba(18,20,27,0.045)"
-                  strokeWidth={0.75 * invZoom}
-                  strokeDasharray={`${2 * invZoom} ${6 * invZoom}`}
-                />
-                <Line
-                  x1="150"
-                  y1="0"
-                  x2="150"
-                  y2="340"
-                  stroke="rgba(18,20,27,0.04)"
+                  stroke="rgba(79,96,107,0.06)"
                   strokeWidth={0.75 * invZoom}
                   strokeDasharray={`${2 * invZoom} ${6 * invZoom}`}
                 />
 
-                {/* Physical drop shadow beneath islands (zero GPU blur) */}
-                <G transform={`translate(0, ${2.6 * invZoom})`}>
+                <G transform={`translate(0, ${2.2 * invZoom})`}>
                   <Path
                     d={JAPAN_ISLAND_PATHS.hokkaido}
-                    fill="rgba(15,23,42,0.08)"
+                    fill="rgba(29,41,47,0.07)"
                   />
                   <Path
                     d={JAPAN_ISLAND_PATHS.honshu}
-                    fill="rgba(15,23,42,0.08)"
+                    fill="rgba(29,41,47,0.07)"
                   />
                   <Path
                     d={JAPAN_ISLAND_PATHS.shikoku}
-                    fill="rgba(15,23,42,0.08)"
+                    fill="rgba(29,41,47,0.07)"
                   />
                   <Path
                     d={JAPAN_ISLAND_PATHS.kyushu}
-                    fill="rgba(15,23,42,0.08)"
+                    fill="rgba(29,41,47,0.07)"
                   />
                   {region === 'all' ? (
                     <Path
                       d={JAPAN_ISLAND_PATHS.okinawa}
-                      fill="rgba(15,23,42,0.08)"
+                      fill="rgba(29,41,47,0.07)"
                     />
                   ) : null}
                 </G>
 
-                {/* Regional mineral glaze island landmasses */}
                 <Path
                   d={JAPAN_ISLAND_PATHS.hokkaido}
                   fill={getIslandFill('hokkaido')}
-                  stroke="rgba(18,20,27,0.085)"
+                  stroke="rgba(79,96,107,0.18)"
                   strokeWidth={0.85 * invZoom}
                 />
                 <Path
                   d={JAPAN_ISLAND_PATHS.honshu}
                   fill={getIslandFill('honshu')}
-                  stroke="rgba(18,20,27,0.085)"
+                  stroke="rgba(79,96,107,0.18)"
                   strokeWidth={0.85 * invZoom}
                 />
                 <Path
                   d={JAPAN_ISLAND_PATHS.shikoku}
                   fill={getIslandFill('shikoku')}
-                  stroke="rgba(18,20,27,0.085)"
+                  stroke="rgba(79,96,107,0.18)"
                   strokeWidth={0.85 * invZoom}
                 />
                 <Path
                   d={JAPAN_ISLAND_PATHS.kyushu}
                   fill={getIslandFill('kyushu')}
-                  stroke="rgba(18,20,27,0.085)"
+                  stroke="rgba(79,96,107,0.18)"
                   strokeWidth={0.85 * invZoom}
                 />
 
-                {/* Okinawa L-bracket inset (only in nationwide view) */}
                 {region === 'all' ? (
                   <G>
                     <Path
                       d={OKINAWA_BRACKET_PATH}
                       fill="none"
-                      stroke="rgba(18,20,27,0.10)"
+                      stroke="rgba(79,96,107,0.16)"
                       strokeWidth={0.75}
                     />
                     <Path
                       d={JAPAN_ISLAND_PATHS.okinawa}
                       fill={getIslandFill('okinawa')}
-                      stroke="rgba(18,20,27,0.085)"
+                      stroke="rgba(79,96,107,0.18)"
                       strokeWidth={0.8}
                     />
                     <SvgText
                       x={28}
                       y={36}
-                      fill="rgba(18,20,27,0.34)"
+                      fill="rgba(79,96,107,0.45)"
                       fontSize={8}
                       fontWeight="500"
                     >
@@ -687,7 +642,6 @@ export function JapanMapModal({
                   </G>
                 ) : null}
 
-                {/* Dashed Bezier trip arcs (spotlighted glow when Trip Lens is active) */}
                 {visibleArcs.map((arc) => (
                   <G key={arc.id}>
                     {selectedTrip ? (
@@ -696,8 +650,8 @@ export function JapanMapModal({
                         fill="none"
                         stroke={
                           arc.kind === 'attended'
-                            ? 'rgba(196,67,54,0.18)'
-                            : 'rgba(61,84,130,0.18)'
+                            ? 'rgba(95,78,148,0.18)'
+                            : 'rgba(63,120,101,0.18)'
                         }
                         strokeWidth={4.6 * invZoom}
                         strokeLinecap="round"
@@ -709,15 +663,14 @@ export function JapanMapModal({
                       stroke={
                         selectedTrip
                           ? arc.kind === 'attended'
-                            ? mineralGlaze.cinnabar
-                            : mineralGlaze.indigoInk
+                            ? soraAccent.irisPrimary
+                            : soraSemantics.pine.dot
                           : arc.kind === 'attended'
-                            ? 'rgba(18,20,27,0.32)'
-                            : 'rgba(61,84,130,0.58)'
+                            ? 'rgba(95,78,148,0.34)'
+                            : 'rgba(63,120,101,0.52)'
                       }
                       strokeWidth={
-                        (selectedTrip ? 2.0 : arc.kind === 'attended' ? 1.35 : 1.5) *
-                        invZoom
+                        (selectedTrip ? 2.0 : 1.35) * invZoom
                       }
                       strokeDasharray={
                         selectedTrip
@@ -729,17 +682,16 @@ export function JapanMapModal({
                   </G>
                 ))}
 
-                {/* Metro cluster bubbles in nationwide overview (hidden in Trip Lens spotlight) */}
                 {region === 'all' && !selectedTrip
                   ? mapData.clusters.map((cluster) => {
                       const fill =
                         cluster.kind === 'upcoming'
-                          ? mineralGlaze.indigoInk
-                          : mineralGlaze.cinnabar;
+                          ? soraSemantics.pine.dot
+                          : soraAccent.irisPrimary;
                       const halo =
                         cluster.kind === 'upcoming'
-                          ? 'rgba(61,84,130,0.16)'
-                          : 'rgba(196,67,54,0.18)';
+                          ? 'rgba(63,120,101,0.16)'
+                          : 'rgba(95,78,148,0.16)';
                       return (
                         <G key={cluster.region}>
                           <Circle
@@ -754,7 +706,7 @@ export function JapanMapModal({
                               cy={cluster.y}
                               r={10.2}
                               fill="none"
-                              stroke={mineralGlaze.indigoInk}
+                              stroke={soraSemantics.pine.dot}
                               strokeWidth={1.3}
                               strokeDasharray="4 3"
                             />
@@ -782,66 +734,94 @@ export function JapanMapModal({
                     })
                   : null}
 
-                {/* Individual city pins (Japan only — overseas cities use Scope Rail & corner badge) */}
                 {visiblePins
                   .filter((p) => p.geo && p.geo.scope === 'japan')
                   .map((pin) => {
-                  const geo = pin.geo!;
-                  const tripOrderIdx = selectedTrip
-                    ? selectedTrip.cityKeys.indexOf(pin.key)
-                    : -1;
-                  const isInTrip = tripOrderIdx >= 0;
-                  const isDimmed = Boolean(selectedTrip && !isInTrip);
-                  const isSelected = selectedCityKey === pin.key;
+                    const geo = pin.geo!;
+                    const tripOrderIdx = selectedTrip
+                      ? selectedTrip.cityKeys.indexOf(pin.key)
+                      : -1;
+                    const isInTrip = tripOrderIdx >= 0;
+                    const isDimmed = Boolean(selectedTrip && !isInTrip);
+                    const isSelected = selectedCityKey === pin.key;
 
-                  if (isDimmed) {
+                    if (isDimmed) {
+                      return (
+                        <G key={pin.key} opacity={0.22}>
+                          <Circle
+                            cx={geo.x}
+                            cy={geo.y}
+                            r={3.2 * invZoom}
+                            fill="#94A3B3"
+                          />
+                        </G>
+                      );
+                    }
+
+                    const baseCore = isInTrip
+                      ? 7.8
+                      : Math.min(6.2, 4.2 + Math.max(0, pin.totalCount - 1) * 0.7);
+                    const coreR =
+                      (isSelected ? baseCore * 1.2 : baseCore) * invZoom;
+                    const haloR =
+                      (isInTrip ? 12.6 : isSelected ? 12.2 : 8.5) * invZoom;
+                    const seal = isInTrip
+                      ? selectedTrip?.kind === 'upcoming'
+                        ? soraSemantics.pine.dot
+                        : soraAccent.irisPrimary
+                      : pinColorForKind(pin.kind);
+                    const haloFill =
+                      seal === soraSemantics.pine.dot
+                        ? 'rgba(63,120,101,0.16)'
+                        : 'rgba(95,78,148,0.16)';
+
                     return (
-                      <G key={pin.key} opacity={0.22}>
-                        <Circle
-                          cx={geo.x}
-                          cy={geo.y}
-                          r={3.2 * invZoom}
-                          fill="#9CA3B2"
-                        />
-                      </G>
-                    );
-                  }
+                      <G key={pin.key}>
+                        <Circle cx={geo.x} cy={geo.y} r={haloR} fill={haloFill} />
 
-                  const baseCore = isInTrip
-                    ? 7.8
-                    : Math.min(6.2, 4.2 + Math.max(0, pin.totalCount - 1) * 0.7);
-                  const coreR =
-                    (isSelected ? baseCore * 1.2 : baseCore) * invZoom;
-                  const haloR =
-                    (isInTrip ? 12.6 : isSelected ? 12.2 : 8.5) * invZoom;
-                  const seal = isInTrip
-                    ? selectedTrip?.kind === 'upcoming'
-                      ? mineralGlaze.indigoInk
-                      : mineralGlaze.cinnabar
-                    : pinColorForKind(pin.kind);
-                  const haloFill =
-                    seal === mineralGlaze.indigoInk
-                      ? 'rgba(61,84,130,0.16)'
-                      : 'rgba(196,67,54,0.18)';
+                        {!isInTrip && pin.kind === 'mixed' ? (
+                          <Circle
+                            cx={geo.x}
+                            cy={geo.y}
+                            r={7.4 * invZoom}
+                            fill="none"
+                            stroke={soraSemantics.pine.dot}
+                            strokeWidth={1.25 * invZoom}
+                            strokeDasharray={`${5 * invZoom} ${3.2 * invZoom}`}
+                          />
+                        ) : null}
 
-                  return (
-                    <G key={pin.key}>
-                      <Circle cx={geo.x} cy={geo.y} r={haloR} fill={haloFill} />
-
-                      {!isInTrip && pin.kind === 'mixed' ? (
-                        <Circle
-                          cx={geo.x}
-                          cy={geo.y}
-                          r={7.4 * invZoom}
-                          fill="none"
-                          stroke={mineralGlaze.indigoInk}
-                          strokeWidth={1.25 * invZoom}
-                          strokeDasharray={`${5 * invZoom} ${3.2 * invZoom}`}
-                        />
-                      ) : null}
-
-                      {isInTrip ? (
-                        <G>
+                        {isInTrip ? (
+                          <G>
+                            <Circle
+                              cx={geo.x}
+                              cy={geo.y}
+                              r={coreR}
+                              fill={seal}
+                              stroke="#FFFFFF"
+                              strokeWidth={1.8 * invZoom}
+                            />
+                            <SvgText
+                              x={geo.x}
+                              y={geo.y + 3.0 * invZoom}
+                              fill="#FFFFFF"
+                              fontSize={8.5 * invZoom}
+                              fontWeight="700"
+                              textAnchor="middle"
+                            >
+                              {String(tripOrderIdx + 1)}
+                            </SvgText>
+                          </G>
+                        ) : pin.kind === 'upcoming' ? (
+                          <Circle
+                            cx={geo.x}
+                            cy={geo.y}
+                            r={coreR}
+                            fill="rgba(63,120,101,0.24)"
+                            stroke={soraSemantics.pine.dot}
+                            strokeWidth={2 * invZoom}
+                          />
+                        ) : (
                           <Circle
                             cx={geo.x}
                             cy={geo.y}
@@ -850,59 +830,28 @@ export function JapanMapModal({
                             stroke="#FFFFFF"
                             strokeWidth={1.8 * invZoom}
                           />
+                        )}
+
+                        {region !== 'all' ? (
                           <SvgText
-                            x={geo.x}
-                            y={geo.y + 3.0 * invZoom}
-                            fill="#FFFFFF"
-                            fontSize={8.5 * invZoom}
-                            fontWeight="700"
-                            textAnchor="middle"
+                            x={geo.x + geo.labelDx * 0.52}
+                            y={geo.y + geo.labelDy * 0.55}
+                            fill={
+                              isSelected || isInTrip
+                                ? soraInk.cedarInk
+                                : soraInk.cedarSlate
+                            }
+                            fontSize={11 * invZoom}
+                            fontWeight={isSelected || isInTrip ? '700' : '600'}
+                            textAnchor={geo.labelAnchor}
                           >
-                            {String(tripOrderIdx + 1)}
+                            {isInTrip ? pin.label : `${pin.label} ${pin.totalCount}`}
                           </SvgText>
-                        </G>
-                      ) : pin.kind === 'upcoming' ? (
-                        <Circle
-                          cx={geo.x}
-                          cy={geo.y}
-                          r={coreR}
-                          fill="rgba(61,84,130,0.26)"
-                          stroke={mineralGlaze.indigoInk}
-                          strokeWidth={2 * invZoom}
-                        />
-                      ) : (
-                        <Circle
-                          cx={geo.x}
-                          cy={geo.y}
-                          r={coreR}
-                          fill={seal}
-                          stroke="#FFFFFF"
-                          strokeWidth={1.8 * invZoom}
-                        />
-                      )}
+                        ) : null}
+                      </G>
+                    );
+                  })}
 
-                      {/* Regional zoom non-overlapping fixed-quadrant labels */}
-                      {region !== 'all' ? (
-                        <SvgText
-                          x={geo.x + geo.labelDx * 0.52}
-                          y={geo.y + geo.labelDy * 0.55}
-                          fill={
-                            isSelected || isInTrip
-                              ? mineralInk.primary
-                              : 'rgba(18,20,27,0.72)'
-                          }
-                          fontSize={11 * invZoom}
-                          fontWeight={isSelected || isInTrip ? '700' : '600'}
-                          textAnchor={geo.labelAnchor}
-                        >
-                          {isInTrip ? pin.label : `${pin.label} ${pin.totalCount}`}
-                        </SvgText>
-                      ) : null}
-                    </G>
-                  );
-                })}
-
-                {/* Floating selected pill label in nationwide view */}
                 {selectedPin && selectedLabelPlacement ? (
                   <G pointerEvents="none">
                     <Rect
@@ -912,13 +861,13 @@ export function JapanMapModal({
                       height={20}
                       rx={10}
                       fill="#FFFFFF"
-                      stroke="rgba(18,20,27,0.08)"
+                      stroke={soraCanvas.silverHairline}
                       strokeWidth={0.7}
                     />
                     <SvgText
                       x={selectedLabelPlacement.x}
                       y={selectedLabelPlacement.y + 2.5}
-                      fill={mineralInk.primary}
+                      fill={soraInk.cedarInk}
                       fontSize={10}
                       fontWeight="700"
                       textAnchor="middle"
@@ -929,7 +878,6 @@ export function JapanMapModal({
                 ) : null}
               </Svg>
 
-              {/* Native/Web Pressable hit targets overlay */}
               {region === 'all' && !selectedTrip
                 ? mapData.clusters.map((cluster) => {
                     const pos = projectToSvgBox(cluster.x, cluster.y);
@@ -955,21 +903,21 @@ export function JapanMapModal({
               {visiblePins
                 .filter((p) => p.geo && p.geo.scope === 'japan')
                 .map((pin) => {
-                const pos = projectToSvgBox(pin.geo!.x, pin.geo!.y);
-                if (!pos) return null;
-                return (
-                  <Pressable
-                    key={`hit-pin-${pin.key}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`查看${pin.label} ${pin.totalCount}场`}
-                    onPress={() => handleSelectCity(pin.key, true)}
-                    style={[
-                      styles.mapHitTarget,
-                      { left: pos.left - 20, top: pos.top - 20 },
-                    ]}
-                  />
-                );
-              })}
+                  const pos = projectToSvgBox(pin.geo!.x, pin.geo!.y);
+                  if (!pos) return null;
+                  return (
+                    <Pressable
+                      key={`hit-pin-${pin.key}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`查看${pin.label} ${pin.totalCount}场`}
+                      onPress={() => handleSelectCity(pin.key, true)}
+                      style={[
+                        styles.mapHitTarget,
+                        { left: pos.left - 20, top: pos.top - 20 },
+                      ]}
+                    />
+                  );
+                })}
             </View>
 
             {selectedTrip ? (
@@ -978,15 +926,7 @@ export function JapanMapModal({
                   {selectedTrip.cityLabels.join(' → ')}
                 </Text>
                 <Text style={styles.tripMetaText}>
-                  {[
-                    `${selectedTrip.spanDays}天`,
-                    `${selectedTrip.eventCount}场`,
-                    selectedTrip.distanceKm > 0
-                      ? `${selectedTrip.distanceKm} km`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {`${selectedTrip.spanDays}天 · ${selectedTrip.eventCount}场`}
                 </Text>
               </View>
             ) : region === 'all' && mapData.overseasPins.length > 0 ? (
@@ -994,7 +934,7 @@ export function JapanMapModal({
                 <AppIcon
                   name="flight"
                   size={11}
-                  color={mineralGlaze.indigoInk}
+                  color={soraAccent.irisPrimary}
                   active
                 />
                 <Text numberOfLines={1} style={styles.overseasCornerText}>
@@ -1009,12 +949,11 @@ export function JapanMapModal({
               </Text>
             ) : mapData.clusters.length > 0 ? (
               <Text style={styles.regionHint}>
-                轻点数字聚落或下方行程胶囊聚焦航迹
+                轻点聚落气泡或下方胶囊聚焦城市
               </Text>
             ) : null}
           </LinearGradient>
 
-          {/* Unified Scope Rail: [All] + [Trip Lens pills] | [City pills] */}
           {activePins.length > 0 || mapData.tripLensItems.length > 0 ? (
             <ScrollView
               ref={pillScrollRef}
@@ -1048,8 +987,8 @@ export function JapanMapModal({
                 const active = selectedTripId === trip.id;
                 const accentDot =
                   trip.kind === 'upcoming'
-                    ? mineralGlaze.indigoInk
-                    : mineralGlaze.cinnabar;
+                    ? soraSemantics.pine.dot
+                    : soraAccent.irisPrimary;
                 return (
                   <Pressable
                     key={trip.id}
@@ -1104,7 +1043,7 @@ export function JapanMapModal({
                         {
                           backgroundColor: active
                             ? '#FFFFFF'
-                            : dotColorForKind(pin.kind),
+                            : pinColorForKind(pin.kind),
                         },
                       ]}
                     />
@@ -1116,23 +1055,12 @@ export function JapanMapModal({
                     >
                       {`${pin.label} ${pin.totalCount}`}
                     </Text>
-                    {pin.geo === null ? (
-                      <Text
-                        style={[
-                          styles.customTag,
-                          active && styles.customTagActive,
-                        ]}
-                      >
-                        ·
-                      </Text>
-                    ) : null}
                   </Pressable>
                 );
               })}
             </ScrollView>
           ) : null}
 
-          {/* City Event List */}
           {displayedEvents.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyTitle}>
@@ -1142,7 +1070,7 @@ export function JapanMapModal({
                     ? '暂无已打卡足迹'
                     : filter === 'upcoming'
                       ? '暂无待赴约计划'
-                      : '还没有日本活动记录'}
+                      : '还没有活动记录'}
               </Text>
               <Text style={styles.emptyDesc}>
                 记下活动或打卡足迹后，对应城市会自动点亮
@@ -1154,32 +1082,8 @@ export function JapanMapModal({
                 const short = formatShortDate(event.date);
                 const isAttended = event.status === 'attended';
                 const cat = CATEGORY_META[event.category];
-                const ticket = TICKET_STATUS_META[event.ticketStatus];
                 const dayTag = getTripDayTag(event.date);
-                const statusBadgeMeta: {
-                  bg: string;
-                  ink: string;
-                  icon: AppIconName;
-                } | null =
-                  !isAttended && event.ticketStatus !== 'none'
-                    ? event.ticketStatus === 'lottery'
-                      ? {
-                          bg: mineralGlaze.ochreBg,
-                          ink: mineralGlaze.ochreInk,
-                          icon: 'status-lottery',
-                        }
-                      : event.ticketStatus === 'won'
-                        ? {
-                            bg: mineralGlaze.indigoBg,
-                            ink: mineralGlaze.indigoInk,
-                            icon: 'status-won',
-                          }
-                        : {
-                            bg: mineralGlaze.slateBg,
-                            ink: mineralGlaze.slateInk,
-                            icon: 'status-issued',
-                          }
-                    : null;
+                const pt = parseDisplayTitle(event.title);
 
                 return (
                   <View key={event.id}>
@@ -1202,47 +1106,23 @@ export function JapanMapModal({
                           </Text>
                         </View>
                         <View style={styles.eventInfoCol}>
-                          {(() => {
-                            const pt = parseDisplayTitle(event.title);
-                            return (
-                              <>
-                                <Text numberOfLines={2} style={styles.eventTitle}>
-                                  {pt.badge ? `[${pt.badge}] ${pt.primary}` : pt.primary}
-                                </Text>
-                                {pt.secondary ? (
-                                  <Text numberOfLines={1} style={styles.eventSubTitle}>
-                                    {pt.secondary}
-                                  </Text>
-                                ) : null}
-                              </>
-                            );
-                          })()}
+                          <Text numberOfLines={2} style={styles.eventTitle}>
+                            {pt.badge ? `${pt.primary} · ${pt.badge}` : pt.primary}
+                          </Text>
+                          {pt.secondary ? (
+                            <Text numberOfLines={1} style={styles.eventSubTitle}>
+                              {pt.secondary}
+                            </Text>
+                          ) : null}
                           <Text numberOfLines={1} style={styles.eventMeta}>
-                            {[event.venue || cat.label, isAttended ? '已打卡' : ticket.label]
-                              .filter(Boolean)
-                              .join(' · ')}
+                            {event.venue || cat.label}
                           </Text>
                         </View>
                         {isAttended ? (
-                          <View style={styles.hollowSealOuter}>
-                            <View style={styles.hollowSealInner}>
-                              <Text style={styles.hollowSealText}>済</Text>
-                            </View>
-                          </View>
-                        ) : statusBadgeMeta ? (
-                          <View
-                            style={[
-                              styles.statusMiniDisc,
-                              { backgroundColor: statusBadgeMeta.bg },
-                            ]}
-                          >
-                            <AppIcon
-                              name={statusBadgeMeta.icon}
-                              size={13}
-                              color={statusBadgeMeta.ink}
-                            />
-                          </View>
-                        ) : null}
+                          <SoraStarMark size={13} color={soraAccent.irisPrimary} />
+                        ) : (
+                          <View style={styles.upcomingDot} />
+                        )}
                       </Pressable>
 
                       <Pressable
@@ -1255,7 +1135,7 @@ export function JapanMapModal({
                         <AppIcon
                           name="navigate"
                           size={15}
-                          color={mineralGlaze.indigoInk}
+                          color={soraAccent.irisPrimary}
                         />
                       </Pressable>
                     </View>
@@ -1286,14 +1166,26 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   title: {
-    ...typeScale.yearHeading,
-    fontSize: 22,
-    color: mineralInk.primary,
+    fontFamily: soraFonts.displaySemiBold,
+    fontSize: 21,
+    color: soraInk.cedarInk,
+    letterSpacing: -0.4,
   },
   subtitle: {
-    ...typeScale.telemetry,
+    fontFamily: soraFonts.monoRegular,
     fontSize: 11.5,
-    color: mineralInk.secondary,
+    color: soraInk.cedarMist,
+  },
+  headerPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+    backgroundColor: soraCanvas.veilRecessed,
+  },
+  headerPillText: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 11.5,
+    color: soraAccent.irisPrimary,
   },
   segmentWrap: {
     paddingHorizontal: spacing.page,
@@ -1302,7 +1194,7 @@ const styles = StyleSheet.create({
   segmentTrack: {
     flexDirection: 'row',
     position: 'relative',
-    backgroundColor: mineralCanvas.recessedOnCanvas,
+    backgroundColor: soraCanvas.veilRecessed,
     borderRadius: radii.pill,
     padding: 3,
     height: 36,
@@ -1317,16 +1209,16 @@ const styles = StyleSheet.create({
       : null),
   },
   segmentLabel: {
+    fontFamily: soraFonts.uiMedium,
     fontSize: 12.5,
-    fontWeight: '600',
-    color: mineralInk.secondary,
+    color: soraInk.cedarSlate,
   },
   segmentLabelActive: {
-    color: mineralInk.primary,
+    fontFamily: soraFonts.uiSemiBold,
+    color: soraInk.cedarInk,
   },
   scrollBody: {
     paddingHorizontal: spacing.page,
-    paddingBottom: 28,
     gap: 12,
   },
   mapCard: {
@@ -1363,17 +1255,17 @@ const styles = StyleSheet.create({
     height: 7.5,
     borderRadius: 3.75,
     borderWidth: 1.6,
-    borderColor: mineralGlaze.indigoInk,
-    backgroundColor: 'rgba(61,84,130,0.2)',
+    borderColor: soraSemantics.pine.dot,
+    backgroundColor: 'rgba(63,120,101,0.18)',
   },
   legendText: {
+    fontFamily: soraFonts.uiMedium,
     fontSize: 11,
-    fontWeight: '500',
-    color: mineralInk.tertiary,
+    color: soraInk.cedarMist,
   },
   regionSwitch: {
     flexDirection: 'row',
-    backgroundColor: mineralCanvas.recessedOnCanvas,
+    backgroundColor: 'rgba(255,255,255,0.65)',
     borderRadius: radii.pill,
     padding: 2,
     gap: 2,
@@ -1382,27 +1274,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: radii.pill,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
   },
   regionPillActive: {
-    backgroundColor: mineralCanvas.surfacePure,
+    backgroundColor: soraCanvas.readingPaper,
     ...shadows.segmentedThumb,
   },
   regionText: {
+    fontFamily: soraFonts.uiMedium,
     fontSize: 11,
-    fontWeight: '600',
-    color: mineralInk.tertiary,
+    color: soraInk.cedarMist,
   },
   regionTextActive: {
-    color: mineralInk.primary,
+    fontFamily: soraFonts.uiSemiBold,
+    color: soraInk.cedarInk,
   },
   svgWrap: {
     position: 'relative',
     width: '100%',
     aspectRatio: 1.08,
-    maxHeight: 276,
+    maxHeight: 272,
     alignSelf: 'center',
   },
   mapHitTarget: {
@@ -1419,24 +1309,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    backgroundColor: mineralCanvas.surfacePure,
+    backgroundColor: soraCanvas.readingPaper,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 9,
     marginTop: 4,
-    ...shadows.surfaceCard,
   },
   tripRouteText: {
     flex: 1,
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 12.5,
-    fontWeight: '700',
-    color: mineralInk.primary,
+    color: soraInk.cedarInk,
   },
   tripMetaText: {
+    fontFamily: soraFonts.monoRegular,
     fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralInk.secondary,
-    fontVariant: ['tabular-nums'],
+    color: soraInk.cedarSlate,
   },
   overseasCornerStrip: {
     marginTop: 6,
@@ -1445,26 +1333,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 11,
-    paddingVertical: 5.5,
+    paddingVertical: 5,
     borderRadius: radii.pill,
     backgroundColor: 'rgba(255, 255, 255, 0.90)',
   },
   overseasCornerText: {
+    fontFamily: soraFonts.uiMedium,
     fontSize: 11,
-    fontWeight: '600',
-    color: mineralGlaze.indigoInk,
-    fontVariant: ['tabular-nums'],
-  },
-  eventSubTitle: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    color: mineralInk.secondary,
-    marginTop: 1,
+    color: soraAccent.irisPrimary,
   },
   regionHint: {
     textAlign: 'center',
+    fontFamily: soraFonts.uiRegular,
     fontSize: 10.5,
-    color: mineralInk.tertiary,
+    color: soraInk.cedarMist,
     marginTop: 2,
   },
   cityStrip: {
@@ -1479,16 +1361,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: radii.pill,
-    backgroundColor: mineralCanvas.surfacePure,
-    ...shadows.surfaceCard,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+    backgroundColor: soraCanvas.readingPaper,
   },
   railDivider: {
     width: 1,
     height: 16,
-    backgroundColor: 'rgba(18,20,27,0.12)',
+    backgroundColor: soraCanvas.silverHairline,
     marginHorizontal: 2,
   },
   cityPill: {
@@ -1498,13 +1376,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: radii.pill,
-    backgroundColor: mineralCanvas.recessedOnCanvas,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+    backgroundColor: soraCanvas.veilRecessed,
   },
   cityPillActive: {
-    backgroundColor: mineralInk.primary,
+    backgroundColor: soraAccent.cedarAction,
   },
   cityDot: {
     width: 6.5,
@@ -1512,32 +1387,40 @@ const styles = StyleSheet.create({
     borderRadius: 3.25,
   },
   cityPillText: {
+    fontFamily: soraFonts.uiMedium,
     fontSize: 12.5,
-    fontWeight: '600',
-    color: mineralInk.secondary,
+    color: soraInk.cedarSlate,
     fontVariant: ['tabular-nums'],
   },
   cityPillTextActive: {
     color: '#FFFFFF',
   },
-  customTag: {
-    fontSize: 12,
-    color: mineralInk.tertiary,
-    marginLeft: -3,
+  emptyBox: {
+    backgroundColor: soraCanvas.readingPaper,
+    borderRadius: 18,
+    padding: 28,
+    alignItems: 'center',
+    gap: 6,
   },
-  customTagActive: {
-    color: 'rgba(255,255,255,0.65)',
+  emptyTitle: {
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 14.5,
+    color: soraInk.cedarInk,
+  },
+  emptyDesc: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 12.5,
+    color: soraInk.cedarMist,
   },
   listCard: {
-    backgroundColor: mineralCanvas.surfacePure,
+    backgroundColor: soraCanvas.readingPaper,
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 4,
-    ...shadows.surfaceCard,
   },
   rowDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(18,20,27,0.07)',
+    backgroundColor: soraCanvas.silverHairline,
   },
   eventRow: {
     flexDirection: 'row',
@@ -1551,23 +1434,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     minWidth: 0,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
   },
   eventDateCol: {
-    width: 44,
+    width: 48,
     gap: 1,
   },
   eventDateText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: mineralInk.primary,
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 12.5,
+    color: soraInk.cedarInk,
     fontVariant: ['tabular-nums'],
   },
   eventCitySub: {
+    fontFamily: soraFonts.uiRegular,
     fontSize: 10.5,
-    color: mineralInk.tertiary,
+    color: soraInk.cedarMist,
   },
   eventInfoCol: {
     flex: 1,
@@ -1575,68 +1456,33 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   eventTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: mineralInk.primary,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 13.5,
+    color: soraInk.cedarInk,
+  },
+  eventSubTitle: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 11.5,
+    color: soraInk.cedarSlate,
   },
   eventMeta: {
+    fontFamily: soraFonts.uiRegular,
     fontSize: 11.5,
-    color: mineralInk.tertiary,
+    color: soraInk.cedarMist,
   },
-  hollowSealOuter: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(196,67,54,0.52)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    transform: [{ rotate: '-6deg' }],
-  },
-  hollowSealInner: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 0.6,
-    borderColor: 'rgba(196,67,54,0.3)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hollowSealText: {
-    ...typeScale.sealGlyph,
-    fontSize: 10.5,
-    color: mineralGlaze.cinnabar,
-  },
-  statusMiniDisc: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
+  upcomingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.8,
+    borderColor: soraSemantics.pine.dot,
   },
   navOrb: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: mineralGlaze.indigoBg,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: soraAccent.irisWash,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
-  },
-  emptyBox: {
-    paddingVertical: 32,
-    alignItems: 'center',
-    gap: 6,
-  },
-  emptyTitle: {
-    fontSize: 14.5,
-    fontWeight: '600',
-    color: mineralInk.secondary,
-  },
-  emptyDesc: {
-    fontSize: 12.5,
-    color: mineralInk.tertiary,
   },
 });

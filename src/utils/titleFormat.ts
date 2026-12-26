@@ -121,3 +121,55 @@ export function formatPosterTitle(raw: string): {
     badge: parsed.badge,
   };
 }
+
+/**
+ * Single-line month-grouped poster display title that PRESERVES distinguishing band/tour identity!
+ * e.g. "BanG Dream！ 13th☆LIVE DAY1：Poppin’Party「Now Roading♪♪」" -> "BanG Dream! 13th · Poppin'Party"
+ *      "Ave Mujica LIVE TOUR 2026「Exitus」-FINAL- DAY2" -> "Ave Mujica「Exitus」-FINAL-"
+ *      "RAISE A SUILEN LIVE 2026「Boot IGNITION」香港公演（Day 2）" -> "RAISE A SUILEN「Boot IGNITION」"
+ */
+export function formatPosterEntryTitle(raw: string): string {
+  const clean = raw
+    .trim()
+    .replace(/\u3000/g, ' ')
+    .replace(/！/g, '!')
+    .replace(/\s{2,}/g, ' ');
+  const parsed = parseDisplayTitle(clean);
+
+  // BanG Dream! 13th☆LIVE DAY1:Poppin'Party「...」 -> keep band name!
+  const bdMatch = /BanG Dream!\s*13th.*?(Poppin['’]Party|夢限大みゅーたいぷ|RAISE A SUILEN)/i.exec(clean);
+  if (bdMatch) {
+    return `BanG Dream! 13th · ${bdMatch[1].replace('’', "'")}`;
+  }
+
+  // Ave Mujica / RAS / quote-subtitle lives -> keep crisp Artist + 「Subtitle」
+  const quoteMatch = /^([^\s「『]+(?:\s+[^\s「『]+){0,2})[^「『]*([「『][^」』]+[」』](?:\s*-\s*FINAL\s*-)?)/i.exec(
+    clean.replace(/LIVE TOUR 2026|LIVE 2026/gi, '').trim()
+  );
+  if (quoteMatch && !/BanG Dream!/i.test(clean) && !/47都道府県/.test(clean)) {
+    return `${quoteMatch[1].trim()}${quoteMatch[2].trim()}`.replace(/\s{2,}/g, ' ');
+  }
+
+  // SHINY COLORS -> compact with DAY2
+  if (/SHINY COLORS/i.test(clean)) {
+    const dayTag = /DAY\s*([1-9])/i.exec(clean)?.[1];
+    return `SHINY COLORS ∞th LIVE${dayTag ? ` · DAY${dayTag}` : ''}`;
+  }
+
+  // BanG Dream! 10th Anniversary
+  if (/BanG Dream!\s*10th/i.test(clean)) {
+    return 'BanG Dream! 10th LIVE';
+  }
+
+  // Yumemita 47 tour
+  if (/47都道府県/.test(clean) && /夢限大みゅーたいぷ/.test(clean)) {
+    return '夢限大みゅーたいぷ 47都道府県ツアー';
+  }
+
+  // Yumemita muscle club
+  if (/ゆめみた筋トレ部/.test(clean)) {
+    return '夢限大みゅーたいぷ ゆめみた筋トレ部';
+  }
+
+  return parsed.primary.replace(/\s{2,}/g, ' ').trim();
+}

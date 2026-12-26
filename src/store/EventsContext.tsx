@@ -18,7 +18,7 @@ import { createReal2026Events } from '../data/real2026';
 
 const STORAGE_EVENTS_KEY = '@flashguide_events_v3';
 const STORAGE_SEEDED_KEY = '@flashguide_seeded_v3';
-const STORAGE_SEED_VER_KEY = '@flashguide_seed_ver_v5';
+const STORAGE_SEED_VER_KEY = '@flashguide_seed_ver_v6';
 const LEGACY_EVENTS_KEY = '@flashguide_events_v2';
 
 function sanitizePersistedEvents(items: EventItem[]): EventItem[] {
@@ -104,7 +104,9 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
           const safeList = Array.isArray(parsed)
             ? sanitizePersistedEvents(parsed)
             : [];
-          // Non-destructive upgrade: ONLY replace untouched all-sample store with real 2026 expedition dataset
+          // Non-destructive upgrade to v6:
+          // - Untouched all-sample store -> real 2026-2027 dataset
+          // - Existing real2026 store missing real-2027-01 -> append She is Legend Live 2027
           const isUntouchedSampleSet =
             !seedVerFlag &&
             safeList.length > 0 &&
@@ -114,16 +116,29 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
                 item.createdAt === item.updatedAt &&
                 !item.photoUri
             );
+          const isReal2026Without2027 =
+            !seedVerFlag &&
+            safeList.some((item) => item.id.startsWith('real-2026-')) &&
+            !safeList.some((item) => item.id === 'real-2027-01');
           if (isUntouchedSampleSet) {
             const realData = createReal2026Events();
             await Promise.all([
               AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(realData)),
-              AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '5'),
+              AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '6'),
             ]);
             if (active) setEvents(realData);
+          } else if (isReal2026Without2027) {
+            const fresh = createReal2026Events();
+            const upcoming2027 = fresh.find((i) => i.id === 'real-2027-01');
+            const upgraded = upcoming2027 ? [...safeList, upcoming2027] : safeList;
+            await Promise.all([
+              AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(upgraded)),
+              AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '6'),
+            ]);
+            if (active) setEvents(upgraded);
           } else {
             if (!seedVerFlag) {
-              await AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '5');
+              await AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '6');
             }
             if (active) setEvents(safeList);
           }
@@ -145,7 +160,7 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
           await Promise.all([
             AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(seeded)),
             AsyncStorage.setItem(STORAGE_SEEDED_KEY, '1'),
-            AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '5'),
+            AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '6'),
           ]);
           if (active) {
             setEvents(seeded);

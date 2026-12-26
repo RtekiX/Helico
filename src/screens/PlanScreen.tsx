@@ -1,97 +1,59 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
+  ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, {
+  Circle,
+  Defs,
+  G,
+  Path,
+  RadialGradient,
+  Rect,
+  Stop,
+} from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { EventCategory, EventItem, TicketStatus } from '../types/event';
-import { CATEGORY_META, CATEGORY_ORDER } from '../data/seed';
+import { EventItem } from '../types/event';
 import {
-  AppButton,
   AppIcon,
-  AppIconName,
-  GlassChip,
   GlassIconButton,
-  GlassSurface,
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
-  radii,
-  shadows,
-  spacing,
-  typeScale,
-  webGlassFloating,
-  webInputReset,
+  SoraCard,
+  SoraCoverFrame,
+  SoraDiamondRule,
+  SoraSkyCanvas,
+  SoraStarMark,
+  soraAccent,
+  soraCanvas,
+  soraFonts,
+  soraInk,
+  soraRadii,
+  soraSemantics,
+  soraShadows,
+  soraTwilight,
 } from '../ui';
-import type { StatusDiscRect } from '../ui/StatusDisc';
-import { USE_NATIVE_DRIVER, useReducedMotion } from '../theme/motion';
+import { JAPAN_ISLAND_PATHS, aggregateMapData } from '../data/japanGeo';
 import {
+  getDaysUntil as getDaysUntilInfo,
   getJapanTodayString,
-  getUrgentDeadlineWhisper,
   parseDateParts,
 } from '../utils/date';
-import { buildTimelineTripHints } from '../utils/trips';
+import { openVenueInMaps } from '../utils/maps';
+import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
-import { HeroNextCard } from '../components/HeroNextCard';
-import { EventRow } from '../components/EventCard';
-import { FadeSlideIn } from '../components/motion/FadeSlideIn';
-
-type FilterKey = 'all' | EventCategory;
-type StatusFilterKey = 'all' | 'lottery' | 'won';
-
-interface MonthAnchor {
-  year: number;
-  month: number;
-}
-
-const FILTER_ITEMS: {
-  key: FilterKey;
-  label: string;
-  icon: AppIconName;
-}[] = [
-  { key: 'all', label: '全部', icon: 'all' },
-  ...CATEGORY_ORDER.map((cat) => ({
-    key: cat as FilterKey,
-    label: CATEGORY_META[cat].label,
-    icon: cat as AppIconName,
-  })),
-];
-
-const STATUS_FILTER_CHIPS: {
-  key: Exclude<StatusFilterKey, 'all'>;
-  label: string;
-  icon: AppIconName;
-  ink: string;
-  bg: string;
-}[] = [
-  {
-    key: 'lottery',
-    label: '待抽选',
-    icon: 'status-lottery',
-    ink: mineralGlaze.ochreInk,
-    bg: mineralGlaze.ochreBg,
-  },
-  {
-    key: 'won',
-    label: '已中选',
-    icon: 'status-won',
-    ink: mineralGlaze.indigoInk,
-    bg: mineralGlaze.indigoBg,
-  },
-];
+import type { StatusDiscRect } from '../ui/StatusDisc';
 
 interface PlanScreenProps {
   events: EventItem[];
+  attendedEvents?: EventItem[];
   attendedCount?: number;
   loading: boolean;
   onSelectEvent: (event: EventItem) => void;
@@ -99,7 +61,9 @@ interface PlanScreenProps {
   onOpenStatusPopover: (event: EventItem, rect: StatusDiscRect) => void;
   onDismissStatusPopover: () => void;
   onAddPress: () => void;
+  onAddFlightPress?: (suggestedDate?: string, suggestedCity?: string) => void;
   onQuickPastePress: () => void;
+  onUpdateCover?: (eventId: string, photoUri: string) => void;
   onOpenUtility: () => void;
   onOpenMap?: () => void;
   onOpenTripOnMap?: (tripId: string) => void;
@@ -108,1099 +72,1073 @@ interface PlanScreenProps {
   onShowToast?: (msg: string) => void;
 }
 
+const WEEKDAYS_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+function formatDotDate(dateStr: string): string {
+  const p = parseDateParts(dateStr);
+  if (!p) return dateStr;
+  const d = new Date(Date.UTC(p.year, p.month - 1, p.day));
+  return `${p.year}.${String(p.month).padStart(2, '0')}.${String(p.day).padStart(2, '0')} ${WEEKDAYS_CN[d.getUTCDay()]}`;
+}
+
+function getCityAirportCode(event: EventItem): string {
+  const hay = `${event.venue ?? ''} ${event.city}`;
+  if (/haneda|羽田/i.test(hay)) return 'HND';
+  if (/narita|成田/i.test(hay)) return 'NRT';
+  if (/大阪|osaka/i.test(hay)) return 'KIX';
+  if (/横滨|横浜|yokohama/i.test(hay)) return 'YOK';
+  if (/香港|hong kong/i.test(hay)) return 'HKG';
+  if (/首尔|seoul/i.test(hay)) return 'ICN';
+  if (/福冈|福岡|fukuoka/i.test(hay)) return 'FUK';
+  if (/名古屋|nagoya/i.test(hay)) return 'NGO';
+  if (/札幌|sapporo/i.test(hay)) return 'CTS';
+  return 'TYO';
+}
+
+function getDaysUntil(targetDate: string, _todayStr: string): number {
+  const info = getDaysUntilInfo(targetDate);
+  return Math.max(0, info.diff);
+}
+
+function ArchipelagoBackdrop({ attendedEvents }: { attendedEvents: EventItem[] }) {
+  const mapData = useMemo(
+    () => aggregateMapData(attendedEvents, 'attended'),
+    [attendedEvents]
+  );
+
+  return (
+    <Svg
+      width={260}
+      height={272}
+      viewBox="48 16 250 268"
+      fill="none"
+      pointerEvents="none"
+    >
+      <Path
+        d={JAPAN_ISLAND_PATHS.hokkaido}
+        fill="rgba(123,176,236,0.14)"
+        stroke="rgba(79,96,107,0.28)"
+        strokeWidth={1.1}
+      />
+      <Path
+        d={JAPAN_ISLAND_PATHS.honshu}
+        fill="rgba(123,176,236,0.14)"
+        stroke="rgba(79,96,107,0.28)"
+        strokeWidth={1.1}
+      />
+      <Path
+        d={JAPAN_ISLAND_PATHS.shikoku}
+        fill="rgba(123,176,236,0.14)"
+        stroke="rgba(79,96,107,0.28)"
+        strokeWidth={1.1}
+      />
+      <Path
+        d={JAPAN_ISLAND_PATHS.kyushu}
+        fill="rgba(123,176,236,0.14)"
+        stroke="rgba(79,96,107,0.28)"
+        strokeWidth={1.1}
+      />
+      {mapData.tripArcs.map((arc) => (
+        <Path
+          key={arc.id}
+          d={arc.pathD}
+          stroke="rgba(95,78,148,0.34)"
+          strokeWidth={1.1}
+          strokeDasharray="3.5 3.5"
+          fill="none"
+        />
+      ))}
+      {mapData.mappedPins.map((pin) => {
+        const g = pin.geo!;
+        const r = Math.min(5.6, 3.6 + (pin.totalCount - 1) * 0.45);
+        return (
+          <G key={pin.key}>
+            <Circle
+              cx={g.x}
+              cy={g.y}
+              r={r * 2.1}
+              fill="rgba(95,78,148,0.15)"
+            />
+            <Path
+              d={`M${g.x} ${g.y - r * 1.15} L${g.x + r * 0.35} ${g.y - r * 0.35} L${g.x + r * 1.15} ${g.y} L${g.x + r * 0.35} ${g.y + r * 0.35} L${g.x} ${g.y + r * 1.15} L${g.x - r * 0.35} ${g.y + r * 0.35} L${g.x - r * 1.15} ${g.y} L${g.x - r * 0.35} ${g.y - r * 0.35} Z`}
+              fill={soraAccent.irisPrimary}
+            />
+          </G>
+        );
+      })}
+    </Svg>
+  );
+}
+
 export function PlanScreen({
   events,
+  attendedEvents = [],
   attendedCount = 0,
   loading,
   onSelectEvent,
-  onCheckInEvent,
-  onOpenStatusPopover,
-  onDismissStatusPopover,
   onAddPress,
+  onAddFlightPress,
   onQuickPastePress,
+  onUpdateCover,
   onOpenUtility,
   onOpenMap,
-  onOpenTripOnMap,
   onGoToMemories,
   onOpenYearReview,
   onShowToast,
 }: PlanScreenProps) {
   const insets = useSafeAreaInsets();
-  const reduced = useReducedMotion();
-  const [selectedCategory, setSelectedCategory] = useState<FilterKey>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [filterOpen, setFilterOpen] = useState(false);
+  const { height: winH } = useWindowDimensions();
+  const todayStr = getJapanTodayString();
+  const todayParts = parseDateParts(todayStr) ?? { year: 2026, month: 12, day: 26 };
+  const [heroCoverFailed, setHeroCoverFailed] = useState(false);
 
-  const todayParts = useMemo(
-    () => parseDateParts(getJapanTodayString()) ?? { year: 2026, month: 12, day: 1 },
-    []
-  );
-
-  const scrollViewRef = useRef<React.ComponentRef<typeof Animated.ScrollView> | null>(null);
-  const scrollY = useRef(new Animated.Value(0)).current;
-  const lastScrollYRef = useRef(0);
-  const timelineListYRef = useRef(0);
-  const rowOffsetsRef = useRef<Record<string, number>>({});
-  const monthOpacity = useRef(new Animated.Value(1)).current;
-  const monthTranslateY = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (
-      events.length === 0 &&
-      (filterOpen || searchQuery || selectedCategory !== 'all' || statusFilter !== 'all')
-    ) {
-      setFilterOpen(false);
-      setSearchQuery('');
-      setSelectedCategory('all');
-      setStatusFilter('all');
-    }
-  }, [events.length, filterOpen, searchQuery, selectedCategory, statusFilter]);
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  const filtered = useMemo(() => {
-    return events.filter((e) => {
-      if (selectedCategory !== 'all' && e.category !== selectedCategory) {
-        return false;
-      }
-      if (statusFilter !== 'all' && e.ticketStatus !== (statusFilter as TicketStatus)) {
-        return false;
-      }
-      if (normalizedQuery) {
-        const hay =
-          `${e.title} ${e.city} ${e.venue ?? ''} ${e.note ?? ''}`.toLowerCase();
-        return hay.includes(normalizedQuery);
-      }
-      return true;
-    });
-  }, [events, normalizedQuery, selectedCategory, statusFilter]);
-
-  const isFiltered =
-    selectedCategory !== 'all' ||
-    statusFilter !== 'all' ||
-    Boolean(normalizedQuery);
-  const showHero = !isFiltered && filtered.length > 0;
-  const heroEvent = showHero ? filtered[0] : null;
-  const visibleRows = useMemo(
-    () => (showHero ? filtered.slice(1) : filtered),
-    [filtered, showHero]
-  );
-
-  const defaultMonth = useMemo<MonthAnchor>(() => {
-    const first = heroEvent ?? visibleRows[0] ?? events[0];
-    const parts = first ? parseDateParts(first.date) : null;
-    return parts
-      ? { year: parts.year, month: parts.month }
-      : { year: todayParts.year, month: todayParts.month };
-  }, [events, heroEvent, todayParts.month, todayParts.year, visibleRows]);
-
-  const [activeMonth, setActiveMonth] = useState<MonthAnchor>(defaultMonth);
-  const activeMonthRef = useRef<MonthAnchor>(defaultMonth);
-
-  const animateMonthSwap = useCallback(
-    (next: MonthAnchor) => {
-      const prev = activeMonthRef.current;
-      if (prev.year === next.year && prev.month === next.month) return;
-      const movingForward =
-        next.year > prev.year ||
-        (next.year === prev.year && next.month > prev.month);
-      activeMonthRef.current = next;
-      setActiveMonth(next);
-
-      if (reduced) {
-        monthOpacity.setValue(1);
-        monthTranslateY.setValue(0);
-        return;
-      }
-
-      monthOpacity.stopAnimation();
-      monthTranslateY.stopAnimation();
-      monthOpacity.setValue(0.25);
-      monthTranslateY.setValue(movingForward ? 8 : -8);
-      Animated.parallel([
-        Animated.timing(monthOpacity, {
-          toValue: 1,
-          duration: 140,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-        Animated.timing(monthTranslateY, {
-          toValue: 0,
-          duration: 140,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-      ]).start();
-    },
-    [monthOpacity, monthTranslateY, reduced]
-  );
-
-  // Sync default month when dataset or filters change near the top
-  useEffect(() => {
-    if (lastScrollYRef.current < 40) {
-      activeMonthRef.current = defaultMonth;
-      setActiveMonth(defaultMonth);
-    }
-  }, [defaultMonth]);
-
-  const timelineItems = useMemo(() => {
-    const heroParts = heroEvent ? parseDateParts(heroEvent.date) : null;
-    const heroYear = heroParts?.year ?? null;
-    const heroMonth = heroParts?.month ?? null;
-    const tripHints = buildTimelineTripHints(events, visibleRows, heroEvent);
-
-    return visibleRows.map((item, idx) => {
-      const parts = parseDateParts(item.date);
-      const year = parts?.year ?? null;
-      const month = parts?.month ?? null;
-      const prevParts =
-        idx === 0 ? heroParts : parseDateParts(visibleRows[idx - 1].date);
-      const prevYear = prevParts?.year ?? heroYear;
-      const prevMonth = prevParts?.month ?? heroMonth;
-      const showYearDivider = Boolean(
-        year !== null && prevYear !== null && year !== prevYear
-      );
-      const hint = tripHints[item.id];
-      const tripEyebrow = hint?.tripEyebrow;
-      const tripId = hint?.tripId;
-      const isSameDayContinuation = Boolean(hint?.isSameDayContinuation);
-      const startsAfterTripEnd = Boolean(hint?.startsAfterTripEnd);
-      const inTripChain = Boolean(hint?.isInMultiEventTrip);
-      const isFirstInTrip = Boolean(hint?.isFirstInVisibleTrip);
-      const isLastInTrip = Boolean(hint?.isLastInVisibleTrip);
-      const showMonthGap = Boolean(
-        idx > 0 &&
-          !showYearDivider &&
-          !tripEyebrow &&
-          !inTripChain &&
-          month !== null &&
-          prevMonth !== null &&
-          month !== prevMonth
-      );
-      const showSeparator =
-        idx > 0 &&
-        !showYearDivider &&
-        !tripEyebrow &&
-        !showMonthGap &&
-        !isSameDayContinuation &&
-        !startsAfterTripEnd;
-      return {
-        item,
-        year,
-        month,
-        showYearDivider,
-        showMonthGap,
-        tripEyebrow,
-        tripId,
-        isSameDayContinuation,
-        startsAfterTripEnd,
-        inTripChain,
-        isFirstInTrip,
-        isLastInTrip,
-        showSeparator,
-      };
-    });
-  }, [events, heroEvent, visibleRows]);
-
-  const urgentItems = useMemo(() => {
-    if (isFiltered) return [];
-    const list: { event: EventItem; whisper: string }[] = [];
-    for (const ev of events) {
-      if (ev.status !== 'upcoming') continue;
-      const whisper = getUrgentDeadlineWhisper(ev);
-      if (whisper) list.push({ event: ev, whisper: whisper.text });
-    }
-    return list.sort((a, b) => {
-      const da = a.event.ticketDeadline ?? a.event.date;
-      const db = b.event.ticketDeadline ?? b.event.date;
-      return da.localeCompare(db) || a.event.date.localeCompare(b.event.date);
-    });
-  }, [events, isFiltered]);
-
-  const topUrgent = urgentItems[0] ?? null;
-
-  const updateMonthFromScroll = useCallback(
-    (offsetY: number) => {
-      lastScrollYRef.current = offsetY;
-      if (offsetY < 32) {
-        animateMonthSwap(defaultMonth);
-        return;
-      }
-
-      const readLine = offsetY + 96;
-      const listBaseY = timelineListYRef.current;
-      let candidate = defaultMonth;
-      let activeBoundaryY = 0;
-
-      for (const entry of timelineItems) {
-        if (entry.year === null || entry.month === null) continue;
-        const rowY = rowOffsetsRef.current[entry.item.id];
-        if (rowY === undefined) continue;
-        const absY = listBaseY + rowY;
-        if (absY <= readLine) {
-          candidate = { year: entry.year, month: entry.month };
-          activeBoundaryY = absY;
-        } else {
-          break;
-        }
-      }
-
-      const current = activeMonthRef.current;
-      if (candidate.year === current.year && candidate.month === current.month) {
-        return;
-      }
-
-      // 16pt hysteresis against boundary jitter
-      const HYSTERESIS = 16;
-      const movingForward =
-        candidate.year > current.year ||
-        (candidate.year === current.year && candidate.month > current.month);
-      if (movingForward && readLine < activeBoundaryY + HYSTERESIS) {
-        return;
-      }
-
-      animateMonthSwap(candidate);
-    },
-    [animateMonthSwap, defaultMonth, timelineItems]
-  );
-
-  const onScrollListener = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      updateMonthFromScroll(e.nativeEvent.contentOffset.y);
-    },
-    [updateMonthFromScroll]
-  );
-
-  const handleScroll = useMemo(
+  // Separate core upcoming shows from flight connectors
+  const sortedUpcoming = useMemo(
     () =>
-      Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
-        useNativeDriver: USE_NATIVE_DRIVER,
-        listener: onScrollListener,
-      }),
-    [onScrollListener, scrollY]
+      [...events].sort((a, b) =>
+        `${a.date} ${a.startTime || '23:59'}`.localeCompare(
+          `${b.date} ${b.startTime || '23:59'}`
+        )
+      ),
+    [events]
   );
 
-  const handleTapMonthCompass = useCallback(() => {
-    haptics.selection();
-    const node = scrollViewRef.current as unknown as {
-      scrollTo?: (opts: { y: number; animated: boolean }) => void;
-      getNode?: () => { scrollTo?: (opts: { y: number; animated: boolean }) => void };
-    } | null;
-    if (node?.scrollTo) {
-      node.scrollTo({ y: 0, animated: !reduced });
-    } else if (node?.getNode) {
-      node.getNode()?.scrollTo?.({ y: 0, animated: !reduced });
-    }
-  }, [reduced]);
+  const coreUpcoming = useMemo(
+    () => sortedUpcoming.filter((e) => e.category !== 'flight'),
+    [sortedUpcoming]
+  );
 
-  const isFutureYear = activeMonth.year > todayParts.year;
+  const heroEvent = coreUpcoming[0] ?? sortedUpcoming[0] ?? null;
+  const restEvents = useMemo(
+    () => (heroEvent ? sortedUpcoming.filter((e) => e.id !== heroEvent.id) : []),
+    [heroEvent, sortedUpcoming]
+  );
 
-  const clearAllFilters = () => {
-    setSelectedCategory('all');
-    setStatusFilter('all');
-    setSearchQuery('');
+  const linkedFlight = useMemo(() => {
+    if (!heroEvent) return null;
+    const hDate = parseDateParts(heroEvent.date);
+    if (!hDate) return null;
+    const hMs = Date.UTC(hDate.year, hDate.month - 1, hDate.day);
+    return (
+      sortedUpcoming.find((e) => {
+        if (e.category !== 'flight') return false;
+        const fp = parseDateParts(e.date);
+        if (!fp) return false;
+        const diffDays = Math.abs(
+          Math.round((hMs - Date.UTC(fp.year, fp.month - 1, fp.day)) / 86_400_000)
+        );
+        return diffDays <= 3;
+      }) ?? null
+    );
+  }, [heroEvent, sortedUpcoming]);
+
+  const latestYear = attendedEvents[0]
+    ? (parseDateParts(attendedEvents[0].date)?.year ?? todayParts.year)
+    : todayParts.year;
+  const latestYearCoreEvents = attendedEvents.filter(
+    (e) =>
+      (parseDateParts(e.date)?.year ?? todayParts.year) === latestYear &&
+      e.category !== 'flight' &&
+      e.category !== 'pilgrimage'
+  );
+  const attendedCityCount = new Set(
+    latestYearCoreEvents.map((e) => e.city.trim()).filter(Boolean)
+  ).size;
+  const archiveSummary = {
+    shows: latestYearCoreEvents.length || attendedCount,
+    cities: attendedCityCount,
+    year: latestYear,
   };
 
-  const activeFilterSummary = useMemo(() => {
-    const parts: string[] = [];
-    if (selectedCategory !== 'all') {
-      parts.push(CATEGORY_META[selectedCategory].label);
+  const handlePickHeroCover = async () => {
+    if (!heroEvent || !onUpdateCover) return;
+    haptics.selection();
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [3, 4],
+        quality: 0.85,
+      });
+      if (!res.canceled && res.assets[0]?.uri) {
+        setHeroCoverFailed(false);
+        onUpdateCover(heroEvent.id, res.assets[0].uri);
+      }
+    } catch {
+      onShowToast?.('暂无法读取相册');
     }
-    if (statusFilter === 'lottery') parts.push('待抽选');
-    if (statusFilter === 'won') parts.push('已中选');
-    if (normalizedQuery) parts.push(`「${searchQuery.trim()}」`);
-    return parts.join(' · ');
-  }, [normalizedQuery, searchQuery, selectedCategory, statusFilter]);
+  };
 
-  const activeFilterIcon: AppIconName =
-    selectedCategory !== 'all'
-      ? (selectedCategory as AppIconName)
-      : statusFilter !== 'all'
-        ? (`status-${statusFilter}` as AppIconName)
-        : normalizedQuery
-          ? 'search'
-          : 'filter';
+  if (loading) {
+    return (
+      <SoraSkyCanvas mode="full">
+        <View style={styles.centerState}>
+          <ActivityIndicator color={soraAccent.irisPrimary} />
+        </View>
+      </SoraSkyCanvas>
+    );
+  }
 
-  const headerBackdropOpacity = scrollY.interpolate({
-    inputRange: [8, 40],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
-
-  const heroScale = scrollY.interpolate({
-    inputRange: [-80, 0, 240],
-    outputRange: [1.02, 1, 0.96],
-    extrapolateRight: 'clamp',
-  });
-  const heroOpacity = scrollY.interpolate({
-    inputRange: [0, 240],
-    outputRange: [1, 0.62],
-    extrapolate: 'clamp',
-  });
-  const heroTranslateY = scrollY.interpolate({
-    inputRange: [0, 240],
-    outputRange: [0, 14],
-    extrapolate: 'clamp',
-  });
-
-  return (
-    <View style={styles.container}>
-      <View style={[styles.topBarOuter, { paddingTop: insets.top }]}>
-        <Animated.View
-          pointerEvents="none"
+  // =========================================================================
+  // STATE 0: Empty Upcoming -> Full-Viewport Clear-Sky Horizon Art Canvas
+  // Zero floating white dialog box, zero duplicate + button!
+  // =========================================================================
+  if (!heroEvent) {
+    return (
+      <SoraSkyCanvas mode="full">
+        <View
           style={[
-            StyleSheet.absoluteFill,
-            styles.topBarBackdrop,
-            { opacity: headerBackdropOpacity },
+            styles.state0Wrap,
+            {
+              paddingTop: Math.max(insets.top, 14) + 8,
+              paddingBottom: 96 + Math.max(insets.bottom, 12),
+            },
           ]}
-        />
-
-        <View style={styles.topBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`当前 ${activeMonth.year}年${activeMonth.month}月，点按回到顶部`}
-            hitSlop={8}
-            onPress={handleTapMonthCompass}
-            style={styles.monthCompassBtn}
-          >
-            <Animated.View
-              style={[
-                styles.monthCompassInner,
-                reduced
-                  ? null
-                  : {
-                      opacity: monthOpacity,
-                      transform: [{ translateY: monthTranslateY }],
-                    },
-              ]}
-            >
-              <Text style={styles.monthCompassMonth}>
-                {`${activeMonth.month}月`}
-              </Text>
-              <Text
-                style={[
-                  styles.monthCompassYear,
-                  isFutureYear && styles.monthCompassYearFuture,
-                ]}
-              >
-                {activeMonth.year}
-              </Text>
-            </Animated.View>
-          </Pressable>
-
-          <View style={styles.topActions}>
-            {events.length > 0 && onOpenMap ? (
-              <GlassIconButton
-                variant="light"
-                size={36}
-                iconSize={16.5}
-                icon="map"
-                iconColor={mineralInk.secondary}
-                accessibilityLabel="日本版图"
-                onPress={() => {
-                  onDismissStatusPopover();
-                  onOpenMap();
-                }}
-              />
-            ) : null}
-
-            {events.length > 0 ? (
-              <GlassIconButton
-                variant="light"
-                size={36}
-                iconSize={16.5}
-                icon={activeFilterIcon}
-                active={filterOpen || isFiltered}
-                accessibilityLabel="筛选与搜索"
-                onPress={() => {
-                  onDismissStatusPopover();
-                  setFilterOpen((prev) => !prev);
-                }}
-              />
-            ) : null}
-
+        >
+          <View style={styles.topBar}>
+            <Text style={styles.topEyebrowMono}>
+              {`${todayParts.year} · ${todayParts.month}月`}
+            </Text>
             <GlassIconButton
               variant="light"
-              size={36}
-              iconSize={17}
+              size={34}
+              iconSize={16}
               icon="more"
-              iconColor={mineralInk.secondary}
-              accessibilityLabel="数据与管理"
-              onPress={() => {
-                onDismissStatusPopover();
-                onOpenUtility();
-              }}
+              iconColor={soraInk.cedarSlate}
+              accessibilityLabel="更多"
+              onPress={onOpenUtility}
+            />
+          </View>
+
+          <View style={styles.state0ArtField}>
+            <Text style={styles.state0WatermarkYear}>
+              {archiveSummary.year}
+            </Text>
+            <View style={styles.state0MapWrap}>
+              <ArchipelagoBackdrop attendedEvents={attendedEvents} />
+            </View>
+          </View>
+
+          <View style={styles.state0Anchor}>
+            <View style={styles.state0EyebrowRow}>
+              <SoraStarMark
+                size={11}
+                color={soraAccent.irisPrimary}
+                centerColor={soraSemantics.amber.dot}
+              />
+              <Text style={styles.state0Eyebrow}>
+                {archiveSummary.shows > 0
+                  ? `${archiveSummary.year} · 已归档`
+                  : '新旅程'}
+              </Text>
+            </View>
+
+            <Text style={styles.state0Headline}>
+              {archiveSummary.shows > 0
+                ? '今年已归档\n记下下一场赴约'
+                : '留出下一场\n值得期待的晴空'}
+            </Text>
+
+            {archiveSummary.shows > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onGoToMemories}
+                style={noOutline}
+              >
+                <Text style={styles.state0Stat}>
+                  {`${archiveSummary.shows} 场现场 · ${archiveSummary.cities} 座城`}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <View style={styles.state0Actions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onAddPress}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  pressed && styles.primaryBtnPressed,
+                ]}
+              >
+                <Text style={styles.primaryBtnText}>+ 记下下一场</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={onQuickPastePress}
+                style={({ pressed }) => [
+                  styles.veilBtn,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.veilBtnText}>粘贴日程</Text>
+              </Pressable>
+            </View>
+
+            {archiveSummary.shows > 0 && onOpenYearReview ? (
+              <>
+                <SoraDiamondRule style={styles.state0Rule} />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onOpenYearReview}
+                  style={styles.state0PosterLink}
+                >
+                  <Text style={styles.state0PosterLinkText}>
+                    {`翻阅 ${archiveSummary.year} 晴空海报 ↗`}
+                  </Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </SoraSkyCanvas>
+    );
+  }
+
+  // =========================================================================
+  // STATE 1 & STATE N: Full-Stage Twilight Countdown Poster + Utility / Ledger
+  // =========================================================================
+  const isSingleState = restEvents.length === 0;
+  const isDuoState = restEvents.length === 1;
+  const daysLeft = getDaysUntil(heroEvent.date, todayStr);
+  const parsedHero = parseDisplayTitle(heroEvent.title);
+  const airportCode = getCityAirportCode(heroEvent);
+  const hasHeroPhoto = Boolean(heroEvent.photoUri && !heroCoverFailed);
+  const isCompactH = winH <= 700;
+  const heroHeight = isSingleState
+    ? isCompactH
+      ? Math.max(296, Math.round(winH * 0.48))
+      : 432
+    : isDuoState
+      ? isCompactH
+        ? 268
+        : 328
+      : isCompactH
+        ? 236
+        : 268;
+  const venueUtilityLabel =
+    (heroEvent.venue || heroEvent.city || '待补充')
+      .replace(/\s*[（(]TOKYO[）)]\s*$/i, '')
+      .trim();
+
+  const restWithoutLinkedFlight = linkedFlight
+    ? restEvents.filter((e) => e.id !== linkedFlight.id)
+    : restEvents;
+
+  const heroContent = (
+    <>
+      {!hasHeroPhoto ? (
+        <>
+          <LinearGradient
+            colors={[soraTwilight.zenith, soraTwilight.horizon, '#1A2136']}
+            locations={[0, 0.58, 1]}
+            start={{ x: 0.08, y: 0 }}
+            end={{ x: 0.92, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <Svg
+            width="100%"
+            height="100%"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          >
+            <Defs>
+              <RadialGradient id="skyBloom" cx="12%" cy="0%" r="68%">
+                <Stop offset="0%" stopColor="#9BC6F5" stopOpacity="0.28" />
+                <Stop offset="100%" stopColor="#1B2438" stopOpacity="0" />
+              </RadialGradient>
+              <RadialGradient id="goldGlint" cx="96%" cy="94%" r="55%">
+                <Stop offset="0%" stopColor="#D6A54B" stopOpacity="0.16" />
+                <Stop offset="100%" stopColor="#1B2438" stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Rect x="0" y="0" width="100%" height="100%" fill="url(#skyBloom)" />
+            <Rect x="0" y="0" width="100%" height="100%" fill="url(#goldGlint)" />
+          </Svg>
+          <View pointerEvents="none" style={styles.heroWatermarkWrap}>
+            <Text style={styles.heroCodeWatermark}>{airportCode}</Text>
+          </View>
+          <View pointerEvents="none" style={styles.heroInnerFiligree} />
+        </>
+      ) : null}
+
+      <View style={styles.heroTopRow}>
+        <View style={styles.heroEyebrowRow}>
+          <SoraStarMark
+            size={11}
+            color={soraAccent.irisLuminous}
+            centerColor={soraSemantics.amber.dot}
+          />
+          <Text style={styles.heroEyebrow}>下一站</Text>
+        </View>
+      </View>
+
+      <View style={styles.heroCenter}>
+        {daysLeft === 0 ? (
+          <Text style={styles.heroTonight}>今夜开演</Text>
+        ) : (
+          <View style={styles.countdownRow}>
+            <Text
+              style={[
+                styles.countdownNum,
+                !isSingleState && styles.countdownNumCompact,
+              ]}
+            >
+              {daysLeft}
+            </Text>
+            <Text style={styles.countdownUnit}>天</Text>
+          </View>
+        )}
+        <View style={styles.filamentWrap}>
+          <View style={styles.filamentLine} />
+          <SoraStarMark
+            size={10}
+            color={soraAccent.irisLuminous}
+            centerColor={soraSemantics.amber.dot}
+          />
+          <View style={styles.filamentLine} />
+        </View>
+      </View>
+
+      <View style={styles.heroBottom}>
+        <Text
+          numberOfLines={2}
+          style={[
+            styles.heroTitle,
+            !isSingleState && styles.heroTitleCompact,
+          ]}
+        >
+          {parsedHero.primary}
+        </Text>
+        {parsedHero.secondary ? (
+          <Text numberOfLines={1} style={styles.heroSub}>
+            {parsedHero.secondary}
+          </Text>
+        ) : null}
+        <Text numberOfLines={1} style={styles.heroMetaMono}>
+          {[formatDotDate(heroEvent.date), heroEvent.venue || heroEvent.city]
+            .filter(Boolean)
+            .join(' · ')}
+        </Text>
+      </View>
+    </>
+  );
+
+  return (
+    <SoraSkyCanvas mode="crown">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Math.max(insets.top, 14) + 8,
+            paddingBottom: 120 + Math.max(insets.bottom, 12),
+          },
+        ]}
+      >
+        {/* Minimal Pure-Chinese Top Bar (<= 2 right orbs) */}
+        <View style={styles.topBar}>
+          <Text style={styles.topEyebrowMono}>
+            {`${parseDateParts(heroEvent.date)?.year ?? todayParts.year} · ${isSingleState ? '下一站' : `${coreUpcoming.length} 场待去`}`}
+          </Text>
+          <View style={styles.topOrbs}>
+            {onOpenMap ? (
+              <GlassIconButton
+                variant="light"
+                size={34}
+                iconSize={15.5}
+                icon="map"
+                iconColor={soraInk.cedarSlate}
+                accessibilityLabel="足迹版图"
+                onPress={onOpenMap}
+              />
+            ) : null}
+            <GlassIconButton
+              variant="light"
+              size={34}
+              iconSize={16}
+              icon="more"
+              iconColor={soraInk.cedarSlate}
+              accessibilityLabel="更多"
+              onPress={onOpenUtility}
             />
           </View>
         </View>
 
-        {filterOpen && events.length > 0 ? (
-          <FadeSlideIn distance={6} style={styles.filterWrap}>
-            <View style={styles.searchBarWrap}>
-              <View
-                style={[
-                  styles.searchBar,
-                  searchFocused && styles.searchBarFocused,
-                ]}
+        {/* Full-Stage Twilight Countdown Hero Poster (sibling Pressables — zero nested <button>!) */}
+        <View style={styles.heroPressWrap}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => onSelectEvent(heroEvent)}
+            style={({ pressed }) => [pressed && styles.heroPressed]}
+          >
+            {hasHeroPhoto ? (
+              <SoraCoverFrame
+                source={{ uri: heroEvent.photoUri! }}
+                variant="hero"
+                onError={() => setHeroCoverFailed(true)}
+                style={[styles.heroBox, { height: heroHeight }]}
               >
-                <AppIcon name="search" size={15} color={mineralInk.tertiary} />
-                <TextInput
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setSearchFocused(false)}
-                  placeholder="搜索活动、城市或会场"
-                  placeholderTextColor={mineralInk.placeholder}
-                  style={styles.searchInput}
-                  returnKeyType="search"
-                />
-                {searchQuery ? (
-                  <Pressable
-                    onPress={() => setSearchQuery('')}
-                    hitSlop={8}
-                    accessibilityLabel="清空搜索"
-                  >
-                    <Ionicons
-                      name="close-circle"
-                      size={16}
-                      color={mineralInk.placeholder}
-                    />
-                  </Pressable>
-                ) : null}
+                {heroContent}
+              </SoraCoverFrame>
+            ) : (
+              <View style={[styles.heroBox, { height: heroHeight }]}>
+                {heroContent}
               </View>
-            </View>
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => void handlePickHeroCover()}
+            style={({ pressed }) => [
+              styles.coverActionPill,
+              styles.coverActionOverlay,
+              pressed && styles.coverActionPillPressed,
+            ]}
+          >
+            <Text style={styles.coverActionText}>
+              {hasHeroPhoto ? '换封面' : '+ 添加封面'}
+            </Text>
+          </Pressable>
+        </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterScroll}
-            >
-              {STATUS_FILTER_CHIPS.map((s) => (
-                <GlassChip
-                  key={s.key}
-                  label={s.label}
-                  icon={s.icon}
-                  active={statusFilter === s.key}
-                  accentColor={s.ink}
-                  accentWash={s.bg}
-                  onPress={() =>
-                    setStatusFilter((prev) => (prev === s.key ? 'all' : s.key))
-                  }
-                />
-              ))}
-              {FILTER_ITEMS.map((item) => (
-                <GlassChip
-                  key={item.key}
-                  label={item.label}
-                  icon={item.icon}
-                  active={selectedCategory === item.key}
-                  onPress={() => setSelectedCategory(item.key)}
-                />
-              ))}
-            </ScrollView>
-          </FadeSlideIn>
-        ) : !filterOpen && isFiltered ? (
-          <View style={styles.activeFilterBar}>
-            <Pressable
-              onPress={() => setFilterOpen(true)}
-              style={styles.activeFilterLeft}
-            >
-              <Text numberOfLines={1} style={styles.activeFilterText}>
-                已筛选：{activeFilterSummary} · {filtered.length} 场
+        {/* Dual Sky-Veil Utility Bento (Venue + Flight) */}
+        <View style={styles.utilityRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              haptics.selection();
+              void openVenueInMaps(heroEvent.venue, heroEvent.city);
+            }}
+            style={styles.utilityCell}
+          >
+            <SoraCard tone="veil" padding={14} radius={16} style={styles.utilityCard}>
+              <Text style={styles.utilityEyebrow}>场馆</Text>
+              <Text numberOfLines={1} style={styles.utilityTitle}>
+                {venueUtilityLabel}
               </Text>
-            </Pressable>
-            <Pressable
-              onPress={clearAllFilters}
-              hitSlop={8}
-              style={styles.activeFilterClearBtn}
-            >
-              <Text style={styles.activeFilterClear}>清除</Text>
-            </Pressable>
+              <Text style={styles.utilityLink}>打开地图 ↗</Text>
+            </SoraCard>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              haptics.selection();
+              if (linkedFlight) {
+                onSelectEvent(linkedFlight);
+              } else {
+                onAddFlightPress?.(heroEvent.date, heroEvent.city);
+              }
+            }}
+            style={styles.utilityCell}
+          >
+            <SoraCard tone="veil" padding={14} radius={16} style={styles.utilityCard}>
+              <Text style={styles.utilityEyebrow}>航班</Text>
+              <Text numberOfLines={1} style={styles.utilityTitle}>
+                {linkedFlight
+                  ? linkedFlight.flightNo || linkedFlight.title
+                  : '关联往返航班'}
+              </Text>
+              <Text style={styles.utilitySub}>
+                {linkedFlight
+                  ? `${linkedFlight.departure ?? ''} → ${linkedFlight.arrival ?? ''}`
+                  : '+ 添加起飞航段'}
+              </Text>
+            </SoraCard>
+          </Pressable>
+        </View>
+
+        {/* Additional Upcoming Items (Hairline Editorial Ledger, ZERO white card stacks) */}
+        {restWithoutLinkedFlight.length > 0 ? (
+          <View style={styles.ledgerSection}>
+            <View style={styles.ledgerHeader}>
+              <Text style={styles.ledgerHeaderTitle}>后续行程</Text>
+              <View style={styles.ledgerHeaderLine} />
+            </View>
+            {restWithoutLinkedFlight.map((item) => {
+              const p = parseDateParts(item.date);
+              const parsed = parseDisplayTitle(item.title);
+              const diff = getDaysUntil(item.date, todayStr);
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  onPress={() => onSelectEvent(item)}
+                  style={({ pressed }) => [
+                    styles.ledgerRow,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <View style={styles.ledgerDateRail}>
+                    <Text style={styles.ledgerDay}>
+                      {p ? String(p.day).padStart(2, '0') : '--'}
+                    </Text>
+                    <Text style={styles.ledgerMonth}>
+                      {p ? `${p.month}月` : ''}
+                    </Text>
+                  </View>
+                  <View style={styles.ledgerBody}>
+                    <Text numberOfLines={1} style={styles.ledgerTitle}>
+                      {parsed.primary}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.ledgerVenue}>
+                      {item.venue || item.city}
+                    </Text>
+                  </View>
+                  <Text style={styles.ledgerCountdown}>{`${diff} 天`}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         ) : null}
-      </View>
 
-      {loading ? (
-        <View style={styles.centerState}>
-          <ActivityIndicator color={mineralInk.tertiary} />
-        </View>
-      ) : filtered.length === 0 ? (
-        <FadeSlideIn style={styles.emptyWrap}>
-          <GlassSurface
-            variant="card"
-            radius={26}
-            contentStyle={styles.ghostTicket}
+        {/* Slim Archive Glance Row */}
+        {archiveSummary.shows > 0 && onGoToMemories ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onGoToMemories}
+            style={({ pressed }) => [
+              styles.archiveBar,
+              pressed && styles.rowPressed,
+            ]}
           >
-            <View style={[styles.ticketNotch, styles.notchLeft]} />
-            <View style={[styles.ticketNotch, styles.notchRight]} />
-
-            <View style={styles.ghostIconCircle}>
-              <AppIcon
-                name={isFiltered ? 'search' : 'ticket'}
-                size={24}
-                color={mineralInk.secondary}
-              />
-            </View>
-            <Text style={styles.ghostTitle}>
-              {isFiltered
-                ? '没有匹配的活动'
-                : attendedCount > 0
-                  ? '2026 已归档，记下下一场赴约'
-                  : '记下你的下一场赴约'}
+            <Text style={styles.archiveBarText}>
+              {`${archiveSummary.year} 已归档 · ${archiveSummary.shows} 场足迹`}
             </Text>
-            {!isFiltered ? (
-              <Text style={styles.ghostSubtitle}>
-                {attendedCount > 0
-                  ? `已有 ${attendedCount} 条真实足迹与航班记录`
-                  : '一句话，生成一张矿雾票根'}
-              </Text>
-            ) : null}
-
-            <View style={styles.ghostActions}>
-              {isFiltered ? (
-                <AppButton
-                  variant="tonal"
-                  label="清除筛选"
-                  onPress={clearAllFilters}
-                />
-              ) : (
-                <>
-                  <AppButton
-                    variant="primary"
-                    icon="plus"
-                    label="记下活动"
-                    onPress={onAddPress}
-                  />
-                  <AppButton
-                    variant="tonal"
-                    icon="sparkle"
-                    label="粘贴文案"
-                    onPress={onQuickPastePress}
-                  />
-                </>
-              )}
-            </View>
-
-            {!isFiltered && attendedCount > 0 && (onGoToMemories || onOpenYearReview) ? (
-              <View style={styles.archiveBridgeRow}>
-                {onGoToMemories ? (
-                  <Pressable
-                    hitSlop={6}
-                    onPress={onGoToMemories}
-                    style={styles.archiveBridgeBtn}
-                  >
-                    <Text style={styles.archiveBridgeText}>查看足迹编年 ›</Text>
-                  </Pressable>
-                ) : null}
-                {onOpenYearReview ? (
-                  <Pressable
-                    hitSlop={6}
-                    onPress={onOpenYearReview}
-                    style={styles.archiveBridgeBtn}
-                  >
-                    <Text style={styles.archiveBridgeAccent}>年度白皮书 ›</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-          </GlassSurface>
-        </FadeSlideIn>
-      ) : (
-        <Animated.ScrollView
-          ref={scrollViewRef}
-          showsVerticalScrollIndicator={false}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          scrollEventThrottle={16}
-          onScrollBeginDrag={onDismissStatusPopover}
-          onScroll={handleScroll}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: 140 + insets.bottom },
-          ]}
-        >
-          {heroEvent ? (
-            <Animated.View
-              style={[
-                styles.heroWrap,
-                reduced
-                  ? null
-                  : {
-                      opacity: heroOpacity,
-                      transform: [
-                        { translateY: heroTranslateY },
-                        { scale: heroScale },
-                      ],
-                    },
-              ]}
-            >
-              <HeroNextCard
-                event={heroEvent}
-                onPress={onSelectEvent}
-                onCheckIn={onCheckInEvent}
-              />
-            </Animated.View>
-          ) : null}
-
-          {topUrgent ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${topUrgent.whisper} ${topUrgent.event.title}`}
-              onPress={() => onSelectEvent(topUrgent.event)}
-              style={({ pressed }) => [
-                styles.urgentWhisper,
-                topUrgent.event.ticketDeadlineKind === 'payment'
-                  ? styles.urgentWhisperPayment
-                  : styles.urgentWhisperResult,
-                pressed && styles.urgentWhisperPressed,
-              ]}
-            >
-              <AppIcon
-                name={
-                  topUrgent.event.ticketDeadlineKind === 'payment'
-                    ? 'status-won'
-                    : 'status-lottery'
-                }
-                size={14}
-                color={
-                  topUrgent.event.ticketDeadlineKind === 'payment'
-                    ? mineralGlaze.cinnabar
-                    : mineralGlaze.ochreInk
-                }
-              />
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.urgentWhisperText,
-                  {
-                    color:
-                      topUrgent.event.ticketDeadlineKind === 'payment'
-                        ? mineralGlaze.cinnabar
-                        : mineralGlaze.ochreInk,
-                  },
-                ]}
-              >
-                {`${topUrgent.whisper} · ${topUrgent.event.title}`}
-              </Text>
-              <View style={styles.urgentWhisperRight}>
-                {urgentItems.length > 1 ? (
-                  <Text
-                    style={[
-                      styles.urgentWhisperMore,
-                      {
-                        color:
-                          topUrgent.event.ticketDeadlineKind === 'payment'
-                            ? mineralGlaze.cinnabar
-                            : mineralGlaze.ochreInk,
-                      },
-                    ]}
-                  >
-                    {`+${urgentItems.length - 1}`}
-                  </Text>
-                ) : null}
-                <AppIcon
-                  name="chevron-right"
-                  size={13}
-                  color={
-                    topUrgent.event.ticketDeadlineKind === 'payment'
-                      ? mineralGlaze.cinnabar
-                      : mineralGlaze.ochreInk
-                  }
-                />
-              </View>
-            </Pressable>
-          ) : null}
-
-          {timelineItems.length > 0 ? (
-            <View
-              style={styles.timelineList}
-              onLayout={(e) => {
-                timelineListYRef.current = e.nativeEvent.layout.y;
-              }}
-            >
-              {timelineItems.map(
-                ({
-                  item,
-                  year,
-                  showYearDivider,
-                  showMonthGap,
-                  tripEyebrow,
-                  tripId,
-                  isSameDayContinuation,
-                  startsAfterTripEnd,
-                  inTripChain,
-                  isFirstInTrip,
-                  isLastInTrip,
-                  showSeparator,
-                }) => (
-                  <View
-                    key={item.id}
-                    onLayout={(e) => {
-                      rowOffsetsRef.current[item.id] = e.nativeEvent.layout.y;
-                    }}
-                    style={[
-                      startsAfterTripEnd && !showYearDivider && !tripEyebrow
-                        ? styles.afterTripGap
-                        : undefined,
-                      showMonthGap ? styles.monthGap : undefined,
-                    ]}
-                  >
-                    {showYearDivider && year !== null ? (
-                      <Text style={styles.yearDivider}>{year}</Text>
-                    ) : null}
-                    {tripEyebrow ? (
-                      tripId && onOpenTripOnMap ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`在地图中查看 ${tripEyebrow}`}
-                          hitSlop={6}
-                          onPress={() => {
-                            haptics.selection();
-                            onDismissStatusPopover();
-                            onOpenTripOnMap(tripId);
-                          }}
-                          style={({ pressed }) => [
-                            styles.tripEyebrowBtn,
-                            pressed && styles.tripEyebrowPressed,
-                          ]}
-                        >
-                          <Text style={styles.tripEyebrowText} numberOfLines={1}>
-                            {tripEyebrow}
-                          </Text>
-                          <View style={styles.tripEyebrowRight}>
-                            <AppIcon
-                              name="map"
-                              size={11.5}
-                              color={mineralGlaze.indigoInk}
-                            />
-                            <AppIcon
-                              name="chevron-right"
-                              size={11}
-                              color={mineralInk.tertiary}
-                            />
-                          </View>
-                        </Pressable>
-                      ) : (
-                        <Text style={styles.tripEyebrowTextPlain}>
-                          {tripEyebrow}
-                        </Text>
-                      )
-                    ) : null}
-                    <EventRow
-                      event={item}
-                      showSeparator={showSeparator}
-                      isSameDayContinuation={isSameDayContinuation}
-                      hideDeadlinePill={Boolean(
-                        topUrgent && topUrgent.event.id === item.id
-                      )}
-                      inTripChain={inTripChain}
-                      isFirstInTrip={isFirstInTrip}
-                      isLastInTrip={isLastInTrip}
-                      onPress={onSelectEvent}
-                      onOpenStatusPopover={onOpenStatusPopover}
-                      onShowToast={onShowToast}
-                    />
-                  </View>
-                )
-              )}
-            </View>
-          ) : null}
-        </Animated.ScrollView>
-      )}
-    </View>
+            <AppIcon
+              name="chevron-right"
+              size={13}
+              color={soraInk.cedarMist}
+            />
+          </Pressable>
+        ) : null}
+      </ScrollView>
+    </SoraSkyCanvas>
   );
 }
 
+const noOutline =
+  Platform.OS === 'web'
+    ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
+    : undefined;
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: 'transparent',
-  },
-  topBarOuter: {
-    position: 'relative',
-    zIndex: 10,
-  },
-  topBarBackdrop: {
-    backgroundColor: 'rgba(241, 243, 246, 0.88)',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: mineralInk.hairline,
-    ...webGlassFloating,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.page,
-    paddingTop: 14,
-    paddingBottom: 10,
-  },
-  monthCompassBtn: {
-    paddingVertical: 2,
-    paddingRight: 10,
-  },
-  monthCompassInner: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  monthCompassMonth: {
-    fontSize: 23,
-    lineHeight: 28,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-    color: mineralInk.primary,
-    fontVariant: ['tabular-nums'],
-  },
-  monthCompassYear: {
-    fontSize: 13,
-    lineHeight: 16,
-    fontWeight: '500',
-    color: mineralInk.tertiary,
-    marginLeft: 6,
-    fontVariant: ['tabular-nums'],
-  },
-  monthCompassYearFuture: {
-    fontWeight: '600',
-    color: mineralGlaze.indigoInk,
-  },
-  topActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  filterWrap: {
-    paddingBottom: 10,
-    gap: 9,
-  },
-  searchBarWrap: {
-    paddingHorizontal: spacing.page,
-  },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    height: 40,
-    paddingHorizontal: 14,
-    borderRadius: radii.md,
-    backgroundColor: mineralCanvas.surfacePure,
-    ...shadows.floatingOrb,
-  },
-  searchBarFocused: {
-    ...shadows.surfaceCard,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 13.5,
-    color: mineralInk.primary,
-    paddingVertical: 0,
-    ...webInputReset,
-  },
-  filterScroll: {
-    paddingLeft: spacing.page,
-    paddingRight: spacing.page + 8,
-    gap: 8,
-  },
-  activeFilterBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.page,
-    paddingBottom: 8,
-    gap: 10,
-  },
-  activeFilterLeft: {
-    flex: 1,
-    minWidth: 0,
-  },
-  activeFilterText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: mineralInk.secondary,
-    fontVariant: ['tabular-nums'],
-  },
-  activeFilterClearBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 3.5,
-    borderRadius: radii.pill,
-    backgroundColor: mineralCanvas.recessedOnCanvas,
-  },
-  activeFilterClear: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralInk.primary,
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.page,
-    paddingTop: 10,
-  },
-  heroWrap: {
-    marginBottom: 20,
-  },
-  urgentWhisper: {
-    height: 38,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    borderRadius: radii.pill,
-    marginBottom: 14,
-  },
-  urgentWhisperPayment: {
-    backgroundColor: mineralGlaze.cinnabarWash,
-  },
-  urgentWhisperResult: {
-    backgroundColor: mineralGlaze.ochreBg,
-  },
-  urgentWhisperPressed: {
-    opacity: 0.84,
-    transform: [{ scale: 0.99 }],
-  },
-  urgentWhisperText: {
-    flex: 1,
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  urgentWhisperRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  urgentWhisperMore: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  timelineList: {
-    paddingHorizontal: 2,
-    marginBottom: 16,
-  },
-  yearDivider: {
-    ...typeScale.yearHeading,
-    color: mineralInk.primary,
-    marginTop: 28,
-    marginBottom: 8,
-  },
-  monthGap: {
-    marginTop: 18,
-  },
-  tripEyebrowBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 16,
-    marginBottom: 4,
-    paddingVertical: 3,
-    borderRadius: radii.sm,
-  },
-  tripEyebrowPressed: {
-    opacity: 0.68,
-  },
-  tripEyebrowText: {
-    ...typeScale.telemetry,
-    fontSize: 11.5,
-    fontWeight: '600',
-    letterSpacing: 0.35,
-    color: mineralInk.secondary,
-    flex: 1,
-    paddingRight: 8,
-  },
-  tripEyebrowTextPlain: {
-    ...typeScale.telemetry,
-    fontSize: 11.5,
-    fontWeight: '600',
-    letterSpacing: 0.35,
-    color: mineralInk.tertiary,
-    marginTop: 16,
-    marginBottom: 4,
-  },
-  tripEyebrowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  afterTripGap: {
-    marginTop: 16,
-  },
   centerState: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyWrap: {
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+  },
+  topEyebrowMono: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 11.5,
+    letterSpacing: 1.4,
+    color: soraInk.cedarSlate,
+    fontVariant: ['tabular-nums'],
+  },
+  topOrbs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  // State 0
+  state0Wrap: {
     flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.page,
-    paddingBottom: 96,
+    justifyContent: 'space-between',
   },
-  ghostTicket: {
+  state0ArtField: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     position: 'relative',
-    paddingVertical: 40,
-    paddingHorizontal: 24,
-    alignItems: 'center',
-    gap: 12,
   },
-  ticketNotch: {
+  state0WatermarkYear: {
     position: 'absolute',
-    top: '50%',
-    marginTop: -8,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: mineralCanvas.canvas,
+    fontFamily: soraFonts.displayLight,
+    fontSize: 124,
+    letterSpacing: -4,
+    color: 'rgba(123, 176, 236, 0.22)',
+    fontVariant: ['tabular-nums'],
+    top: '16%',
   },
-  notchLeft: {
-    left: -8,
+  state0MapWrap: {
+    marginTop: 22,
+    opacity: 0.96,
   },
-  notchRight: {
-    right: -8,
+  state0Anchor: {
+    paddingHorizontal: 28,
+    gap: 10,
   },
-  ghostIconCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: mineralCanvas.recessedOnWhite,
+  state0EyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  state0Eyebrow: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 11.5,
+    letterSpacing: 1.6,
+    color: soraInk.cedarSlate,
+  },
+  state0Headline: {
+    fontFamily: soraFonts.editorialCJK,
+    fontSize: 29,
+    lineHeight: 39,
+    fontWeight: '300',
+    color: soraInk.cedarInk,
+    letterSpacing: 0.4,
+  },
+  state0Stat: {
+    fontFamily: soraFonts.monoRegular,
+    fontSize: 12.5,
+    color: soraInk.cedarSlate,
+    fontVariant: ['tabular-nums'],
+  },
+  state0Actions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 14,
+  },
+  primaryBtn: {
+    height: 46,
+    paddingHorizontal: 22,
+    borderRadius: soraRadii.pill,
+    backgroundColor: soraInk.cedarInk,
     alignItems: 'center',
     justifyContent: 'center',
+    ...soraShadows.dock,
+    ...noOutline,
   },
-  ghostTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: mineralInk.primary,
+  primaryBtnPressed: {
+    backgroundColor: soraAccent.cedarActionPressed,
   },
-  ghostSubtitle: {
+  primaryBtnText: {
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 14.5,
+    color: soraInk.stageIvory,
+  },
+  veilBtn: {
+    height: 46,
+    paddingHorizontal: 20,
+    borderRadius: soraRadii.pill,
+    backgroundColor: soraCanvas.veilSurface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...soraShadows.veilCard,
+    ...noOutline,
+  },
+  veilBtnText: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 14,
+    color: soraInk.cedarInk,
+  },
+  state0Rule: {
+    marginTop: 16,
+  },
+  state0PosterLink: {
+    alignSelf: 'center',
+    paddingVertical: 6,
+    ...noOutline,
+  },
+  state0PosterLinkText: {
+    fontFamily: soraFonts.uiMedium,
     fontSize: 12.5,
-    fontWeight: '400',
-    color: mineralInk.tertiary,
-    marginTop: -4,
+    color: soraAccent.irisPrimary,
   },
-  ghostActions: {
+  // State 1 & N
+  scrollContent: {
+    flexGrow: 1,
+  },
+  heroPressWrap: {
+    marginHorizontal: 14,
+    borderRadius: soraRadii.poster,
+    position: 'relative',
+    ...soraShadows.twilightHero,
+    ...noOutline,
+  },
+  heroPressed: {
+    transform: [{ scale: 0.992 }],
+    opacity: 0.96,
+  },
+  heroBox: {
+    borderRadius: soraRadii.poster,
+    overflow: 'hidden',
+    paddingHorizontal: 22,
+    paddingVertical: 20,
+    justifyContent: 'space-between',
+    backgroundColor: soraTwilight.zenith,
+  },
+  heroInnerFiligree: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    bottom: 10,
+    left: 10,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: soraTwilight.filigreeFrame,
+  },
+  heroWatermarkWrap: {
+    position: 'absolute',
+    top: '30%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  heroCodeWatermark: {
+    fontFamily: soraFonts.displayLight,
+    fontSize: 104,
+    letterSpacing: 12,
+    color: 'rgba(220, 232, 248, 0.055)',
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 2,
+  },
+  heroEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  heroEyebrow: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 11.5,
+    letterSpacing: 1.6,
+    color: soraInk.stageSecondary,
+  },
+  coverActionPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: soraRadii.pill,
+    backgroundColor: soraTwilight.mistButton,
+    ...noOutline,
+  },
+  coverActionOverlay: {
+    position: 'absolute',
+    top: 18,
+    right: 18,
+    zIndex: 4,
+  },
+  coverActionPillPressed: {
+    backgroundColor: soraTwilight.mistButtonPressed,
+  },
+  coverActionText: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 11.5,
+    color: soraInk.stageIvory,
+  },
+  heroCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  countdownRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+  },
+  countdownNum: {
+    fontFamily: soraFonts.displayLight,
+    fontSize: 96,
+    lineHeight: 98,
+    letterSpacing: -3.5,
+    color: soraInk.stageIvory,
+    fontVariant: ['tabular-nums'],
+  },
+  countdownNumCompact: {
+    fontSize: 70,
+    lineHeight: 72,
+    letterSpacing: -2.5,
+  },
+  countdownUnit: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 13,
+    letterSpacing: 2,
+    color: soraInk.stageTertiary,
+  },
+  heroTonight: {
+    fontFamily: soraFonts.displaySemiBold,
+    fontSize: 34,
+    letterSpacing: 2,
+    color: soraSemantics.amber.dot,
+  },
+  filamentWrap: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: 170,
+    gap: 8,
+  },
+  filamentLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(200, 216, 238, 0.36)',
+  },
+  heroBottom: {
+    zIndex: 2,
+    gap: 3,
+  },
+  heroTitle: {
+    fontFamily: soraFonts.displaySemiBold,
+    fontSize: 22.5,
+    lineHeight: 28,
+    letterSpacing: -0.3,
+    color: soraInk.stageIvory,
+  },
+  heroTitleCompact: {
+    fontSize: 19,
+    lineHeight: 24,
+  },
+  heroSub: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 13,
+    color: soraInk.stageSecondary,
+  },
+  heroMetaMono: {
+    marginTop: 3,
+    fontFamily: soraFonts.monoRegular,
+    fontSize: 12,
+    color: soraInk.stageSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  heroCitySub: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 11.5,
+    color: soraInk.stageTertiary,
+  },
+  utilityRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginHorizontal: 14,
+    marginTop: 12,
+  },
+  utilityCell: {
+    flex: 1,
+    minWidth: 0,
+    ...noOutline,
+  },
+  utilityCard: {
+    gap: 4,
+  },
+  utilityEyebrow: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 10.5,
+    letterSpacing: 0.8,
+    color: soraInk.cedarMist,
+  },
+  utilityTitle: {
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 14,
+    color: soraInk.cedarInk,
+  },
+  utilityLink: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 11.5,
+    color: soraAccent.irisPrimary,
+    marginTop: 2,
+  },
+  utilitySub: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 11.5,
+    color: soraInk.cedarSlate,
+    marginTop: 2,
+  },
+  ledgerSection: {
+    marginHorizontal: 18,
+    marginTop: 22,
+  },
+  ledgerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginTop: 6,
+    marginBottom: 6,
   },
-  archiveBridgeRow: {
+  ledgerHeaderTitle: {
+    fontFamily: soraFonts.uiMedium,
+    fontSize: 11.5,
+    color: soraInk.cedarMist,
+  },
+  ledgerHeaderLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: soraCanvas.silverHairline,
+  },
+  ledgerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    marginTop: 10,
-    paddingTop: 14,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: soraCanvas.silverHairline,
+    ...noOutline,
+  },
+  rowPressed: {
+    opacity: 0.72,
+  },
+  ledgerDateRail: {
+    width: 36,
+    alignItems: 'center',
+  },
+  ledgerDay: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 15,
+    color: soraInk.cedarSlate,
+    fontVariant: ['tabular-nums'],
+  },
+  ledgerMonth: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 10,
+    color: soraInk.cedarMist,
+  },
+  ledgerBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  ledgerTitle: {
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 15,
+    color: soraInk.cedarInk,
+  },
+  ledgerVenue: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 12,
+    color: soraInk.cedarMist,
+  },
+  ledgerCountdown: {
+    fontFamily: soraFonts.monoMedium,
+    fontSize: 11.5,
+    color: soraAccent.irisPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  archiveBar: {
+    marginHorizontal: 18,
+    marginTop: 18,
+    paddingVertical: 13,
+    paddingHorizontal: 2,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(18, 20, 27, 0.06)',
+    borderTopColor: soraCanvas.silverHairline,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    ...noOutline,
   },
-  archiveBridgeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  archiveBridgeText: {
+  archiveBarText: {
+    fontFamily: soraFonts.uiMedium,
     fontSize: 12.5,
-    fontWeight: '600',
-    color: mineralInk.secondary,
+    color: soraInk.cedarSlate,
   },
-  archiveBridgeAccent: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: mineralGlaze.indigoInk,
+  pressed: {
+    opacity: 0.78,
   },
 });

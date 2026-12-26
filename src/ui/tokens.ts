@@ -7,74 +7,74 @@ import { motion } from '../theme/motion';
  */
 
 export const mineralCanvas = {
-  /** Open luminous mineral alabaster canvas (L* ≈ 95.6) */
-  canvas: '#F1F3F6',
-  webShell: '#E2E5EC',
-  /** Tool & Composer sheet base (ΔL* = 6.3 against pure white #FFFFFF controls) */
-  sheetBase: '#ECEEF2',
-  sheetFrostedWeb: 'rgba(236, 238, 242, 0.84)',
-  sheetFrostedIos: 'rgba(236, 238, 242, 0.80)',
-  sheetFrostedAndroid: 'rgba(236, 238, 242, 0.94)',
-  /** Recessed tonal surfaces (zero border) */
-  recessedOnCanvas: '#E2E5EC',
-  recessedOnSheet: '#E0E3EB',
-  recessedOnWhite: '#EEF0F5',
-  /** Pure ceramic elevated surface */
+  /** Open luminous Soraori clear-sky atmospheric canvas */
+  canvas: '#F4F7FB',
+  webShell: '#E2E9F2',
+  /** Solid opaque sheet base (eliminates translucent header ghost text bleed) */
+  sheetBase: '#F8FBFF',
+  sheetFrostedWeb: '#F8FBFF',
+  sheetFrostedIos: '#F8FBFF',
+  sheetFrostedAndroid: '#F8FBFF',
+  /** Recessed sky-mist tonal surfaces (zero border) */
+  recessedOnCanvas: '#E8EFF8',
+  recessedOnSheet: '#EDF3FB',
+  recessedOnWhite: '#EEF3FA',
+  /** Pure optical reading paper surface */
   surfacePure: '#FFFFFF',
-  /** Single-point L3 floating Dock glass */
-  dockGlass: 'rgba(255, 255, 255, 0.84)',
-  dockGlassAndroid: 'rgba(255, 255, 255, 0.94)',
-  dockLens: '#E9ECF2',
-  /** Non-blurred cool slate backdrop behind sheets */
-  backdrop: 'rgba(15, 18, 28, 0.28)',
-  handleBar: 'rgba(18, 20, 27, 0.16)',
-  /** Subtle sky wash at top of main canvas */
-  skyWashStart: 'rgba(214, 228, 248, 0.44)',
-  skyWashEnd: 'rgba(241, 243, 246, 0)',
+  /** Frosted sunlit veil floating Dock glass */
+  dockGlass: 'rgba(252, 254, 255, 0.86)',
+  dockGlassAndroid: 'rgba(252, 254, 255, 0.95)',
+  dockLens: '#E6EFFA',
+  /** Non-blurred twilight slate backdrop behind sheets */
+  backdrop: 'rgba(20, 28, 44, 0.30)',
+  handleBar: 'rgba(29, 41, 47, 0.16)',
+  /** Subtle skylight crown wash at top of main canvas */
+  skyWashStart: 'rgba(223, 236, 250, 0.56)',
+  skyWashEnd: 'rgba(244, 247, 251, 0)',
 } as const;
 
 export const mineralInk = {
-  primary: '#12141B',
-  secondary: '#575D6B',
-  /** WCAG AA compliant on #FFFFFF (5.1:1) and #F1F3F6 (4.76:1) */
-  tertiary: '#666D7C',
+  primary: '#1D292F',
+  secondary: '#4F606B',
+  /** Accessible cool slate-mist for metadata */
+  tertiary: '#6C7D8D',
   /** Placeholder & disabled controls only */
-  placeholder: '#8B92A0',
-  hairline: 'rgba(18, 20, 27, 0.055)',
-  hairlineStrong: 'rgba(18, 20, 27, 0.11)',
+  placeholder: '#94A3B3',
+  hairline: 'rgba(116, 142, 178, 0.16)',
+  hairlineStrong: 'rgba(116, 142, 178, 0.28)',
 
-  onDarkPrimary: '#FFFFFF',
-  onDarkSecondary: 'rgba(255, 255, 255, 0.86)',
-  onDarkTertiary: 'rgba(255, 255, 255, 0.68)',
+  onDarkPrimary: '#F7FAFF',
+  onDarkSecondary: 'rgba(232, 241, 252, 0.86)',
+  onDarkTertiary: 'rgba(196, 214, 236, 0.68)',
 } as const;
 
-/** Low-chroma mineral glaze palette (Chroma ≤ 0.075) + single cinnabar seal focal */
+/** Soraori photo-derived mineral palette (Chroma disciplined, zero neon / zero red spam) */
 export const mineralGlaze = {
-  // 待抽 · 岩砂褐 (Mineral Ochre)
-  ochreBg: '#EAE6DF',
-  ochreInk: '#7D6340',
-  // 中选 · 靛青釉 (Mineral Indigo)
-  indigoBg: '#E2E7F0',
-  indigoInk: '#3D5482',
-  // 出票 · 月银灰 (Mineral Slate)
-  slateBg: '#E5E8EE',
-  slateInk: '#5A6170',
-  // 唯一仪式焦点 · 朱印泥 (Mineral Cinnabar)
-  cinnabar: '#C44336',
-  cinnabarPressed: '#A83529',
-  cinnabarWash: '#F9EAE8',
-  // 克制状态灯
-  emeraldDot: '#267D5E',
-  // 摄影卡无边框内嵌实透面
-  mediaSmoked: 'rgba(14, 17, 26, 0.72)',
+  // 漏光金 · Autumn Amber
+  ochreBg: '#F8F1E3',
+  ochreInk: '#9C7330',
+  // 鸢尾织紫 · Iris Weave
+  indigoBg: '#ECEAF6',
+  indigoInk: '#5F4E94',
+  // 拉丝银 · Brushed Silver Slate
+  slateBg: '#E8EFF8',
+  slateInk: '#4F606B',
+  // 冷莓暗绯（仅删除/延误/报错，禁用番茄红）
+  cinnabar: '#B84A52',
+  cinnabarPressed: '#9E3B42',
+  cinnabarWash: '#F9ECEE',
+  // 日本杉松青（成功/展会/巡礼）
+  emeraldDot: '#3F7865',
+  // 星纱黑透
+  mediaSmoked: 'rgba(24, 29, 46, 0.74)',
   mediaMist: 'rgba(255, 255, 255, 0.16)',
-  // 主墨按钮
-  obsidianAction: '#12141B',
-  obsidianPressed: '#222633',
+  // 主杉墨按钮
+  obsidianAction: '#1D292F',
+  obsidianPressed: '#2B3A42',
   // 静态压暗反馈膜（浅底按压）
-  pressDarken: 'rgba(18, 20, 27, 0.075)',
+  pressDarken: 'rgba(29, 41, 47, 0.065)',
   pressLighten: 'rgba(255, 255, 255, 0.16)',
-  rowPressWash: 'rgba(18, 20, 27, 0.042)',
+  rowPressWash: 'rgba(116, 142, 178, 0.09)',
 } as const;
 
 // Backwards-compatible aliases

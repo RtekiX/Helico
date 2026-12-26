@@ -13,7 +13,6 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mineralCanvas } from '../../ui';
@@ -373,15 +372,9 @@ export function BottomSheet({
         } as unknown as ViewStyle)
       : null;
 
-  const bgColor = isFrosted
-    ? Platform.OS === 'ios'
-      ? mineralCanvas.sheetFrostedIos
-      : Platform.OS === 'android'
-        ? mineralCanvas.sheetFrostedAndroid
-        : 'rgba(236, 238, 242, 0.91)'
-    : mineralCanvas.surfacePure;
-
-  const skirtColor = isFrosted ? mineralCanvas.sheetBase : mineralCanvas.surfacePure;
+  // Solid opaque Soraori sheet surface — ZERO ghost text bleed behind modal headers
+  const bgColor = isFrosted ? mineralCanvas.sheetBase : mineralCanvas.surfacePure;
+  const skirtColor = bgColor;
 
   return (
     <View
@@ -436,14 +429,7 @@ export function BottomSheet({
             height !== undefined ? styles.sheetFillHeight : null,
           ]}
         >
-          {isFrosted && Platform.OS === 'ios' ? (
-            <BlurView
-              intensity={52}
-              tint="systemChromeMaterialLight"
-              style={StyleSheet.absoluteFill}
-              pointerEvents="none"
-            />
-          ) : null}
+          {/* Pure solid Soraori sheet — avoids ghost bleed & Android blur jitter */}
 
           {isFrosted && Platform.OS === 'android' ? (
             <LinearGradient

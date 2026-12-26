@@ -5,9 +5,9 @@ const CTRIP_JL894_URL =
   'https://m.ctrip.com/webapp/flight/orderdetail/orderdetail.html?oid=1128146106807538&channel=calendar&flightsignature=H4sIAAAAAAAA_4uuVirOTM_zS8xNVbJSSsvJTM8o0U1KS1PSAYuHJeaUgiQMDY0sDE3MDA3MLAzMTY0toNKJJaVFIGlHR1dHx0BH76jcioIoowwDn3Cv3KgMz0p336jAoKqsonSn0IDyKuO0TGfXYp8QC7_ywLR0y-AwN9eiJF3fquAy3ZKizAKQgUq1sQBztAeQkgAAAA==-split-AAEAAQAPZmxpZ2h0c2lnbmF0dXJlT4XsISfD3gDbGTicaUyMPMX4pH1S0x9bVJQa2PL7T58=-tripsign';
 
 /**
- * User's authentic 2026 expedition dataset (17 records):
- * 14 Live/Expo shows + 2 international flights (JL894 / MU539) + 1 Nara sightseeing day.
- * Spanning Japan (Tokyo, Yokohama, Osaka, Nara) + Overseas (Hong Kong, Seoul).
+ * User's authentic 2026–2027 expedition dataset (18 records):
+ * 14 attended 2026 Live/Expo shows + 2 international flights (JL894 / MU539) + 1 Nara sightseeing day
+ * + 1 upcoming 2027 live: She is Legend Live 2027 @ Zepp Haneda (TOKYO).
  */
 export function createReal2026Events(): EventItem[] {
   const today = getJapanTodayString();
@@ -209,6 +209,15 @@ export function createReal2026Events(): EventItem[] {
       startTime: '18:00',
       city: '东京',
       venue: 'duo MUSIC EXCHANGE',
+      category: 'live',
+      ticketStatus: 'issued',
+    }),
+    make({
+      id: 'real-2027-01',
+      title: 'She is Legend Live 2027',
+      date: '2027-02-03',
+      city: '东京',
+      venue: 'Zepp Haneda (TOKYO)',
       category: 'live',
       ticketStatus: 'issued',
     }),

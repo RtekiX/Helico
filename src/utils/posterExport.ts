@@ -1,12 +1,12 @@
 import { Platform, Share } from 'react-native';
 import {
   JAPAN_ISLAND_PATHS,
-  OKINAWA_BRACKET_PATH,
   aggregateMapData,
 } from '../data/japanGeo';
 import { EventItem } from '../types/event';
+import { parseDateParts } from './date';
 import { copyText } from './clipboard';
-import { formatPosterTitle } from './titleFormat';
+import { formatPosterEntryTitle } from './titleFormat';
 import { YearReviewSummary, formatYearReviewShareText } from './yearReview';
 
 export type PosterExportTheme = 'light' | 'dark';
@@ -38,10 +38,73 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): str
   return `${t}…`;
 }
 
+function dayDiffUtc(a: string, b: string): number {
+  const pa = parseDateParts(a);
+  const pb = parseDateParts(b);
+  if (!pa || !pb) return 999;
+  return Math.abs(
+    Math.round(
+      (Date.UTC(pa.year, pa.month - 1, pa.day) -
+        Date.UTC(pb.year, pb.month - 1, pb.day)) /
+        86_400_000
+    )
+  );
+}
+
+function drawEightPointStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string,
+  centerColor: string
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.lineTo(r * 0.16, -r * 0.25);
+  ctx.lineTo(r, 0);
+  ctx.lineTo(r * 0.16, r * 0.25);
+  ctx.lineTo(0, r);
+  ctx.lineTo(-r * 0.16, r * 0.25);
+  ctx.lineTo(-r, 0);
+  ctx.lineTo(-r * 0.16, -r * 0.25);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.rotate(Math.PI / 4);
+  const sr = r * 0.68;
+  ctx.beginPath();
+  ctx.moveTo(0, -sr);
+  ctx.lineTo(sr * 0.16, -sr * 0.25);
+  ctx.lineTo(sr, 0);
+  ctx.lineTo(sr * 0.16, sr * 0.25);
+  ctx.lineTo(0, sr);
+  ctx.lineTo(-sr * 0.16, sr * 0.25);
+  ctx.lineTo(-sr, 0);
+  ctx.lineTo(-sr * 0.16, -sr * 0.25);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = centerColor;
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.22);
+  ctx.lineTo(r * 0.22, 0);
+  ctx.lineTo(0, r * 0.22);
+  ctx.lineTo(-r * 0.22, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 /**
- * Generates a high-DPI 1080px-wide PNG print poster on Web using offscreen Canvas
- * (Swiss 3-Tier Adaptive Print Layout: single column <= 9 shows, Swiss Twin-Column
- * Directory >= 10 shows so all 14–30 events print cleanly with zero truncation/omission).
+ * Generates a 1080px-wide 「空織 · Soraori」collectible annual poster PNG:
+ * - Single-column month-grouped chronological setlist (01-12)
+ * - ZERO FG-2026-JP-014, ZERO flight/sightseeing accounting disclaimers
+ * - Silver Chime vertical thread ONLY for true consecutive runs (<= 3 days)
+ * - Brushed-silver 8-point Pilgrimage Medallion (✦ 26)
  */
 export async function exportYearReviewPoster(
   summary: YearReviewSummary,
@@ -61,21 +124,39 @@ export async function exportYearReviewPoster(
 
   try {
     const isDark = theme === 'dark';
+    const fontDisplay = '"Sora_300Light", "Sora", "Zen Kaku Gothic New", "PingFang SC", sans-serif';
+    const fontSans = '"Manrope_500Medium", "Manrope", "Zen Kaku Gothic New", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+    const fontBold = '"Manrope_600SemiBold", "Manrope", "Zen Kaku Gothic New", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+    const fontMono = '"IBMPlexMono_400Regular", "IBM Plex Mono", ui-monospace, monospace';
+
+    // Group chronologically (ASC) by month
+    const asc = [...summary.chronicleEvents].sort((a, b) =>
+      a.date.localeCompare(b.date)
+    );
+    const monthGroups: { month: number; isPeak: boolean; items: typeof asc }[] = [];
+    for (const item of asc) {
+      let g = monthGroups[monthGroups.length - 1];
+      if (!g || g.month !== item.month) {
+        g = {
+          month: item.month,
+          isPeak:
+            summary.peakMonthCount >= 2 &&
+            summary.peakMonths.includes(item.month) &&
+            summary.peakMonths.length === 1,
+          items: [],
+        };
+        monthGroups.push(g);
+      }
+      g.items.push(item);
+    }
+
     const W = 1080;
-    const padX = 76;
-    const cardPad = 64;
-    const innerW = W - padX * 2 - cardPad * 2;
-    const manifestRows = summary.chronicleEvents;
-    const useTwinCol = manifestRows.length >= 10;
-
-    const twinRowCount = Math.ceil(manifestRows.length / 2);
-    const twinCellH = 104;
-    const singleRowH = 60;
-    const manifestH = useTwinCol
-      ? Math.max(120, twinRowCount * twinCellH)
-      : Math.max(80, manifestRows.length * singleRowH);
-
-    const H = Math.min(4096, 800 + manifestH + 170);
+    const padX = 88;
+    const rowH = 48;
+    const groupGap = 24;
+    const listH =
+      monthGroups.reduce((sum, g) => sum + g.items.length * rowH + groupGap, 0) + 24;
+    const H = Math.min(2600, Math.max(1520, 460 + listH + 220));
 
     const canvas = document.createElement('canvas');
     canvas.width = W;
@@ -83,135 +164,113 @@ export async function exportYearReviewPoster(
     const ctx = canvas.getContext('2d');
     if (!ctx) return 'failed';
 
-    const fontStack =
-      '-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Hiragino Sans", sans-serif';
-
-    ctx.fillStyle = '#F1F3F6';
+    // Base clear-sky / twilight gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, W * 0.4, H);
+    if (isDark) {
+      bgGrad.addColorStop(0, '#141B2D');
+      bgGrad.addColorStop(0.55, '#1D253E');
+      bgGrad.addColorStop(1, '#222947');
+    } else {
+      bgGrad.addColorStop(0, '#F8FBFF');
+      bgGrad.addColorStop(0.55, '#E8F2FC');
+      bgGrad.addColorStop(1, '#EDF1FA');
+    }
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    const cardX = padX;
-    const cardY = 60;
-    const cardW = W - padX * 2;
-    const cardH = H - 120;
-
-    ctx.save();
-    if (!isDark) {
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.10)';
-      ctx.shadowBlur = 42;
-      ctx.shadowOffsetY = 16;
-    }
-    const bgGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+    // Subtle upper-left sky / sun flare
+    const flare = ctx.createRadialGradient(120, 40, 20, 120, 40, 560);
     if (isDark) {
-      bgGrad.addColorStop(0, '#10141F');
-      bgGrad.addColorStop(0.55, '#1B2336');
-      bgGrad.addColorStop(1, '#131824');
+      flare.addColorStop(0, 'rgba(155, 198, 245, 0.20)');
+      flare.addColorStop(1, 'rgba(20, 27, 45, 0)');
     } else {
-      bgGrad.addColorStop(0, '#FAFBFD');
-      bgGrad.addColorStop(1, '#ECEFF4');
+      flare.addColorStop(0, 'rgba(255, 250, 236, 0.85)');
+      flare.addColorStop(1, 'rgba(248, 251, 255, 0)');
     }
-    roundRectPath(ctx, cardX, cardY, cardW, cardH, 52);
-    ctx.fillStyle = bgGrad;
-    ctx.fill();
-    ctx.restore();
+    ctx.fillStyle = flare;
+    ctx.fillRect(0, 0, W, 620);
 
-    if (isDark) {
-      ctx.save();
-      roundRectPath(ctx, cardX, cardY, cardW, cardH, 52);
-      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-    }
+    // Brushed-silver filigree inner frame + corner 8-point stars
+    const frameColor = isDark ? 'rgba(206, 222, 245, 0.24)' : 'rgba(116, 142, 178, 0.28)';
+    roundRectPath(ctx, 32, 32, W - 64, H - 64, 34);
+    ctx.strokeStyle = frameColor;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
 
-    const leftX = cardX + cardPad;
-    const rightX = cardX + cardW - cardPad;
-    let curY = cardY + cardPad;
+    const cornerColor = isDark ? '#C8D8EE' : '#8BA1BA';
+    drawEightPointStar(ctx, 56, 56, 9, cornerColor, '#D6A54B');
+    drawEightPointStar(ctx, W - 56, 56, 9, cornerColor, '#D6A54B');
+    drawEightPointStar(ctx, 56, H - 56, 9, cornerColor, '#D6A54B');
+    drawEightPointStar(ctx, W - 56, H - 56, 9, cornerColor, '#D6A54B');
 
-    // 1. Masthead
-    ctx.font = `700 22px ${fontStack}`;
-    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.52)' : '#666D7C';
+    const ink = isDark ? '#F2F7FF' : '#1D292F';
+    const sub = isDark ? 'rgba(220, 232, 248, 0.72)' : '#4F606B';
+    const muted = isDark ? 'rgba(184, 198, 216, 0.56)' : '#7D8E9C';
+    const rule = isDark ? 'rgba(206, 222, 245, 0.14)' : 'rgba(116, 142, 178, 0.20)';
+    const peakColor = isDark ? '#A496FF' : '#5F4E94';
+    const threadColor = isDark ? 'rgba(164, 150, 255, 0.52)' : 'rgba(95, 78, 148, 0.42)';
+
+    // Masthead
+    let curY = 124;
     ctx.textAlign = 'left';
-    ctx.fillText(summary.scope === 'all' ? '巡礼总录' : '年度巡礼年报', leftX, curY + 20);
-    ctx.textAlign = 'right';
-    ctx.fillText(summary.archiveCode, rightX, curY + 20);
+    ctx.font = `500 22px ${fontMono}`;
+    ctx.fillStyle = muted;
+    ctx.fillText(
+      summary.scope === 'all' ? '巡礼年报' : `${summary.scope} 巡礼年报`,
+      padX,
+      curY
+    );
 
-    curY += 62;
-
-    // 2. Year + Stats (left) and Mini Japan Map (right)
-    const mapSize = 264;
-    const mapBoxX = rightX - mapSize;
-    const mapBoxY = curY;
-
-    ctx.textAlign = 'left';
-    ctx.font = `800 108px ${fontStack}`;
-    ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
+    curY += 132;
+    ctx.font = `300 144px ${fontDisplay}`;
+    ctx.fillStyle = ink;
     ctx.fillText(
       summary.scope === 'all' ? '全部' : String(summary.scope),
-      leftX,
-      curY + 92
+      padX - 4,
+      curY
     );
 
-    ctx.font = `600 28px ${fontStack}`;
-    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.74)' : '#575D6B';
-    ctx.fillText(summary.archetypeTitle, leftX, curY + 138);
+    curY += 48;
+    ctx.font = `500 34px ${fontSans}`;
+    ctx.fillStyle = sub;
+    ctx.fillText(isDark ? '星夜巡礼' : '晴空巡礼', padX, curY);
 
-    ctx.font = `700 30px ${fontStack}`;
-    ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
+    curY += 40;
+    ctx.font = `400 24px ${fontMono}`;
+    ctx.fillStyle = muted;
     ctx.fillText(
-      `${summary.totalEvents} 场现场 · ${summary.uniqueCities} 城 · ${summary.tripCount} 趟`,
-      leftX,
-      curY + 196
+      `${summary.totalEvents} 场现场 · ${summary.cityBreakdown.length} 座城`,
+      padX,
+      curY
     );
 
-    const subMetrics: string[] = [];
-    if (summary.distanceScope === 'cross_city') {
-      subMetrics.push(`约 ${summary.totalDistanceKm.toLocaleString('en-US')} km`);
-    }
-    if (summary.overseasCityCount > 0) {
-      subMetrics.push(`含海外 ${summary.overseasCityCount} 城`);
-    } else {
-      subMetrics.push(`${summary.regionsCoveredCount}/7 大区`);
-    }
-    ctx.font = `500 24px ${fontStack}`;
-    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.68)' : '#575D6B';
-    ctx.fillText(subMetrics.join(' · '), leftX, curY + 236);
-
-    // Mini Japan map well
-    roundRectPath(ctx, mapBoxX, mapBoxY, mapSize, mapSize, 32);
-    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.06)' : '#E5E9F1';
-    ctx.fill();
-
+    // Floating Japan Archipelago Star Map (top-right, ZERO gray box!)
     if (typeof Path2D !== 'undefined') {
       ctx.save();
-      const mapPad = 14;
-      const scale = (mapSize - mapPad * 2) / 340;
-      ctx.translate(mapBoxX + mapPad, mapBoxY + mapPad);
-      ctx.scale(scale, scale);
+      const mapSize = 290;
+      const mapScale = mapSize / 260;
+      ctx.translate(W - padX - mapSize + 10, 96);
+      ctx.scale(mapScale, mapScale);
+      ctx.translate(-48, -16);
 
-      const islandFill = isDark ? 'rgba(255,255,255,0.14)' : '#FFFFFF';
-      const islandStroke = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(18,20,27,0.10)';
-      const islandKeys: (keyof typeof JAPAN_ISLAND_PATHS)[] = [
-        'hokkaido', 'honshu', 'shikoku', 'kyushu', 'okinawa',
-      ];
-      for (const ik of islandKeys) {
+      const mFill = isDark ? 'rgba(208, 224, 246, 0.08)' : 'rgba(123, 176, 236, 0.14)';
+      const mStroke = isDark ? 'rgba(208, 224, 246, 0.36)' : 'rgba(79, 96, 107, 0.28)';
+      for (const ik of ['hokkaido', 'honshu', 'shikoku', 'kyushu'] as const) {
         const p = new Path2D(JAPAN_ISLAND_PATHS[ik]);
-        ctx.fillStyle = islandFill;
+        ctx.fillStyle = mFill;
         ctx.fill(p);
-        ctx.strokeStyle = islandStroke;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = mStroke;
+        ctx.lineWidth = 1.2;
         ctx.stroke(p);
       }
-      ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(18,20,27,0.12)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke(new Path2D(OKINAWA_BRACKET_PATH));
 
       const mapData = aggregateMapData(
         mapEvents ?? summary.manifestEvents,
         'attended'
       );
-      ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.34)' : 'rgba(18,20,27,0.28)';
-      ctx.lineWidth = 2.2;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = isDark ? 'rgba(184,198,216,0.42)' : 'rgba(95,78,148,0.34)';
+      ctx.lineWidth = 1.2;
       for (const arc of mapData.tripArcs) {
         ctx.stroke(new Path2D(arc.pathD));
       }
@@ -219,180 +278,182 @@ export async function exportYearReviewPoster(
 
       for (const pin of mapData.mappedPins) {
         const g = pin.geo!;
-        const r = Math.min(9.5, 6.2 + (pin.totalCount - 1) * 1.1);
+        const pr = Math.min(7, 4.4 + (pin.totalCount - 1) * 0.55);
         ctx.beginPath();
-        ctx.arc(g.x, g.y, r + 5.5, 0, Math.PI * 2);
-        ctx.fillStyle = isDark ? 'rgba(224,87,73,0.24)' : 'rgba(196,67,54,0.18)';
+        ctx.arc(g.x, g.y, pr * 2.1, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? 'rgba(164,150,255,0.26)' : 'rgba(95,78,148,0.16)';
         ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = isDark ? '#E05749' : '#C44336';
-        ctx.fill();
-        ctx.strokeStyle = isDark ? '#181E2E' : '#FFFFFF';
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
+        drawEightPointStar(ctx, g.x, g.y, pr * 1.2, peakColor, '#D6A54B');
       }
       ctx.restore();
     }
 
-    curY += mapSize + 52;
+    // Diamond Hairline Divider
+    curY += 56;
+    ctx.strokeStyle = rule;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(padX, curY);
+    ctx.lineTo(W / 2 - 18, curY);
+    ctx.moveTo(W / 2 + 18, curY);
+    ctx.lineTo(W - padX, curY);
+    ctx.stroke();
 
-    // 3. 12-Month Rhythm Strip
-    const barGap = innerW / 12;
-    const baseLineY = curY + 66;
-    const isSolePeak =
-      summary.peakMonthCount >= 2 && summary.peakMonths.length === 1;
-    for (let i = 0; i < 12; i += 1) {
-      const ms = summary.monthlyStats[i];
-      const barW = 18;
-      const barH = ms.count === 0 ? 6 : Math.max(18, Math.round(ms.ratio * 60));
-      const bx = leftX + barGap * i + (barGap - barW) / 2;
-      const by = baseLineY - barH;
-      roundRectPath(ctx, bx, by, barW, barH, 9);
-      ctx.fillStyle =
-        ms.count === 0
-          ? isDark
-            ? 'rgba(255,255,255,0.14)'
-            : '#D8DDE6'
-          : isSolePeak && ms.isPeak
-            ? isDark
-              ? '#E05749'
-              : '#C44336'
-            : isDark
-              ? 'rgba(255,255,255,0.76)'
-              : '#3D5482';
-      ctx.fill();
+    ctx.save();
+    ctx.translate(W / 2, curY);
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeStyle = peakColor;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-6, -6, 12, 12);
+    ctx.restore();
 
-      ctx.font = `600 19px ${fontStack}`;
-      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.46)' : '#666D7C';
-      ctx.textAlign = 'center';
-      ctx.fillText(String(i + 1), bx + barW / 2, baseLineY + 26);
-    }
+    curY += 52;
 
-    curY = baseLineY + 68;
+    // Single-Column Month-Grouped Setlist
+    for (let gi = 0; gi < monthGroups.length; gi += 1) {
+      const grp = monthGroups[gi];
+      const monthLabel = String(grp.month).padStart(2, '0');
 
-    // 4. Full Chronological Directory (Single vs Swiss Twin-Column)
-    if (useTwinCol) {
-      const colGap = 40;
-      const colW = (innerW - colGap) / 2;
-      manifestRows.forEach((item, idx) => {
-        const col = idx < twinRowCount ? 0 : 1;
-        const row = col === 0 ? idx : idx - twinRowCount;
-        const x = leftX + col * (colW + colGap);
-        const y = curY + row * twinCellH;
-        const pt = formatPosterTitle(item.event.title);
+      ctx.textAlign = 'left';
+      ctx.font = grp.isPeak ? `600 28px ${fontDisplay}` : `300 28px ${fontDisplay}`;
+      ctx.fillStyle = grp.isPeak ? peakColor : muted;
+      ctx.fillText(monthLabel, padX, curY + 6);
 
-        ctx.textAlign = 'left';
-        ctx.font = `600 19px ${fontStack}`;
-        ctx.fillStyle = isDark ? 'rgba(255,255,255,0.52)' : '#666D7C';
-        const metaLine = [
-          item.monthDay,
-          pt.badge &&
-          (pt.badge.includes(item.cityLabel) ||
-            pt.badge.includes(item.cityLabel.replace('东', '東')))
-            ? null
-            : item.cityLabel,
-          pt.badge,
-        ]
-          .filter(Boolean)
-          .join(' · ');
-        ctx.fillText(metaLine, x, y + 20);
+      if (grp.isPeak) {
+        drawEightPointStar(ctx, padX + 48, curY - 4, 8, peakColor, '#D6A54B');
+      }
 
-        ctx.font = `700 22px ${fontStack}`;
-        ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
-        ctx.fillText(fitText(ctx, pt.line1, colW), x, y + 50);
-
-        if (pt.line2) {
-          ctx.font = `500 19px ${fontStack}`;
-          ctx.fillStyle = isDark ? 'rgba(255,255,255,0.72)' : '#575D6B';
-          ctx.fillText(fitText(ctx, pt.line2, colW), x, y + 78);
+      // Vertical Silver Chime thread ONLY for consecutive runs (<= 3 days)
+      const inRun = new Set<number>();
+      for (let i = 1; i < grp.items.length; i += 1) {
+        if (dayDiffUtc(grp.items[i - 1].date, grp.items[i].date) <= 3) {
+          inRun.add(i - 1);
+          inRun.add(i);
         }
-      });
-      curY += twinRowCount * twinCellH;
-    } else {
-      for (const item of manifestRows) {
-        const pt = formatPosterTitle(item.event.title);
-        ctx.textAlign = 'left';
-        ctx.font = `600 25px ${fontStack}`;
-        ctx.fillStyle = isDark ? 'rgba(255,255,255,0.62)' : '#666D7C';
-        ctx.fillText(item.monthDay, leftX, curY);
+      }
 
-        ctx.font = `600 27px ${fontStack}`;
-        ctx.fillStyle = isDark ? '#FFFFFF' : '#12141B';
-        const label = pt.badge ? `${pt.line1} · ${pt.badge}` : pt.line1;
-        ctx.fillText(fitText(ctx, label, innerW - 220), leftX + 104, curY);
+      const dayX = padX + 94;
+      const nodeX = dayX + 54;
+      const titleX = nodeX + 26;
+      const maxTitleW = W - padX - titleX - 90;
+
+      for (let i = 0; i < grp.items.length; i += 1) {
+        const it = grp.items[i];
+        const ry = curY + i * rowH;
+        const dd = it.monthDay.split('/')[1] ?? it.monthDay;
+
+        // Connected vertical line segment ONLY between consecutive <=3d items
+        if (
+          i > 0 &&
+          inRun.has(i) &&
+          inRun.has(i - 1) &&
+          dayDiffUtc(grp.items[i - 1].date, it.date) <= 3
+        ) {
+          ctx.strokeStyle = threadColor;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(nodeX, ry - rowH + 6);
+          ctx.lineTo(nodeX, ry - 4);
+          ctx.stroke();
+        }
+
+        ctx.textAlign = 'left';
+        ctx.font = `400 22px ${fontMono}`;
+        ctx.fillStyle = muted;
+        ctx.fillText(dd, dayX, ry + 5);
+
+        if (inRun.has(i)) {
+          ctx.save();
+          ctx.translate(nodeX, ry - 2);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = peakColor;
+          ctx.fillRect(-4.5, -4.5, 9, 9);
+          ctx.restore();
+        }
+
+        ctx.font = `500 25px ${fontBold}`;
+        ctx.fillStyle = ink;
+        const displayTitle = formatPosterEntryTitle(it.event.title);
+        ctx.fillText(fitText(ctx, displayTitle, maxTitleW), titleX, ry + 6);
 
         ctx.textAlign = 'right';
-        ctx.font = `500 24px ${fontStack}`;
-        ctx.fillStyle = isDark ? 'rgba(255,255,255,0.68)' : '#575D6B';
-        ctx.fillText(item.cityLabel, rightX, curY);
+        ctx.font = `400 22px ${fontSans}`;
+        ctx.fillStyle = muted;
+        ctx.fillText(it.cityLabel, W - padX, ry + 5);
+      }
 
-        curY += singleRowH;
+      curY += grp.items.length * rowH;
+      if (gi < monthGroups.length - 1) {
+        curY += 6;
+        ctx.strokeStyle = rule;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(padX, curY);
+        ctx.lineTo(W - padX, curY);
+        ctx.stroke();
+        curY += groupGap + 12;
       }
     }
 
-    // 5. Perforated Divider
-    curY += 28;
-    ctx.save();
-    ctx.setLineDash([8, 10]);
-    ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.18)' : 'rgba(18,20,27,0.14)';
-    ctx.lineWidth = 2;
+    // Colophon Footer (ZERO flight/sightseeing accounting disclaimer!)
+    const footY = H - 148;
+    ctx.strokeStyle = rule;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(leftX, curY);
-    ctx.lineTo(rightX, curY);
+    ctx.moveTo(padX, footY);
+    ctx.lineTo(W - padX, footY);
     ctx.stroke();
-    ctx.restore();
 
-    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.08)' : '#F1F3F6';
-    ctx.beginPath();
-    ctx.arc(cardX, curY, isDark ? 12 : 18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cardX + cardW, curY, isDark ? 12 : 18, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 6. Footer + Cinnabar Seal
-    curY += 68;
     ctx.textAlign = 'left';
-    ctx.font = `600 26px ${fontStack}`;
-    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.88)' : '#12141B';
+    ctx.font = `600 26px ${fontBold}`;
+    ctx.fillStyle = ink;
     const topV = summary.topVenues[0];
     ctx.fillText(
-      topV
-        ? `年度圣地 · ${topV.venue}${topV.count >= 2 ? ` ×${topV.count}` : ''}`
-        : `主要城市 · ${summary.topCity ?? '日本'}`,
-      leftX,
-      curY
+      topV ? `代表会场 · ${topV.venue}` : `主要城市 · ${summary.topCity ?? '日本'}`,
+      padX,
+      footY + 56
     );
-    ctx.font = `500 21px ${fontStack}`;
-    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.48)' : '#666D7C';
-    const footBits = [`${summary.cadence.weekendPercent}% 周末`];
+    ctx.font = `400 21px ${fontMono}`;
+    ctx.fillStyle = muted;
+    const bits = [`周末场 ${summary.cadence.weekendPercent}%`];
     if (summary.longestStreak && summary.longestStreak.days >= 2) {
-      footBits.push(`连战 ${summary.longestStreak.days} 天`);
+      bits.push(`最长连战 ${summary.longestStreak.days} 天`);
     }
-    if (summary.flightCount > 0) footBits.push(`另录 ${summary.flightCount} 航班`);
-    if (summary.sightseeingCount > 0) footBits.push(`${summary.sightseeingCount} 观光`);
-    ctx.fillText(footBits.join(' · '), leftX, curY + 36);
+    ctx.fillText(bits.join(' · '), padX, footY + 92);
 
-    ctx.save();
-    ctx.translate(rightX - 42, curY + 6);
-    ctx.rotate((-8 * Math.PI) / 180);
+    // Sterling-Silver 8-Point Pilgrimage Medallion
+    const mx = W - padX - 48;
+    const my = footY + 66;
+    ctx.strokeStyle = isDark ? 'rgba(206,222,245,0.48)' : 'rgba(95,78,148,0.36)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, 44, 0, Math.PI * 2);
-    ctx.fillStyle = isDark ? '#D94E40' : '#C44336';
+    ctx.arc(mx, my, 46, 0, Math.PI * 2);
+    ctx.stroke();
+    drawEightPointStar(
+      ctx,
+      mx,
+      my,
+      38,
+      isDark ? 'rgba(164,150,255,0.28)' : 'rgba(95,78,148,0.16)',
+      'transparent'
+    );
+    ctx.beginPath();
+    ctx.arc(mx, my, 18, 0, Math.PI * 2);
+    ctx.fillStyle = isDark ? '#1B2438' : '#F4F8FD';
     ctx.fill();
-    ctx.font = `700 42px ${fontStack}`;
-    ctx.fillStyle = '#FFF9F7';
+    ctx.strokeStyle = peakColor;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('済', 0, 2);
-    ctx.restore();
+    ctx.font = `300 20px ${fontDisplay}`;
+    ctx.fillStyle = ink;
+    const yy = summary.scope === 'all' ? 'ALL' : String(summary.scope).slice(-2);
+    ctx.fillText(yy, mx, my + 7);
 
     const dataUrl = canvas.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `flashguide-${summary.scope === 'all' ? 'all' : summary.scope}-poster.png`;
+    a.download = `flashguide-${summary.scope === 'all' ? 'all' : summary.scope}-soraori.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

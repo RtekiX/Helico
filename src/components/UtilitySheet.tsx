@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,11 +13,13 @@ import {
   AppButton,
   AppIcon,
   GlassIconButton,
-  GlassSurface,
   LuminousPressable,
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
+  SoraCard,
+  soraAccent,
+  soraCanvas,
+  soraFonts,
+  soraInk,
+  soraSemantics,
   radii,
   spacing,
   webInputReset,
@@ -24,6 +27,7 @@ import {
 import { copyText } from '../utils/clipboard';
 import { confirmAction } from '../utils/confirm';
 import * as haptics from '../utils/haptics';
+import { DesignSpecimenSheet } from './DesignSpecimenSheet';
 import { BottomSheet } from './motion/BottomSheet';
 import { FadeSlideIn } from './motion/FadeSlideIn';
 
@@ -71,6 +75,7 @@ export function UtilitySheet({
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
+  const [specimenOpen, setSpecimenOpen] = useState(false);
 
   useEffect(() => {
     if (!visible) {
@@ -78,6 +83,7 @@ export function UtilitySheet({
       setImportOpen(false);
       setImportText('');
       setImportError('');
+      setSpecimenOpen(false);
     }
   }, [visible]);
 
@@ -137,238 +143,261 @@ export function UtilitySheet({
   };
 
   return (
-    <BottomSheet
-      visible={visible}
-      onClose={onClose}
-      surface="frosted"
-      keyboardAware
-      maxHeight="86%"
-    >
-      <View style={styles.topBar}>
-        <Text style={styles.title}>数据与管理</Text>
-        <GlassIconButton
-          variant="tonal"
-          size={34}
-          iconSize={16}
-          icon="close"
-          iconColor={mineralInk.secondary}
-          accessibilityLabel="关闭"
-          onPress={onClose}
-        />
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 22) + 8 },
-        ]}
+    <>
+      <BottomSheet
+        visible={visible}
+        onClose={onClose}
+        surface="solid"
+        keyboardAware
+        maxHeight="86%"
       >
-        <GlassSurface variant="card" radius={18}>
-          {onOpenBulkImport ? (
-            <>
+        <View style={styles.topBar}>
+          <Text style={styles.title}>数据与管理</Text>
+          <GlassIconButton
+            variant="tonal"
+            size={34}
+            iconSize={16}
+            icon="close"
+            iconColor={soraInk.cedarSlate}
+            accessibilityLabel="关闭"
+            onPress={onClose}
+          />
+        </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 22) + 12 },
+          ]}
+        >
+          <SoraCard tone="paper" radius={18}>
+            {onOpenBulkImport ? (
+              <>
+                <LuminousPressable
+                  scaleTo={0.985}
+                  haptic="selection"
+                  onPress={() => {
+                    onClose();
+                    onOpenBulkImport();
+                  }}
+                  contentStyle={styles.actionRow}
+                >
+                  <AppIcon
+                    name="sparkle"
+                    size={18}
+                    color={soraAccent.irisPrimary}
+                    active
+                  />
+                  <View style={styles.rowTextCol}>
+                    <Text style={styles.rowTitle}>批量文本导入</Text>
+                    <Text style={styles.rowSub}>
+                      粘贴多条演出、航班与观光一键解析
+                    </Text>
+                  </View>
+                  <AppIcon
+                    name="chevron-right"
+                    size={14}
+                    color={soraInk.cedarMist}
+                  />
+                </LuminousPressable>
+                <View style={styles.divider} />
+              </>
+            ) : null}
+
+            <LuminousPressable
+              scaleTo={0.985}
+              disabled={events.length === 0}
+              onPress={handleExport}
+              contentStyle={[
+                styles.actionRow,
+                events.length === 0 && styles.disabledRow,
+              ]}
+            >
+              <AppIcon name="copy" size={18} color={soraInk.cedarInk} />
+              <View style={styles.rowTextCol}>
+                <Text style={styles.rowTitle}>备份数据</Text>
+                <Text style={styles.rowSub}>
+                  {events.length === 0
+                    ? '暂无可备份的记录'
+                    : `复制 ${events.length} 条记录的 JSON`}
+                </Text>
+              </View>
+              <AppIcon
+                name="chevron-right"
+                size={14}
+                color={soraInk.cedarMist}
+              />
+            </LuminousPressable>
+
+            <View style={styles.divider} />
+
+            <LuminousPressable
+              scaleTo={0.985}
+              haptic="selection"
+              onPress={() => {
+                setImportOpen((prev) => !prev);
+                setImportError('');
+              }}
+              contentStyle={styles.actionRow}
+            >
+              <AppIcon name="download" size={18} color={soraInk.cedarInk} />
+              <View style={styles.rowTextCol}>
+                <Text style={styles.rowTitle}>恢复备份</Text>
+                <Text style={styles.rowSub}>粘贴 JSON 导入本地记录</Text>
+              </View>
+              <AppIcon
+                name={importOpen ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={soraInk.cedarMist}
+              />
+            </LuminousPressable>
+          </SoraCard>
+
+          {exportPreview ? (
+            <FadeSlideIn distance={4} style={styles.box}>
+              <Text style={styles.boxLabel}>已生成备份（可长按全选）</Text>
+              <TextInput
+                value={exportPreview}
+                multiline
+                editable={false}
+                selectTextOnFocus
+                style={styles.jsonBox}
+              />
+            </FadeSlideIn>
+          ) : null}
+
+          {importOpen ? (
+            <FadeSlideIn distance={4} style={styles.box}>
+              <TextInput
+                value={importText}
+                onChangeText={(v) => {
+                  setImportText(v);
+                  if (importError) setImportError('');
+                }}
+                placeholder="在此粘贴备份 JSON 内容"
+                placeholderTextColor={soraInk.placeholder}
+                multiline
+                textAlignVertical="top"
+                style={styles.jsonInput}
+              />
+              {importError ? (
+                <Text style={styles.errorText}>{importError}</Text>
+              ) : null}
+              <AppButton
+                variant="primary"
+                size="md"
+                fullWidth
+                disabled={!importText.trim()}
+                label="导入并覆盖"
+                onPress={handleImport}
+              />
+            </FadeSlideIn>
+          ) : null}
+
+          <SoraCard tone="paper" radius={18}>
+            {hasSampleData ? (
               <LuminousPressable
                 scaleTo={0.985}
-                haptic="selection"
+                onPress={handleClearSamples}
+                contentStyle={styles.actionRow}
+              >
+                <AppIcon
+                  name="trash"
+                  size={18}
+                  color={soraSemantics.crimson.ink}
+                />
+                <View style={styles.rowTextCol}>
+                  <Text
+                    style={[
+                      styles.rowTitle,
+                      { color: soraSemantics.crimson.ink },
+                    ]}
+                  >
+                    清空示例数据
+                  </Text>
+                  <Text style={styles.rowSub}>
+                    仅移除自带示例，保留个人记录
+                  </Text>
+                </View>
+              </LuminousPressable>
+            ) : onLoadReal2026 ? (
+              <LuminousPressable
+                scaleTo={0.985}
                 onPress={() => {
-                  onClose();
-                  onOpenBulkImport();
+                  confirmAction({
+                    title: '重置为真实远征（2026–2027）？',
+                    message:
+                      '将载入 2026 全年 14 场演出、2 趟航班、1 次观光，及 2027-02-03 羽田下一站（共 18 条）。',
+                    confirmLabel: '重置载入',
+                    destructive: true,
+                    onConfirm: () => {
+                      onLoadReal2026();
+                      haptics.notifySuccess();
+                      onShowToast('已载入真实远征（2026–2027 · 18 条）');
+                      onClose();
+                    },
+                  });
                 }}
+                contentStyle={styles.actionRow}
+              >
+                <AppIcon
+                  name="refresh"
+                  size={18}
+                  color={soraAccent.irisPrimary}
+                />
+                <View style={styles.rowTextCol}>
+                  <Text style={styles.rowTitle}>载入真实远征（2026–2027）</Text>
+                  <Text style={styles.rowSub}>
+                    2026 足迹 17 条 · 2027 下一站 1 条
+                  </Text>
+                </View>
+              </LuminousPressable>
+            ) : (
+              <LuminousPressable
+                scaleTo={0.985}
+                onPress={handleRestoreSamples}
                 contentStyle={styles.actionRow}
               >
                 <AppIcon
                   name="sparkle"
                   size={18}
-                  color={mineralGlaze.indigoInk}
+                  color={soraAccent.irisPrimary}
                   active
                 />
                 <View style={styles.rowTextCol}>
-                  <Text style={styles.rowTitle}>批量文本导入</Text>
+                  <Text style={styles.rowTitle}>载入示例行程</Text>
                   <Text style={styles.rowSub}>
-                    粘贴多条演出、航班与观光一键解析
+                    快速体验完整日程与足迹样式
                   </Text>
                 </View>
-                <AppIcon
-                  name="chevron-right"
-                  size={14}
-                  color={mineralInk.tertiary}
-                />
               </LuminousPressable>
-              <View style={styles.divider} />
-            </>
-          ) : null}
+            )}
+          </SoraCard>
 
-          <LuminousPressable
-            scaleTo={0.985}
-            disabled={events.length === 0}
-            onPress={handleExport}
-            contentStyle={[
-              styles.actionRow,
-              events.length === 0 && styles.disabledRow,
-            ]}
-          >
-            <AppIcon name="copy" size={18} color={mineralInk.primary} />
-            <View style={styles.rowTextCol}>
-              <Text style={styles.rowTitle}>备份数据</Text>
-              <Text style={styles.rowSub}>
-                {events.length === 0
-                  ? '暂无可备份的记录'
-                  : `复制 ${events.length} 条记录的 JSON`}
-              </Text>
-            </View>
-            <AppIcon
-              name="chevron-right"
-              size={14}
-              color={mineralInk.tertiary}
-            />
-          </LuminousPressable>
-
-          <View style={styles.divider} />
-
-          <LuminousPressable
-            scaleTo={0.985}
-            haptic="selection"
-            onPress={() => {
-              setImportOpen((prev) => !prev);
-              setImportError('');
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="长按查看空織设计规范标本"
+            delayLongPress={450}
+            onLongPress={() => {
+              haptics.selection();
+              setSpecimenOpen(true);
             }}
-            contentStyle={styles.actionRow}
+            style={styles.versionFoot}
           >
-            <AppIcon name="download" size={18} color={mineralInk.primary} />
-            <View style={styles.rowTextCol}>
-              <Text style={styles.rowTitle}>恢复备份</Text>
-              <Text style={styles.rowSub}>粘贴 JSON 导入本地记录</Text>
-            </View>
-            <AppIcon
-              name={importOpen ? 'chevron-up' : 'chevron-down'}
-              size={14}
-              color={mineralInk.tertiary}
-            />
-          </LuminousPressable>
-        </GlassSurface>
+            <Text style={styles.versionText}>
+              FlashGuide · 空織 v3.0.0
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </BottomSheet>
 
-        {exportPreview ? (
-          <FadeSlideIn distance={4} style={styles.box}>
-            <Text style={styles.boxLabel}>已生成备份（可长按全选）</Text>
-            <TextInput
-              value={exportPreview}
-              multiline
-              editable={false}
-              selectTextOnFocus
-              style={styles.jsonBox}
-            />
-          </FadeSlideIn>
-        ) : null}
-
-        {importOpen ? (
-          <FadeSlideIn distance={4} style={styles.box}>
-            <TextInput
-              value={importText}
-              onChangeText={(v) => {
-                setImportText(v);
-                if (importError) setImportError('');
-              }}
-              placeholder="在此粘贴备份 JSON 内容"
-              placeholderTextColor={mineralInk.placeholder}
-              multiline
-              textAlignVertical="top"
-              style={styles.jsonInput}
-            />
-            {importError ? (
-              <Text style={styles.errorText}>{importError}</Text>
-            ) : null}
-            <AppButton
-              variant="primary"
-              size="md"
-              fullWidth
-              disabled={!importText.trim()}
-              label="导入并覆盖"
-              onPress={handleImport}
-            />
-          </FadeSlideIn>
-        ) : null}
-
-        <GlassSurface variant="card" radius={18}>
-          {hasSampleData ? (
-            <LuminousPressable
-              scaleTo={0.985}
-              onPress={handleClearSamples}
-              contentStyle={styles.actionRow}
-            >
-              <AppIcon
-                name="trash"
-                size={18}
-                color={mineralGlaze.cinnabar}
-              />
-              <View style={styles.rowTextCol}>
-                <Text
-                  style={[
-                    styles.rowTitle,
-                    { color: mineralGlaze.cinnabar },
-                  ]}
-                >
-                  清空示例数据
-                </Text>
-                <Text style={styles.rowSub}>
-                  仅移除自带示例，保留个人记录
-                </Text>
-              </View>
-            </LuminousPressable>
-          ) : onLoadReal2026 ? (
-            <LuminousPressable
-              scaleTo={0.985}
-              onPress={() => {
-                confirmAction({
-                  title: '重置为 2026 真实远征（17 条）？',
-                  message: '将替换为 2026 全年 14 场演出 + 2 趟航班 + 1 次观光。',
-                  confirmLabel: '重置载入',
-                  destructive: true,
-                  onConfirm: () => {
-                    onLoadReal2026();
-                    haptics.notifySuccess();
-                    onShowToast('已载入 2026 真实远征（17 条）');
-                    onClose();
-                  },
-                });
-              }}
-              contentStyle={styles.actionRow}
-            >
-              <AppIcon
-                name="refresh"
-                size={18}
-                color={mineralInk.primary}
-              />
-              <View style={styles.rowTextCol}>
-                <Text style={styles.rowTitle}>载入 2026 真实远征</Text>
-                <Text style={styles.rowSub}>
-                  14 场现场 · 2 趟航班 · 1 次奈良观光
-                </Text>
-              </View>
-            </LuminousPressable>
-          ) : (
-            <LuminousPressable
-              scaleTo={0.985}
-              onPress={handleRestoreSamples}
-              contentStyle={styles.actionRow}
-            >
-              <AppIcon
-                name="sparkle"
-                size={18}
-                color={mineralInk.primary}
-                active
-              />
-              <View style={styles.rowTextCol}>
-                <Text style={styles.rowTitle}>载入示例行程</Text>
-                <Text style={styles.rowSub}>
-                  快速体验完整日程与足迹样式
-                </Text>
-              </View>
-            </LuminousPressable>
-          )}
-        </GlassSurface>
-      </ScrollView>
-    </BottomSheet>
+      <DesignSpecimenSheet
+        visible={specimenOpen}
+        onClose={() => setSpecimenOpen(false)}
+      />
+    </>
   );
 }
 
@@ -382,9 +411,9 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   title: {
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 17,
-    fontWeight: '700',
-    color: mineralInk.primary,
+    color: soraInk.cedarInk,
     letterSpacing: -0.25,
   },
   scrollContent: {
@@ -406,54 +435,66 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   rowTitle: {
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 15,
-    fontWeight: '600',
-    color: mineralInk.primary,
+    color: soraInk.cedarInk,
   },
   rowSub: {
+    fontFamily: soraFonts.uiRegular,
     fontSize: 12,
-    color: mineralInk.tertiary,
+    color: soraInk.cedarMist,
     marginTop: 2,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: mineralInk.hairline,
+    backgroundColor: soraCanvas.silverHairline,
     marginLeft: 46,
     marginRight: 15,
   },
   box: {
-    backgroundColor: mineralCanvas.recessedOnSheet,
+    backgroundColor: soraCanvas.veilRecessed,
     borderRadius: radii.md,
     padding: 12,
     gap: 8,
   },
   boxLabel: {
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 12,
-    fontWeight: '600',
-    color: mineralInk.secondary,
+    color: soraInk.cedarSlate,
   },
   jsonBox: {
-    backgroundColor: mineralCanvas.surfacePure,
+    backgroundColor: soraCanvas.readingPaper,
     borderRadius: radii.sm,
     padding: 10,
+    fontFamily: soraFonts.monoRegular,
     fontSize: 11.5,
-    color: mineralInk.secondary,
+    color: soraInk.cedarSlate,
     maxHeight: 110,
     ...webInputReset,
   },
   jsonInput: {
-    backgroundColor: mineralCanvas.surfacePure,
+    backgroundColor: soraCanvas.readingPaper,
     borderRadius: radii.sm,
     padding: 10,
     minHeight: 88,
     maxHeight: 140,
+    fontFamily: soraFonts.monoRegular,
     fontSize: 12,
-    color: mineralInk.primary,
+    color: soraInk.cedarInk,
     ...webInputReset,
   },
   errorText: {
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 12,
-    fontWeight: '600',
-    color: mineralGlaze.cinnabar,
+    color: soraSemantics.crimson.ink,
+  },
+  versionFoot: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  versionText: {
+    fontFamily: soraFonts.monoRegular,
+    fontSize: 11,
+    color: soraInk.cedarMist,
   },
 });
