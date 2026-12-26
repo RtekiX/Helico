@@ -8,12 +8,18 @@
     "userInterfaceStyle": "light",
     "backgroundColor": "#F4F7FB",
     "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
       "backgroundColor": "#F4F7FB"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.flashguide.app",
+      "buildNumber": "1"
     },
     "android": {
+      "package": "com.flashguide.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#F4F7FB",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -29,7 +35,16 @@
     },
     "plugins": [
       "expo-font",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "FlashGuide 需要访问相册以选择活动封面与回忆照片。",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      "./plugins/withAndroidReleaseSigning"
     ]
   }
 }

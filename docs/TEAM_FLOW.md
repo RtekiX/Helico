@@ -1,7 +1,8 @@
 # FlashGuide 团队架构与交付规范（Team Flow v3）
 
 > 确立于 **`v2.0.0` 用户 9 图红框复盘**之后。目标：彻底打破内部回音室与“自嗨式打勾”，以真实竞品基准、多状态整屏实测与 6 道硬性否决闸门，守住顶级消费级产品的审美与体验底线。  
-> **v5.0 新增方法论与跨语言盲测规范**：详见 [SILENT_CRAFT_PLAYBOOK.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/SILENT_CRAFT_PLAYBOOK.md)（含零中文盲测员 `intl-blind-tester`、去文本分级标尺与反腐化验收流程）。
+> **v5.0 新增方法论与跨语言盲测规范**：详见 [SILENT_CRAFT_PLAYBOOK.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/SILENT_CRAFT_PLAYBOOK.md)（含零中文盲测员 `intl-blind-tester`、去文本分级标尺与反腐化验收流程）。  
+> **正式发版与签名 APK/AAB 流程**：详见 [RELEASE_SOP.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/RELEASE_SOP.md)。
 
 ---
 

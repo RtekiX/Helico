@@ -296,3 +296,25 @@
       2. 外链桥接卡在“去字化”与首用理解度之间补充极简语境提示、单手触达优化与去除顶栏/卡面双份操作感。
       3. 海报工坊底部列表渐隐遮罩、`390px` 滚动暗示与中/日混排城市汉字一致性（`横滨/横浜`、`东京/東京`）及 OSM 版权栏语言。
 - **回滚命令**：`git checkout -b rollback-v5.1.0 v5.1.0-open-geo` 或 `git revert HEAD`。
+
+---
+
+## `release/v1.0.0` — 建设正式 Release SOP 并交付首个正式签名 Android APK
+- **背景与目标**：在 `v5.2.0-browser-and-x` 基线上补齐可复用的工程化发布规范（Release SOP），替换默认 Expo 图标为「空織 · Soraori」全套品牌图标，并交付经过独立证书签名与二进制权限审计的 Android 正式直装 APK。
+- **Release SOP 与发布基础设施**：
+  - [RELEASE_SOP.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/RELEASE_SOP.md)（已在 [TEAM_FLOW.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/TEAM_FLOW.md) 建立交叉索引）：定义版本号/构建号规范、6 阶段发布流水线与门禁、本地 CNG 与 EAS 云端双轨构建、密钥管理铁律、Android 真机 8 项冒烟清单及 Forward-Fix 热修回滚规程。
+  - [withAndroidReleaseSigning.js](file:///c:/CIAPF/摸鱼/FlashGuide/plugins/withAndroidReleaseSigning.js)：幂等 Expo CNG Config Plugin，自动读取本机 `~/.gradle/gradle.properties` 中的 `FLASHGUIDE_UPLOAD_*` 属性进行正式签名，不影响 EAS 云端托管签名。（注：`@expo/agent-cli status` 仅因该本地构建期插件提示 `config-plugin`，无新增运行时原生依赖，Expo Go 扫码运行不受影响。）
+  - [eas.json](file:///c:/CIAPF/摸鱼/FlashGuide/eas.json)、[app.json](file:///c:/CIAPF/摸鱼/FlashGuide/app.json)、[package.json](file:///c:/CIAPF/摸鱼/FlashGuide/package.json)、[.gitignore](file:///c:/CIAPF/摸鱼/FlashGuide/.gitignore)：统一包名 `com.flashguide.app`（`version: "1.0.0"` / `versionCode: 1` / `buildNumber: "1"`）；`expo-image-picker` 显式关闭 `cameraPermission: false` 与 `microphonePermission: false`；补齐 `*.keystore`、`credentials.json`、`releases/*.apk`、`releases/*.aab`、`releases/*.sha256` 忽略防护；新增 `npm run release:check` 与 `npm run release:android:apk` 脚本。
+  - [release-check.mjs](file:///c:/CIAPF/摸鱼/FlashGuide/scripts/release-check.mjs)（12 项自动化预检）与 [build-android-apk.ps1](file:///c:/CIAPF/摸鱼/FlashGuide/scripts/build-android-apk.ps1)（Fail-Fast 密钥校验、纯 ASCII 临时目录 `C:\b` + `C:\cx` 规避 Windows 中文路径与 Ninja `MAX_PATH` 限制、`networkTimeout=120000`、环境变量代理透传、`apksigner` / `aapt2` 二进制审计、自动清理构建临时目录）。
+  - **「空織 · Soraori」全套品牌图标与启动图**（`assets/` 6 个 PNG）：4×4 超采样生成并按 `design-critic` 意见精修（`28px` 杉影墨外环、`18px` 冷银刻度、实形八芒鸢尾星、满出血 `icon.png` 主体占 ~`69%`、`android-icon-monochrome.png` 纯白实形加中央镂空星孔适配 Android 13+ Material You）。
+- **APK 构建与二进制审计结果**：
+  - **产物**：`releases/FlashGuide-v1.0.0-b1-android-release.apk`（**`40.96 MB`**，真机 ABI `arm64-v8a,armeabi-v7a`，附 `.sha256`）
+  - **SHA-256**：`2fe9e723c5cadc3610969539f9247e0221750611d3815b09a4dd787e37e5dec5`
+  - **Gradle**：`BUILD SUCCESSFUL in 2m 9s`（`430 actionable tasks: 430 executed`，`compileSdk 37` / `targetSdk 36` / `minSdk 24` / `NDK 27.1.12297006`）
+  - **`apksigner` 验签**：`Verifies`（APK Signature Scheme **v2**，RSA-2048，DN: `CN=FlashGuide, OU=Mobile, O=FlashGuide, L=Tokyo, ST=Tokyo, C=JP`，证书 SHA-256: `376d134e45669ec11b711c6668ffbab948cbde854446a3eadb937949c4ffa5dc`）
+  - **`aapt2` 权限审计**：`com.flashguide.app` `v1.0.0 (1)`；**零 `android.permission.CAMERA`**、**零 `android.permission.RECORD_AUDIO`**（仅 `INTERNET`、`VIBRATE`、`READ/WRITE_EXTERNAL_STORAGE (maxSdkVersion=32)`、`SYSTEM_ALERT_WINDOW` 标准模板残留及 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`）。
+- **质量门禁签收**：
+  - `npm run release:check`：**`12 passed, 0 failed`**；`test_v30_soraori.cjs`：**ALL PASS**。
+  - **`design-critic`**：**PASS**（R2 品牌图标与启动图包）。
+  - **`qa-engineer`**：**PASS**（密钥卫生、签名插件、预检/构建脚本、APK 签名与权限审计、SOP 文档 7/7 全绿；另记非阻断 P2：`SYSTEM_ALERT_WINDOW` 可在未来 Google Play 上架前移除、正则健壮性、补充 `*.jks`/`*.aab` 预检断言与实体真机 8 项冒烟）。
+- **回滚与热修**：Android 不支持低 `versionCode` 覆盖安装，后续修复请遵循 [RELEASE_SOP.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/RELEASE_SOP.md) 执行 Forward-Fix（`versionCode + 1`）；源码回溯：`git checkout -b rollback-v5.2.0 v5.2.0-browser-and-x`。
