@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -8,7 +9,8 @@ import {
   Text,
   View,
   ViewStyle,
-  } from 'react-native';
+} from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg,
@@ -16,8 +18,9 @@ import Svg,
   Circle,
   Defs,
   G,
-  LinearGradient as SvgLinearGradient,
   Path,
+  RadialGradient,
+  Rect,
   Stop,
   } from 'react-native-svg';
 import { EventItem } from '../types/event';
@@ -61,7 +64,28 @@ import {
 import * as haptics from '../utils/haptics';
 
 type ReviewMode = 'chronicle' | 'poster';
-type PosterTheme = 'light' | 'dark';
+
+const STARLIGHT_MICRO_STARS: readonly [number, number, number, number][] = [
+  [26, 42, 1.2, 0.34], [74, 24, 0.9, 0.22], [148, 58, 1.3, 0.30],
+  [212, 32, 0.9, 0.22], [296, 86, 1.4, 0.34], [332, 48, 0.9, 0.24],
+  [62, 140, 0.9, 0.18], [182, 112, 1.0, 0.22], [280, 168, 0.9, 0.20],
+  [34, 210, 1.0, 0.18], [318, 240, 1.1, 0.22], [92, 62, 0.8, 0.18],
+  [250, 40, 1.2, 0.26], [168, 84, 0.8, 0.16],
+];
+
+const STARLIGHT_LOWER_STARS: readonly [number, number, number, number][] = [
+  [0.16, 0.56, 0.9, 0.16], [0.88, 0.63, 1.0, 0.18],
+  [0.11, 0.76, 1.1, 0.18], [0.79, 0.83, 0.9, 0.16],
+  [0.32, 0.91, 1.0, 0.18], [0.91, 0.93, 0.8, 0.15],
+];
+
+const STARLIGHT_ARC_SPECS: readonly [number, number, number][] = [
+  [118, 0.12, 0.8],
+  [178, 0.085, 0.7],
+  [248, 0.06, 0.6],
+  [330, 0.04, 0.6],
+  [425, 0.03, 0.6],
+];
 
 interface YearReviewModalProps {
   visible: boolean;
@@ -115,9 +139,21 @@ function SoraMiniMap({
     () => computeDynamicMapViewBox(allGeoPins),
     [allGeoPins]
   );
-  const scaleFactor = useMemo(() => {
-    const w = Number(viewBox.split(' ')[2]) || 262;
-    return Math.max(1, w / 280);
+  const {
+    scaleFactor,
+    chinaRadialCx,
+    chinaRadialCy,
+    chinaRadialR,
+  } = useMemo(() => {
+    const [vx = 44, vy = 18, vw = 262, vh = 284] = viewBox
+      .split(' ')
+      .map(Number);
+    return {
+      scaleFactor: Math.max(1, vw / 280),
+      chinaRadialCx: vx + vw * 0.44,
+      chinaRadialCy: vy + vh * 0.54,
+      chinaRadialR: Math.min(vw * 0.42, vh * 0.48),
+    };
   }, [viewBox]);
 
   const hasOverseas = mapData.overseasPins.length > 0;
@@ -126,6 +162,7 @@ function SoraMiniMap({
     : onPaper
       ? 'soraChinaFadePaper'
       : 'soraChinaFadeSky';
+  const chinaStrokeGradId = `${chinaGradId}Stroke`;
   const islandFill = dark
     ? 'rgba(208, 224, 246, 0.12)'
     : onPaper
@@ -138,6 +175,8 @@ function SoraMiniMap({
     : onPaper
       ? 'rgba(79, 96, 107, 0.34)'
       : 'rgba(79, 96, 107, 0.26)';
+  const coastStrokeColor = dark ? '#D0E0F6' : '#4F606B';
+  const coastStrokeOpacity = dark ? 0.24 : onPaper ? 0.24 : 0.2;
   const coastStroke = dark
     ? 'rgba(208, 224, 246, 0.24)'
     : onPaper
@@ -178,31 +217,46 @@ function SoraMiniMap({
     >
       {hasOverseas ? (
         <Defs>
-          <SvgLinearGradient
+          <RadialGradient
             id={chinaGradId}
             gradientUnits="userSpaceOnUse"
-            x1="-310"
-            y1="60"
-            x2="-40"
-            y2="340"
+            cx={chinaRadialCx}
+            cy={chinaRadialCy}
+            r={chinaRadialR}
           >
-            <Stop offset="0%" stopColor={landStopColor} stopOpacity={0} />
             <Stop
-              offset="32%"
-              stopColor={landStopColor}
-              stopOpacity={landStopPeak * 0.28}
-            />
-            <Stop
-              offset="72%"
+              offset="0%"
               stopColor={landStopColor}
               stopOpacity={landStopPeak}
             />
             <Stop
-              offset="100%"
+              offset="58%"
               stopColor={landStopColor}
-              stopOpacity={landStopPeak}
+              stopOpacity={landStopPeak * 0.65}
             />
-          </SvgLinearGradient>
+            <Stop offset="95%" stopColor={landStopColor} stopOpacity={0} />
+            <Stop offset="100%" stopColor={landStopColor} stopOpacity={0} />
+          </RadialGradient>
+          <RadialGradient
+            id={chinaStrokeGradId}
+            gradientUnits="userSpaceOnUse"
+            cx={chinaRadialCx}
+            cy={chinaRadialCy}
+            r={chinaRadialR}
+          >
+            <Stop
+              offset="0%"
+              stopColor={coastStrokeColor}
+              stopOpacity={coastStrokeOpacity}
+            />
+            <Stop
+              offset="60%"
+              stopColor={coastStrokeColor}
+              stopOpacity={coastStrokeOpacity * 0.78}
+            />
+            <Stop offset="95%" stopColor={coastStrokeColor} stopOpacity={0} />
+            <Stop offset="100%" stopColor={coastStrokeColor} stopOpacity={0} />
+          </RadialGradient>
         </Defs>
       ) : null}
 
@@ -216,7 +270,7 @@ function SoraMiniMap({
           <Path
             d={EAST_ASIA_PATHS.chinaCoastLine}
             fill="none"
-            stroke={coastStroke}
+            stroke={`url(#${chinaStrokeGradId})`}
             strokeWidth={0.95 * scaleFactor}
             strokeLinecap="round"
           />
@@ -224,7 +278,8 @@ function SoraMiniMap({
             d={EAST_ASIA_PATHS.korea}
             fill={islandFill}
             stroke={islandStroke}
-            strokeWidth={0.95 * scaleFactor}
+            strokeOpacity={0.62}
+            strokeWidth={0.8 * scaleFactor}
           />
           <Path
             d={EAST_ASIA_PATHS.taiwan}
@@ -356,13 +411,17 @@ export function YearReviewModal({
     initialScope ?? availableYears[0] ?? fallbackYear
   );
   const [mode, setMode] = useState<ReviewMode>('chronicle');
-  const [posterTheme, setPosterTheme] = useState<PosterTheme>('dark');
+  const [selectedPhotoUri, setSelectedPhotoUri] = useState<string | null>(null);
+  const [customPhotoUri, setCustomPhotoUri] = useState<string | null>(null);
+  const [photoStripOpen, setPhotoStripOpen] = useState(false);
   const [yearPickerOpen, setYearPickerOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [exported, setExported] = useState(false);
+  const [posterSize, setPosterSize] = useState({ width: 0, height: 0 });
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const posterCaptureRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const wasVisibleRef = useRef(false);
 
   useEffect(() => {
@@ -376,6 +435,7 @@ export function YearReviewModal({
           : availableYears[0] ?? fallbackYear;
       setScope(nextScope);
       setMode('chronicle');
+      setPhotoStripOpen(false);
       setYearPickerOpen(false);
       setCopied(false);
     }
@@ -398,6 +458,43 @@ export function YearReviewModal({
     if (scope === 'all') return nonFlight;
     return nonFlight.filter((e) => e.date.startsWith(`${scope}-`));
   }, [attendedEvents, scope]);
+
+  const availableCoverPhotos = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { id: string; uri: string; title: string }[] = [];
+    const pushIf = (ev: EventItem) => {
+      if (!ev.photoUri || seen.has(ev.photoUri)) return;
+      seen.add(ev.photoUri);
+      list.push({ id: ev.id, uri: ev.photoUri, title: ev.title });
+    };
+    const scopedSorted = [...mapScopedEvents].sort((a, b) =>
+      b.date.localeCompare(a.date)
+    );
+    const allSorted = [...attendedEvents].sort((a, b) =>
+      b.date.localeCompare(a.date)
+    );
+    scopedSorted.forEach(pushIf);
+    allSorted.forEach(pushIf);
+    return list;
+  }, [attendedEvents, mapScopedEvents]);
+
+  const handlePickPosterPhoto = async () => {
+    haptics.selection();
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.85,
+      });
+      if (!res.canceled && res.assets[0]?.uri) {
+        setCustomPhotoUri(res.assets[0].uri);
+        setSelectedPhotoUri(res.assets[0].uri);
+      }
+    } catch {
+      onShowToast?.('暂无法读取相册');
+    }
+  };
 
   const yearChipOptions: ReviewScope[] = useMemo(() => {
     const list: ReviewScope[] = ['all'];
@@ -466,15 +563,24 @@ export function YearReviewModal({
   const handleExportPoster = async () => {
     const result = await exportYearReviewPoster(
       summary,
-      posterTheme,
-      mapScopedEvents
+      mapScopedEvents,
+      posterCaptureRef,
+      selectedPhotoUri ?? undefined
     );
-    if (result === 'downloaded') {
+    if (result === 'saved_gallery') {
+      haptics.notifySuccess();
+      setExported(true);
+      onShowToast?.('海报已保存到相册');
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = setTimeout(() => setExported(false), 1800);
+    } else if (result === 'downloaded') {
       haptics.notifySuccess();
       setExported(true);
       onShowToast?.('已保存 PNG');
       if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
       exportTimerRef.current = setTimeout(() => setExported(false), 1800);
+    } else if (result === 'denied') {
+      onShowToast?.('请在系统设置中允许保存图片');
     } else if (result === 'shared') {
       haptics.notifySuccess();
     } else if (result === 'copied') {
@@ -490,7 +596,12 @@ export function YearReviewModal({
     const shareText = buildYearReviewXShareText(summary);
     // Open X synchronously inside click handler to avoid popup blockers
     const opened = openXIntentSync(shareText);
-    void preparePosterForX(summary, posterTheme, mapScopedEvents).then((imgState) => {
+    void preparePosterForX(
+      summary,
+      mapScopedEvents,
+      posterCaptureRef,
+      selectedPhotoUri ?? undefined
+    ).then((imgState) => {
       if (!opened) {
         void copyText(shareText).then((ok) => {
           onShowToast?.(ok ? '已复制文案，请在 X 粘贴' : '暂时无法打开 X');
@@ -499,6 +610,8 @@ export function YearReviewModal({
       }
       if (imgState === 'copied_image') {
         onShowToast?.('海报已复制，到 X 粘贴即可');
+      } else if (imgState === 'saved_gallery') {
+        onShowToast?.('海报已存相册，可在 X 附图');
       } else if (imgState === 'downloaded') {
         onShowToast?.('海报已保存，可在 X 附图');
       }
@@ -534,7 +647,7 @@ export function YearReviewModal({
   const topVenue = summary.topVenues[0] ?? null;
   const topSeries = summary.seriesAffinity[0] ?? null;
   const streakDays = summary.longestStreak?.days ?? 0;
-  const isPosterDark = posterTheme === 'dark';
+  const hasPosterPhoto = Boolean(selectedPhotoUri);
 
   return (
     <FullScreenModalHost
@@ -933,36 +1046,179 @@ export function YearReviewModal({
               </Pressable>
             </ScrollView>
 
-            {/* VIEW 2: Zero-Language Exhibition Monograph Poster (晴空 / 星夜) */}
+            {/* VIEW 2: Single Signature Poster — Starlight Meridian (optional personal top-band veil) */}
             <View style={mode === 'poster' ? styles.flex1 : styles.hiddenTab}>
               <ScrollView
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[
                   styles.posterScroll,
-                  { paddingBottom: Math.max(insets.bottom, 16) + 90 },
+                  {
+                    paddingBottom:
+                      Math.max(insets.bottom, 16) + (photoStripOpen ? 148 : 90),
+                  },
                 ]}
               >
-                <LinearGradient
-                  colors={
-                    isPosterDark
-                      ? [
-                          soraFixedStage.deepEdge,
-                          '#1D253E',
-                          soraFixedStage.horizon,
-                        ]
-                      : ['#F8FBFF', '#E9F2FC', '#EEF2FA']
-                  }
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 0.4, y: 1 }}
-                  style={styles.posterCanvas}
+                <View
+                  ref={posterCaptureRef}
+                  collapsable={false}
+                  style={{
+                    borderRadius: soraRadius.lg,
+                    overflow: 'hidden',
+                    backgroundColor: '#0F141F',
+                  }}
                 >
+                  <LinearGradient
+                    colors={
+                      hasPosterPhoto
+                        ? ['#0F141F', '#0F141F', '#182032', '#1E253D']
+                        : ['#0F141F', '#182032', '#1E253D']
+                    }
+                    locations={
+                      hasPosterPhoto
+                        ? (() => {
+                            const bgH = posterSize.height > 0 ? posterSize.height : 900;
+                            const veilStop = Math.min(0.32, 232 / Math.max(bgH, 480));
+                            return [0, veilStop, Math.max(veilStop + 0.25, 0.62), 1] as const;
+                          })()
+                        : [0, 0.52, 1]
+                    }
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 0.45, y: 1 }}
+                    style={styles.posterCanvas}
+                    onLayout={(e) => {
+                      const w = Math.round(e.nativeEvent.layout.width);
+                      const h = Math.round(e.nativeEvent.layout.height);
+                      if (w > 0 && h > 0) {
+                        setPosterSize((prev) =>
+                          Math.abs(prev.width - w) >= 1 || Math.abs(prev.height - h) >= 1
+                            ? { width: w, height: h }
+                            : prev
+                        );
+                      }
+                    }}
+                  >
+                    {/* Adaptive full-height Starlight Meridian backdrop inside capture ref (zero clipping, 100% native view-shot safe) */}
+                    {(() => {
+                      const bgW = posterSize.width > 0 ? posterSize.width : 360;
+                      const bgH = posterSize.height > 0 ? posterSize.height : 900;
+                      const bgScale = bgW / 360;
+                      const arcCx = bgW * 0.805;
+                      const arcCy = 96 * bgScale;
+                      const warmCy = bgH - Math.min(84 * bgScale, bgH * 0.08);
+                      const arcSpecs = hasPosterPhoto
+                        ? STARLIGHT_ARC_SPECS.slice(2)
+                        : STARLIGHT_ARC_SPECS;
+                      return (
+                        <Svg
+                          width={bgW}
+                          height={bgH}
+                          viewBox={`0 0 ${bgW} ${bgH}`}
+                          pointerEvents="none"
+                          style={StyleSheet.absoluteFill}
+                        >
+                          <Defs>
+                            {!hasPosterPhoto ? (
+                              <RadialGradient
+                                id="slIrisGlow"
+                                gradientUnits="userSpaceOnUse"
+                                cx={bgW * 0.82}
+                                cy={96 * bgScale}
+                                r={Math.min(bgW * 0.62, bgH * 0.45)}
+                              >
+                                <Stop offset="0%" stopColor="#6B51B8" stopOpacity="0.36" />
+                                <Stop offset="55%" stopColor="#45357E" stopOpacity="0.14" />
+                                <Stop offset="100%" stopColor="#0F141F" stopOpacity="0" />
+                              </RadialGradient>
+                            ) : null}
+                            <RadialGradient
+                              id="slWarmGlow"
+                              gradientUnits="userSpaceOnUse"
+                              cx={bgW * 0.14}
+                              cy={warmCy}
+                              r={Math.min(bgW * 0.64, bgH * 0.36)}
+                            >
+                              <Stop offset="0%" stopColor="#A85722" stopOpacity="0.20" />
+                              <Stop offset="55%" stopColor="#6A381D" stopOpacity="0.07" />
+                              <Stop offset="100%" stopColor="#1E253D" stopOpacity="0" />
+                            </RadialGradient>
+                          </Defs>
+                          {!hasPosterPhoto ? (
+                            <Rect x={0} y={0} width={bgW} height={bgH} fill="url(#slIrisGlow)" />
+                          ) : null}
+                          <Rect x={0} y={0} width={bgW} height={bgH} fill="url(#slWarmGlow)" />
+                          {arcSpecs.map(([r, op, sw]) => (
+                            <Circle
+                              key={r}
+                              cx={arcCx}
+                              cy={arcCy}
+                              r={r * bgScale}
+                              fill="none"
+                              stroke="#D6C6FE"
+                              strokeOpacity={hasPosterPhoto ? op * 0.6 : op}
+                              strokeWidth={sw}
+                            />
+                          ))}
+                          {STARLIGHT_MICRO_STARS.map(([sx, sy, sr, so], i) => {
+                            const py = sy * bgScale;
+                            if (hasPosterPhoto && py < 236) return null;
+                            return (
+                              <Circle
+                                key={`u-${i}`}
+                                cx={sx * bgScale}
+                                cy={py}
+                                r={sr * bgScale}
+                                fill="#E8EFF8"
+                                opacity={so}
+                              />
+                            );
+                          })}
+                          {STARLIGHT_LOWER_STARS.map(([fx, fy, sr, so], i) => (
+                            <Circle
+                              key={`l-${i}`}
+                              cx={fx * bgW}
+                              cy={fy * bgH}
+                              r={sr * bgScale}
+                              fill="#E8EFF8"
+                              opacity={so}
+                            />
+                          ))}
+                        </Svg>
+                      );
+                    })()}
+
+                    {selectedPhotoUri ? (
+                      <View pointerEvents="none" style={styles.photoBannerWrap}>
+                        <Image
+                          source={{ uri: selectedPhotoUri }}
+                          resizeMode="cover"
+                          style={StyleSheet.absoluteFill}
+                        />
+                        <LinearGradient
+                          colors={[
+                            'rgba(15, 20, 31, 0.52)',
+                            'rgba(15, 20, 31, 0.24)',
+                            'rgba(15, 20, 31, 0.42)',
+                            'rgba(15, 20, 31, 0.90)',
+                            '#0F141F',
+                          ]}
+                          locations={[0, 0.26, 0.58, 0.88, 1]}
+                          style={StyleSheet.absoluteFill}
+                        />
+                      </View>
+                    ) : null}
+
                   {/* Zero-Chrome Poster Masthead */}
-                  <View style={styles.posterMasthead}>
+                  <View
+                    style={[
+                      styles.posterMasthead,
+                      hasPosterPhoto && styles.posterMastheadPhoto,
+                    ]}
+                  >
                     <View style={styles.posterMastLeft}>
                       <Text
                         style={[
                           styles.posterYear,
-                          !isPosterDark && { color: theme.color.text.primary },
+                          hasPosterPhoto && { fontFamily: soraFonts.displayRegular },
                         ]}
                       >
                         {yearDisplay}
@@ -972,71 +1228,41 @@ export function YearReviewModal({
                           <AppIcon
                             name="ticket"
                             size={12.5}
-                            color={
-                              isPosterDark
-                                ? soraFixedStage.inkTertiary
-                                : theme.color.text.secondary
-                            }
+                            color={soraFixedStage.inkTertiary}
                           />
-                          <Text
-                            style={[
-                              styles.posterStatNum,
-                              !isPosterDark && { color: theme.color.text.secondary },
-                            ]}
-                          >
+                          <Text style={styles.posterStatNum}>
                             {summary.totalEvents}
                           </Text>
                         </View>
-                        <Text
-                          style={[
-                            styles.posterStatSep,
-                            !isPosterDark && { color: theme.color.text.tertiary },
-                          ]}
-                        >
-                          ·
-                        </Text>
+                        <Text style={styles.posterStatSep}>·</Text>
                         <View style={styles.posterStatPair}>
                           <AppIcon
                             name="location"
                             size={12.5}
-                            color={
-                              isPosterDark
-                                ? soraFixedStage.inkTertiary
-                                : theme.color.text.secondary
-                            }
+                            color={soraFixedStage.inkTertiary}
                           />
-                          <Text
-                            style={[
-                              styles.posterStatNum,
-                              !isPosterDark && { color: theme.color.text.secondary },
-                            ]}
-                          >
+                          <Text style={styles.posterStatNum}>
                             {summary.cityBreakdown.length}
                           </Text>
                         </View>
                       </View>
                     </View>
 
-                    <View style={styles.posterMapFloat}>
-                      <SoraMiniMap
-                        events={mapScopedEvents}
-                        dark={isPosterDark}
-                        onPaper={!isPosterDark}
-                      />
-                    </View>
+                    {!hasPosterPhoto ? (
+                      <View style={styles.posterMapFloat}>
+                        <SoraMiniMap events={mapScopedEvents} dark />
+                      </View>
+                    ) : null}
                   </View>
 
-                  <SoraDiamondRule
-                    dark={isPosterDark}
-                    style={{ marginVertical: 12 }}
-                  />
+                  <SoraDiamondRule dark style={{ marginVertical: 12 }} />
 
                   <View style={styles.posterScoreWrap}>
                     <SoraStarScore
                       monthlyCounts={summary.monthlyCounts}
                       runMonths={runMonths}
                       peakMonths={summary.peakMonths}
-                      dark={isPosterDark}
+                      dark
                       compact
                     />
                   </View>
@@ -1045,21 +1271,11 @@ export function YearReviewModal({
                   <View style={styles.posterGroups}>
                     {posterMonthGroups.map((grp) => {
                       const isRunMonth = grp.runDays >= 2;
-                      const accent = isPosterDark
-                        ? soraFixedStage.accentLuminous
-                        : theme.color.semantic.accent;
-                      const muted = isPosterDark
-                        ? soraFixedStage.inkTertiary
-                        : theme.color.text.tertiary;
-                      const ruleCol = isPosterDark
-                        ? 'rgba(206,222,245,0.16)'
-                        : theme.color.divider.hairline.strong;
-                      const threadCol = isPosterDark
-                        ? 'rgba(158, 143, 255, 0.56)'
-                        : 'rgba(95, 78, 148, 0.38)';
-                      const stemCol = isPosterDark
-                        ? 'rgba(206, 222, 245, 0.20)'
-                        : 'rgba(116, 142, 178, 0.28)';
+                      const accent = soraFixedStage.accentLuminous;
+                      const muted = soraFixedStage.inkTertiary;
+                      const ruleCol = 'rgba(206,222,245,0.16)';
+                      const threadCol = 'rgba(158, 143, 255, 0.56)';
+                      const stemCol = 'rgba(206, 222, 245, 0.20)';
 
                       return (
                         <View key={grp.key} style={styles.posterChapter}>
@@ -1071,9 +1287,7 @@ export function YearReviewModal({
                                 {
                                   color: isRunMonth
                                     ? accent
-                                    : isPosterDark
-                                      ? soraFixedStage.inkSecondary
-                                      : theme.color.text.primary,
+                                    : soraFixedStage.inkSecondary,
                                 },
                               ]}
                             >
@@ -1128,9 +1342,7 @@ export function YearReviewModal({
                                     !connectedNext &&
                                       idx < grp.items.length - 1 && {
                                         borderBottomWidth: StyleSheet.hairlineWidth,
-                                        borderBottomColor: isPosterDark
-                                          ? 'rgba(206,222,245,0.10)'
-                                          : theme.color.divider.hairline.subtle,
+                                        borderBottomColor: 'rgba(206,222,245,0.10)',
                                       },
                                   ]}
                                 >
@@ -1138,11 +1350,7 @@ export function YearReviewModal({
                                     <Text
                                       style={[
                                         styles.posterDay,
-                                        {
-                                          color: isPosterDark
-                                            ? soraFixedStage.inkSecondary
-                                            : theme.color.text.primary,
-                                        },
+                                        { color: soraFixedStage.inkSecondary },
                                       ]}
                                     >
                                       {dd}
@@ -1192,57 +1400,49 @@ export function YearReviewModal({
                                   </View>
 
                                   <View style={styles.posterEntryBody}>
-                                    <View style={styles.posterTitleLine}>
-                                      <Text
-                                        numberOfLines={2}
-                                        style={[
-                                          styles.posterEntryTitle,
-                                          !isPosterDark && {
-                                            color: theme.color.text.primary,
-                                          },
-                                        ]}
-                                      >
-                                        {parsed.primary}
-                                      </Text>
-                                      {parsed.badge ? (
-                                        <View
-                                          style={[
-                                            styles.posterDayPill,
-                                            {
-                                              borderColor: isPosterDark
-                                                ? 'rgba(158, 143, 255, 0.36)'
-                                                : 'rgba(95, 78, 148, 0.28)',
-                                              backgroundColor: isPosterDark
-                                                ? 'rgba(158, 143, 255, 0.08)'
-                                                : 'rgba(95, 78, 148, 0.06)',
-                                            },
-                                          ]}
-                                        >
-                                          <Text
+                                    <Text
+                                      numberOfLines={2}
+                                      style={styles.posterEntryTitle}
+                                    >
+                                      {parsed.primary}
+                                    </Text>
+                                    {parsed.badge || subLine ? (
+                                      <View style={styles.posterMetaLine}>
+                                        {parsed.badge ? (
+                                          <View
                                             style={[
-                                              styles.posterDayPillText,
-                                              { color: accent },
+                                              styles.posterDayPill,
+                                              {
+                                                borderColor: 'rgba(158, 143, 255, 0.36)',
+                                                backgroundColor: 'rgba(158, 143, 255, 0.08)',
+                                              },
                                             ]}
                                           >
-                                            {parsed.badge.replace(/ · .*/, '')}
+                                            <Text
+                                              style={[
+                                                styles.posterDayPillText,
+                                                { color: accent },
+                                              ]}
+                                            >
+                                              {parsed.badge.replace(/ · .*/, '')}
+                                            </Text>
+                                          </View>
+                                        ) : null}
+                                        {subLine ? (
+                                          <Text
+                                            numberOfLines={2}
+                                            style={[
+                                              styles.posterEntrySub,
+                                              {
+                                                color: soraFixedStage.inkTertiary,
+                                                flex: 1,
+                                              },
+                                            ]}
+                                          >
+                                            {subLine}
                                           </Text>
-                                        </View>
-                                      ) : null}
-                                    </View>
-                                    {subLine ? (
-                                      <Text
-                                        numberOfLines={2}
-                                        style={[
-                                          styles.posterEntrySub,
-                                          {
-                                            color: isPosterDark
-                                              ? soraFixedStage.inkTertiary
-                                              : theme.color.text.secondary,
-                                          },
-                                        ]}
-                                      >
-                                        {subLine}
-                                      </Text>
+                                        ) : null}
+                                      </View>
                                     ) : null}
                                     {it.venue ? (
                                       <Text
@@ -1252,7 +1452,7 @@ export function YearReviewModal({
                                           { color: muted },
                                         ]}
                                       >
-                                        {formatVenueWithSmartCity(it.venue, it.cityLabel, it.event.title)}
+                                        {formatVenueWithSmartCity(it.venue, it.cityLabel)}
                                       </Text>
                                     ) : null}
                                   </View>
@@ -1265,77 +1465,156 @@ export function YearReviewModal({
                     })}
                   </View>
 
-                  {/* Minimalist Colophon Footer (NO 3D STREAK / 5 CITIES!) */}
+                  {/* Minimalist Colophon Footer */}
                   <View
                     style={[
                       styles.posterFooter,
-                      {
-                        borderTopColor: isPosterDark
-                          ? 'rgba(206,222,245,0.14)'
-                          : theme.color.divider.hairline.subtle,
-                      },
+                      { borderTopColor: 'rgba(206,222,245,0.14)' },
                     ]}
                   >
                     <Text
-                      numberOfLines={1}
                       style={[
-                        styles.posterFootVenue,
-                        !isPosterDark && { color: theme.color.text.primary },
+                        styles.posterFootBrand,
+                        { color: soraFixedStage.inkTertiary },
                       ]}
                     >
-                      {topVenue
-                        ? `${topVenue.venue} ×${topVenue.count}`
-                        : summary.topCity ?? '—'}
+                      FLASHGUIDE
                     </Text>
                     <SoraMedallion
                       year={scope === 'all' ? 'ALL' : scope}
                       size={44}
-                      dark={isPosterDark}
+                      dark
                     />
                   </View>
                 </LinearGradient>
+                </View>
               </ScrollView>
 
-              {/* Compact Zero-Text Floating Action Dock: [☀|☾]   [❐] [⤓] */}
+              {/* On-demand optional cover-photo source strip (pure Starlight + event covers + gallery) */}
+              {photoStripOpen ? (
+                <View
+                  style={[
+                    styles.photoPickerStrip,
+                    { bottom: Math.max(insets.bottom, 14) + 64 },
+                  ]}
+                >
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.photoPickerContent}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="纯星夜星轨"
+                      onPress={() => {
+                        haptics.selection();
+                        setSelectedPhotoUri(null);
+                      }}
+                      style={[
+                        styles.pureStarTile,
+                        !selectedPhotoUri && styles.photoThumbActive,
+                      ]}
+                    >
+                      <SoraStarMark
+                        size={16}
+                        color={soraFixedStage.accentLuminous}
+                        centerColor={soraFixedStage.inkPrimary}
+                      />
+                    </Pressable>
+
+                    {customPhotoUri &&
+                    !availableCoverPhotos.some((p) => p.uri === customPhotoUri) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="已选相册照片"
+                        onPress={() => {
+                          haptics.selection();
+                          setSelectedPhotoUri(customPhotoUri);
+                        }}
+                        style={[
+                          styles.photoThumbBtn,
+                          selectedPhotoUri === customPhotoUri &&
+                            styles.photoThumbActive,
+                        ]}
+                      >
+                        <Image
+                          source={{ uri: customPhotoUri }}
+                          style={styles.photoThumbImg}
+                        />
+                      </Pressable>
+                    ) : null}
+
+                    {availableCoverPhotos.map((cov) => {
+                      const active = selectedPhotoUri === cov.uri;
+                      return (
+                        <Pressable
+                          key={cov.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`使用封面 ${cov.title}`}
+                          onPress={() => {
+                            haptics.selection();
+                            setSelectedPhotoUri(cov.uri);
+                          }}
+                          style={[
+                            styles.photoThumbBtn,
+                            active && styles.photoThumbActive,
+                          ]}
+                        >
+                          <Image
+                            source={{ uri: cov.uri }}
+                            style={styles.photoThumbImg}
+                          />
+                        </Pressable>
+                      );
+                    })}
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="从相册选取照片"
+                      onPress={() => void handlePickPosterPhoto()}
+                      style={styles.photoAddTile}
+                    >
+                      <AppIcon
+                        name="plus"
+                        size={17}
+                        color={theme.color.text.primary}
+                      />
+                    </Pressable>
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              {/* Ultra-Clean 4-Button Dock: [🖼]     [❐] [𝕏] [⤓] */}
               <View
                 style={[
                   styles.posterBar,
                   { paddingBottom: Math.max(insets.bottom, 14) },
                 ]}
               >
-                <View style={styles.themeToggle}>
-                  {(
-                    [
-                      { key: 'light', icon: 'sun', a11y: '晴空' },
-                      { key: 'dark', icon: 'moon', a11y: '星夜' },
-                    ] as const
-                  ).map((t) => {
-                    const active = posterTheme === t.key;
-                    return (
-                      <Pressable
-                        key={t.key}
-                        accessibilityRole="button"
-                        accessibilityLabel={t.a11y}
-                        accessibilityState={{ selected: active }}
-                        onPress={() => {
-                          haptics.selection();
-                          setPosterTheme(t.key);
-                        }}
-                        style={[
-                          styles.themeIconPill,
-                          active && styles.themePillActive,
-                        ]}
-                      >
-                        <AppIcon
-                          name={t.icon}
-                          size={16}
-                          color={active ? theme.color.text.primary : theme.color.text.tertiary}
-                          active={active}
-                        />
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="设置海报头图"
+                  accessibilityState={{ expanded: photoStripOpen }}
+                  onPress={() => {
+                    haptics.selection();
+                    setPhotoStripOpen((prev) => !prev);
+                  }}
+                  style={[
+                    styles.copyIconBtn,
+                    (photoStripOpen || hasPosterPhoto) && styles.photoTriggerActive,
+                  ]}
+                >
+                  <AppIcon
+                    name="photo-plus"
+                    size={17}
+                    color={
+                      photoStripOpen || hasPosterPhoto
+                        ? theme.color.semantic.accent
+                        : theme.color.text.secondary
+                    }
+                    active={photoStripOpen || hasPosterPhoto}
+                  />
+                </Pressable>
 
                 <View style={styles.posterRightActions}>
                   <Pressable
@@ -1884,18 +2163,19 @@ const makeStyles = (theme: SoraTheme) => StyleSheet.create({
   posterThreadCol: {
     width: 12,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
+    paddingTop: 6,
     position: 'relative',
   },
   threadHalfTop: {
     position: 'absolute',
     top: -8,
-    bottom: '50%',
+    height: 17,
     width: 1.5,
   },
   threadHalfBot: {
     position: 'absolute',
-    top: '50%',
+    top: 9,
     bottom: -8,
     width: 1.5,
   },
@@ -1903,6 +2183,7 @@ const makeStyles = (theme: SoraTheme) => StyleSheet.create({
     width: 1.5,
     height: 22,
     borderRadius: 1,
+    marginTop: -2,
   },
   runDot: {
     width: 6,
@@ -1915,13 +2196,13 @@ const makeStyles = (theme: SoraTheme) => StyleSheet.create({
     gap: 2,
     minWidth: 0,
   },
-  posterTitleLine: {
+  posterMetaLine: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 6,
+    marginTop: 1,
   },
   posterEntryTitle: {
-    flexShrink: 1,
     fontFamily: soraFonts.uiSemiBold,
     fontSize: 14,
     lineHeight: 18.5,
@@ -1932,7 +2213,6 @@ const makeStyles = (theme: SoraTheme) => StyleSheet.create({
     paddingVertical: 1,
     borderRadius: 4,
     borderWidth: StyleSheet.hairlineWidth,
-    marginTop: 2,
   },
   posterDayPillText: {
     fontFamily: soraFonts.monoSemiBold,
@@ -1948,6 +2228,31 @@ const makeStyles = (theme: SoraTheme) => StyleSheet.create({
     fontSize: 12,
     lineHeight: 14,
   },
+  photoBannerWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 232,
+    overflow: 'hidden',
+  },
+  pureStarTile: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: '#0F141F',
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...noOutline,
+  },
+  photoTriggerActive: {
+    backgroundColor: theme.semanticSoft.accent,
+  },
+  posterMastheadPhoto: {
+    minHeight: 112,
+  },
   posterFooter: {
     marginTop: 18,
     paddingTop: 14,
@@ -1957,11 +2262,50 @@ const makeStyles = (theme: SoraTheme) => StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  posterFootVenue: {
-    flex: 1,
-    fontFamily: soraFonts.uiSemiBold,
-    fontSize: 14,
-    color: soraFixedStage.inkPrimary,
+  posterFootBrand: {
+    fontFamily: soraFonts.monoRegular,
+    fontSize: 11,
+    letterSpacing: 2,
+  },
+  photoPickerStrip: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    paddingVertical: 8,
+    backgroundColor: theme.color.bg.surface.base,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.color.divider.hairline.subtle,
+    zIndex: 6,
+  },
+  photoPickerContent: {
+    paddingHorizontal: 20,
+    gap: 10,
+    alignItems: 'center',
+  },
+  photoThumbBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    ...noOutline,
+  },
+  photoThumbActive: {
+    borderColor: theme.color.semantic.accent,
+  },
+  photoThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  photoAddTile: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...noOutline,
   },
   posterBar: {
     position: 'absolute',
@@ -1986,7 +2330,7 @@ const makeStyles = (theme: SoraTheme) => StyleSheet.create({
     gap: 2,
   },
   themeIconPill: {
-    width: 40,
+    width: 36,
     height: 36,
     borderRadius: soraRadius.full,
     alignItems: 'center',

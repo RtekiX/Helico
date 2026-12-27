@@ -338,3 +338,25 @@
   - `npm run release:check`：**`13 passed, 0 failed`**（含 `audit:tokens` 7/7、`tsc --noEmit` 0、`eslint --no-cache` 0、`expo export --platform android` `931` 模块 / `2.7MB` HBC）。
   - **已知非阻断提示**：Expo prebuild 提示若要在 Android 原生层面让 `userInterfaceStyle: "automatic"` 完全跟随系统深色模式，后续可补充安装 `expo-system-ui`（当前应用内 `管理 → 外观` 手动切换 `浅色 / 暗色` 可正常生效）。
 - **回滚与热修**：Android 不支持低 `versionCode` 覆盖安装，后续修复请执行 Forward-Fix（`versionCode + 1`）；源码回溯：`git checkout -b rollback-v1.0.0 release/v1.0.0`。
+
+---
+
+## `release/v1.2.0` — `Starlight Meridian` 单一签名海报、原生 PNG 保存相册与全高度像素 QA 版（Android `versionCode 3`）
+- **背景与目标**：解决真机端海报 PNG 无法保存至相册的问题，依据用户反馈将年度海报收敛为单一高定主题 **`星夜星轨 · Starlight Meridian`**（支持按需叠加活动封面或相册照片），根除海报背景 `y=900` 横向截断与东亚地图大陆边缘/朝鲜半岛硬切问题，并在 [TEAM_FLOW.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/TEAM_FLOW.md) 中固化 **Full-Height Pixel QA Gate**，交付同签名覆盖升级 APK。
+- **核心改动**：
+  - **原生海报 PNG 保存至相册**：通过 `npx @expo/agent-cli install` 引入 `react-native-view-shot` (`6.1.1`) 与 `expo-media-library` (`~58.0.15`)；在 [app.json](file:///c:/CIAPF/摸鱼/FlashGuide/app.json) 配置最小化相片权限（`granularPermissions: ["photo"]`、`isAccessMediaLocationEnabled: false`）；[posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts) 接入 `captureRef` + SDK 58 `requestPermissionsAsync(true, ['photo'])` + `Asset.create(localUri)`，并给出真实保存结果提示。
+  - **单一签名海报收敛（`Starlight Meridian`）**：[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx) 与 [posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts) 移除多主题切换枚举与底部 `topVenue` 文案，收敛为唯一「星夜星轨」底图（`#0F141F → #182032 → #1E253D` + 鸢尾星云 + 左下暖柿光晕 + 5 道同心星轨弧 + 微星）配极简 **`FLASHGUIDE`** + `'26` 印章落款；底栏精简为 `[🖼]`（可选从活动封面或相册叠加顶部柔化写真）与 `[❐] [𝕏] [⤓]`。
+  - **全高度像素截断修复 & 排版对齐**：动态监听海报画布 `onLayout` 绑定 `<Svg width={bgW} height={bgH}>`（实测 `heightDelta = 0`），彻底消除 `y=900` 暖光截断与照片遮罩接缝；统一东亚地图 `chinaCoast` 填充与 `chinaCoastLine` 描边径向渐隐（覆盖 [JapanMapModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/JapanMapModal.tsx)、[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx)、[posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts)）并柔化朝鲜半岛北界；海报 `DAY1/2/3` / `大阪公演` / `東京公演` 徽章移入 `posterMetaLine` 两列对齐并释放标题全宽，同场馆统一后缀，地图列表副标题放开至 2 行。
+  - **流程与版本配置**：[TEAM_FLOW.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/TEAM_FLOW.md) 新增 **Full-Height Pixel QA Gate**；[app.json](file:///c:/CIAPF/摸鱼/FlashGuide/app.json)、[package.json](file:///c:/CIAPF/摸鱼/FlashGuide/package.json)、[package-lock.json](file:///c:/CIAPF/摸鱼/FlashGuide/package-lock.json) 同步升级至 `1.2.0`（`versionCode: 3` / `buildNumber: "3"`）。
+- **APK 构建与二进制审计结果**：
+  - **产物**：`releases/FlashGuide-v1.2.0-b3-android-release.apk`（**`41.14 MB`**，真机 ABI `arm64-v8a,armeabi-v7a`，附 `.sha256`）
+  - **SHA-256**：`be0c4c63ed853f5befa17d965c2454f73d241f8bc108b5ec7a490b88ff0e5057`
+  - **Gradle**：`BUILD SUCCESSFUL in 2m 15s`（`467 actionable tasks: 467 executed`，`compileSdkVersion='37'` / `platformBuildVersionName='17'`）
+  - **`apksigner` 验签**：`Verifies`（APK Signature Scheme **v2**，RSA-2048，同源上传证书 SHA-256: `376d134e45669ec11b711c6668ffbab948cbde854446a3eadb937949c4ffa5dc`，支持直接覆盖安装 `v1.0.0` / `v1.1.0`）
+  - **`aapt2` 权限审计**：`com.flashguide.app` `v1.2.0 (3)`；**零 `android.permission.CAMERA`**、**零 `android.permission.RECORD_AUDIO`**（含 `READ_MEDIA_IMAGES`、`READ_MEDIA_VISUAL_USER_SELECTED` 仅相片权限用于海报保存与选图，以及 `INTERNET`、`VIBRATE`、`READ/WRITE_EXTERNAL_STORAGE (maxSdkVersion=32)`、`SYSTEM_ALERT_WINDOW`、`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`）。
+- **质量门禁签收**：
+  - `npm run release:check`：**`13 passed, 0 failed`**（含 `audit:tokens` 7/7、`tsc --noEmit` 0、`eslint --no-cache` 0、`expo export --platform android` `950` 模块 / `2.8MB` HBC）。
+  - **全高度像素 QA**：无头 Chrome 分段实拍 `01_poster_top` / `02_poster_mid` / `03_poster_bot` / `04_map_modal`（`posterRect 350×1872` / `svgRect 350×1872`、`heightDelta = 0`、`CONSOLE_ERRORS = []`、`PAGE_ERRORS = []`）。
+  - **`D8 Chief Visual Design Critic`**：Round 1 `VETO` → 全量修复后 Round 2 **`PASS`**（随后按 P2 备忘完成 `10/10–12` `posterMetaLine` 两列对齐并复核终图）。
+- **已知非阻断提示**：Expo prebuild 提示如需在 Android 原生层面让 `userInterfaceStyle: "automatic"` 完整联动系统深色模式，后续可补充安装 `expo-system-ui`。
+- **回滚与热修**：Android 不支持低 `versionCode` 覆盖安装，后续修复请执行 Forward-Fix（`versionCode + 1`）；源码回溯：`git checkout -b rollback-v1.1.0 release/v1.1.0`。

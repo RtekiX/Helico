@@ -1,4 +1,7 @@
-import { Platform, Share } from 'react-native';
+import type React from 'react';
+import { Platform, Share, View } from 'react-native';
+import { captureRef } from 'react-native-view-shot';
+import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import {
   EAST_ASIA_PATHS,
   JAPAN_ISLAND_PATHS,
@@ -9,9 +12,29 @@ import { EventItem } from '../types/event';
 import { formatWeekdayJp, parseDateParts } from './date';
 import { copyText } from './clipboard';
 import { parseDisplayTitle } from './titleFormat';
+import { formatVenueWithSmartCity } from './venueNormalize';
 import { YearReviewSummary, formatYearReviewShareText } from './yearReview';
 
-export type PosterExportTheme = 'light' | 'dark';
+function loadCanvasImage(uri: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    if (typeof Image === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const timer = setTimeout(() => resolve(null), 5000);
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = uri;
+  });
+}
 
 function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
   if (ctx.measureText(text).width <= maxW) return text;
@@ -167,12 +190,14 @@ function drawColophonStamp(
  */
 async function renderPosterCanvas(
   summary: YearReviewSummary,
-  theme: PosterExportTheme,
-  mapEvents?: EventItem[]
+  mapEvents?: EventItem[],
+  photoUri?: string
 ): Promise<HTMLCanvasElement | null> {
   try {
-    const isDark = theme === 'dark';
-    const fontDisplay = '"Sora_300Light", "Sora", "Zen Kaku Gothic New", "PingFang SC", sans-serif';
+    const hasPhoto = Boolean(photoUri);
+    const fontDisplay = hasPhoto
+      ? '"Sora_400Regular", "Sora", "Zen Kaku Gothic New", "PingFang SC", sans-serif'
+      : '"Sora_300Light", "Sora", "Zen Kaku Gothic New", "PingFang SC", sans-serif';
     const fontSans = '"Manrope_400Regular", "Manrope", "Zen Kaku Gothic New", "PingFang SC", "Microsoft YaHei UI", sans-serif';
     const fontBold = '"Manrope_600SemiBold", "Manrope", "Zen Kaku Gothic New", "PingFang SC", "Microsoft YaHei UI", sans-serif';
     const fontMono = '"IBMPlexMono_400Regular", "IBM Plex Mono", ui-monospace, monospace';
@@ -231,7 +256,8 @@ async function renderPosterCanvas(
     const chapterGap = 28;
     const itemHeight = (ev: EventItem) => {
       const p = parseDisplayTitle(ev.title);
-      return p.secondary ? (ev.venue ? 112 : 90) : (ev.venue ? 88 : 66);
+      const hasMeta = Boolean(p.secondary || p.badge);
+      return hasMeta ? (ev.venue ? 112 : 90) : (ev.venue ? 88 : 66);
     };
     const listH = monthGroups.reduce(
       (sum, g) =>
@@ -249,42 +275,131 @@ async function renderPosterCanvas(
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    const bgGrad = ctx.createLinearGradient(0, 0, W * 0.4, H);
-    if (isDark) {
-      bgGrad.addColorStop(0, '#141B2D');
-      bgGrad.addColorStop(0.55, '#1B2438');
-      bgGrad.addColorStop(1, '#26314F');
+    // Single signature base: Starlight Meridian
+    const bgGrad = ctx.createLinearGradient(0, 0, W * 0.45, H);
+    if (hasPhoto) {
+      const veilStop = Math.min(0.32, 560 / H);
+      bgGrad.addColorStop(0, '#0F141F');
+      bgGrad.addColorStop(veilStop, '#0F141F');
+      bgGrad.addColorStop(Math.max(veilStop + 0.25, 0.62), '#182032');
+      bgGrad.addColorStop(1, '#1E253D');
     } else {
-      bgGrad.addColorStop(0, '#F8FBFF');
-      bgGrad.addColorStop(0.45, '#EAF3FC');
-      bgGrad.addColorStop(1, '#F2F6FC');
+      bgGrad.addColorStop(0, '#0F141F');
+      bgGrad.addColorStop(0.52, '#182032');
+      bgGrad.addColorStop(1, '#1E253D');
     }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    const flare = ctx.createRadialGradient(140, 20, 20, 140, 20, 620);
-    if (isDark) {
-      flare.addColorStop(0, 'rgba(155, 198, 245, 0.22)');
-      flare.addColorStop(1, 'rgba(20, 27, 45, 0)');
-    } else {
-      flare.addColorStop(0, 'rgba(255, 250, 236, 0.85)');
-      flare.addColorStop(1, 'rgba(248, 251, 255, 0)');
+    if (!hasPhoto) {
+      const irisGlow = ctx.createRadialGradient(W * 0.82, 240, 20, W * 0.82, 240, 720);
+      irisGlow.addColorStop(0, 'rgba(107, 81, 184, 0.34)');
+      irisGlow.addColorStop(0.55, 'rgba(69, 53, 126, 0.14)');
+      irisGlow.addColorStop(1, 'rgba(15, 20, 31, 0)');
+      ctx.fillStyle = irisGlow;
+      ctx.fillRect(0, 0, W, H);
     }
-    ctx.fillStyle = flare;
-    ctx.fillRect(0, 0, W, 680);
 
-    const ink = isDark ? '#F4F8FF' : '#1D292F';
-    const sub = isDark ? 'rgba(220, 232, 248, 0.78)' : '#4F606B';
-    const muted = isDark ? 'rgba(184, 198, 216, 0.56)' : '#7D8E9C';
-    const rule = isDark ? 'rgba(206, 222, 245, 0.16)' : 'rgba(116, 142, 178, 0.22)';
-    const accent = isDark ? '#9E8FFF' : '#5F4E94';
-    const threadCol = isDark ? 'rgba(158, 143, 255, 0.56)' : 'rgba(95, 78, 148, 0.40)';
-    const stemCol = isDark ? 'rgba(206, 222, 245, 0.22)' : 'rgba(116, 142, 178, 0.30)';
+    const warmCy = H - Math.min(220, H * 0.08);
+    const warmR = Math.min(760, H * 0.36);
+    const warmGlow = ctx.createRadialGradient(W * 0.14, warmCy, 20, W * 0.14, warmCy, warmR);
+    warmGlow.addColorStop(0, 'rgba(168, 87, 34, 0.20)');
+    warmGlow.addColorStop(0.55, 'rgba(106, 56, 29, 0.07)');
+    warmGlow.addColorStop(1, 'rgba(30, 37, 61, 0)');
+    ctx.fillStyle = warmGlow;
+    ctx.fillRect(0, 0, W, H);
+
+    // 5 concentric star-trail arcs centered on upper-right map
+    const arcRadii = [
+      [350, 0.11, 1.2],
+      [520, 0.08, 1.0],
+      [720, 0.055, 0.9],
+      [960, 0.038, 0.8],
+      [1240, 0.028, 0.7],
+    ] as const;
+    const activeArcs = hasPhoto ? arcRadii.slice(2) : arcRadii;
+    for (const [r, op, lw] of activeArcs) {
+      ctx.strokeStyle = `rgba(214, 198, 254, ${hasPhoto ? op * 0.6 : op})`;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(870, 260, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const microStars: [number, number, number, number][] = [
+      [78, 120, 3.0, 0.32], [220, 68, 2.4, 0.22], [440, 165, 3.2, 0.28],
+      [635, 92, 2.2, 0.20], [888, 240, 3.4, 0.30], [995, 136, 2.4, 0.22],
+      [185, 390, 2.2, 0.16], [540, 310, 2.6, 0.20], [840, 470, 2.2, 0.18],
+      [102, 580, 2.6, 0.16], [954, 680, 2.8, 0.20], [276, 174, 2.0, 0.16],
+      [750, 114, 3.0, 0.24], [502, 232, 2.0, 0.14],
+    ];
+    for (const [sx, sy, sr, so] of microStars) {
+      if (hasPhoto && sy < 560) continue;
+      ctx.fillStyle = `rgba(232, 239, 248, ${so})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const lowerStars: [number, number, number, number][] = [
+      [0.16, 0.56, 2.6, 0.16], [0.88, 0.63, 2.8, 0.18],
+      [0.11, 0.76, 3.0, 0.18], [0.79, 0.83, 2.6, 0.16],
+      [0.32, 0.91, 2.8, 0.18], [0.91, 0.93, 2.4, 0.15],
+    ];
+    for (const [fx, fy, sr, so] of lowerStars) {
+      ctx.fillStyle = `rgba(232, 239, 248, ${so})`;
+      ctx.beginPath();
+      ctx.arc(fx * W, fy * H, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Optional personal top-band veil (same Starlight palette/typography below)
+    if (photoUri) {
+      const img = await loadCanvasImage(photoUri);
+      if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+        const bandH = 560;
+        const imgRatio = img.naturalWidth / img.naturalHeight;
+        const boxRatio = W / bandH;
+        let sx = 0;
+        let sy = 0;
+        let sw = img.naturalWidth;
+        let sh = img.naturalHeight;
+        if (imgRatio > boxRatio) {
+          sw = img.naturalHeight * boxRatio;
+          sx = (img.naturalWidth - sw) / 2;
+        } else {
+          sh = img.naturalWidth / boxRatio;
+          sy = (img.naturalHeight - sh) * 0.35;
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, W, bandH);
+        ctx.clip();
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, bandH);
+        ctx.restore();
+
+        const scrim = ctx.createLinearGradient(0, 0, 0, bandH);
+        scrim.addColorStop(0, 'rgba(15, 20, 31, 0.52)');
+        scrim.addColorStop(0.26, 'rgba(15, 20, 31, 0.24)');
+        scrim.addColorStop(0.58, 'rgba(15, 20, 31, 0.42)');
+        scrim.addColorStop(0.88, 'rgba(15, 20, 31, 0.90)');
+        scrim.addColorStop(1, '#0F141F');
+        ctx.fillStyle = scrim;
+        ctx.fillRect(0, 0, W, bandH);
+      }
+    }
+
+    const ink = '#EEF3FA';
+    const sub = '#C5D2E3';
+    const muted = '#98A8BD';
+    const rule = 'rgba(226, 236, 252, 0.14)';
+    const accent = '#B8AEFF';
+    const threadCol = 'rgba(184, 174, 255, 0.48)';
+    const stemCol = 'rgba(226, 236, 252, 0.22)';
+    const isDark = true;
 
     // Zero-Chrome Masthead: 2026 + [ticket] 14 · [pin] 5
     let curY = 238;
     ctx.textAlign = 'left';
-    ctx.font = `300 148px ${fontDisplay}`;
+    ctx.font = `${hasPhoto ? 400 : 300} 148px ${fontDisplay}`;
     ctx.fillStyle = ink;
     ctx.fillText(
       summary.scope === 'all' ? 'ALL' : String(summary.scope),
@@ -294,7 +409,7 @@ async function renderPosterCanvas(
 
     curY += 32;
     drawTicketIcon(ctx, padX, curY, 30, sub);
-    ctx.font = `500 26px ${fontMono}`;
+    ctx.font = `600 26px ${fontMono}`;
     ctx.fillStyle = sub;
     const tNum = String(summary.totalEvents);
     ctx.fillText(tNum, padX + 40, curY + 24);
@@ -305,8 +420,8 @@ async function renderPosterCanvas(
     ctx.fillStyle = sub;
     ctx.fillText(String(summary.cityBreakdown.length), sepX + 64, curY + 24);
 
-    // Floating Dynamic East-Asia Coastline Vector Star Map (zero text inside map)
-    if (typeof Path2D !== 'undefined') {
+    // Floating Dynamic East-Asia Coastline Vector Star Map (hidden when user photo fills top band)
+    if (!hasPhoto && typeof Path2D !== 'undefined') {
       ctx.save();
       const mapData = aggregateMapData(
         mapEvents ?? summary.manifestEvents,
@@ -331,22 +446,51 @@ async function renderPosterCanvas(
       const cStroke = isDark ? 'rgba(208, 224, 246, 0.24)' : 'rgba(79, 96, 107, 0.24)';
 
       if (mapData.overseasPins.length > 0) {
-        const cGrad = ctx.createLinearGradient(-310, 60, -40, 340);
+        const radCx = vx + vw * 0.44;
+        const radCy = vy + vh * 0.54;
+        const radR = Math.min(vw * 0.42, vh * 0.48);
+        const cGrad = ctx.createRadialGradient(
+          radCx,
+          radCy,
+          0,
+          radCx,
+          radCy,
+          radR
+        );
         if (isDark) {
-          cGrad.addColorStop(0, 'rgba(208, 224, 246, 0)');
-          cGrad.addColorStop(0.35, 'rgba(208, 224, 246, 0.03)');
-          cGrad.addColorStop(0.78, 'rgba(208, 224, 246, 0.10)');
-          cGrad.addColorStop(1, 'rgba(208, 224, 246, 0.10)');
+          cGrad.addColorStop(0, 'rgba(208, 224, 246, 0.10)');
+          cGrad.addColorStop(0.58, 'rgba(208, 224, 246, 0.065)');
+          cGrad.addColorStop(0.95, 'rgba(208, 224, 246, 0)');
+          cGrad.addColorStop(1, 'rgba(208, 224, 246, 0)');
         } else {
-          cGrad.addColorStop(0, 'rgba(223, 234, 246, 0)');
-          cGrad.addColorStop(0.35, 'rgba(223, 234, 246, 0.28)');
-          cGrad.addColorStop(0.78, 'rgba(223, 234, 246, 0.92)');
-          cGrad.addColorStop(1, 'rgba(223, 234, 246, 0.92)');
+          cGrad.addColorStop(0, 'rgba(223, 234, 246, 0.92)');
+          cGrad.addColorStop(0.58, 'rgba(223, 234, 246, 0.598)');
+          cGrad.addColorStop(0.95, 'rgba(223, 234, 246, 0)');
+          cGrad.addColorStop(1, 'rgba(223, 234, 246, 0)');
         }
         const cp = new Path2D(EAST_ASIA_PATHS.chinaCoast);
         ctx.fillStyle = cGrad;
         ctx.fill(cp);
-        ctx.strokeStyle = cStroke;
+        const cStrokeGrad = ctx.createRadialGradient(
+          radCx,
+          radCy,
+          0,
+          radCx,
+          radCy,
+          radR
+        );
+        if (isDark) {
+          cStrokeGrad.addColorStop(0, 'rgba(208, 224, 246, 0.24)');
+          cStrokeGrad.addColorStop(0.60, 'rgba(208, 224, 246, 0.187)');
+          cStrokeGrad.addColorStop(0.95, 'rgba(208, 224, 246, 0)');
+          cStrokeGrad.addColorStop(1, 'rgba(208, 224, 246, 0)');
+        } else {
+          cStrokeGrad.addColorStop(0, 'rgba(79, 96, 107, 0.24)');
+          cStrokeGrad.addColorStop(0.60, 'rgba(79, 96, 107, 0.187)');
+          cStrokeGrad.addColorStop(0.95, 'rgba(79, 96, 107, 0)');
+          cStrokeGrad.addColorStop(1, 'rgba(79, 96, 107, 0)');
+        }
+        ctx.strokeStyle = cStrokeGrad;
         ctx.lineWidth = 0.95 * scaleFactor;
         ctx.lineCap = 'round';
         ctx.stroke(new Path2D(EAST_ASIA_PATHS.chinaCoastLine));
@@ -574,15 +718,10 @@ async function renderPosterCanvas(
           ctx.stroke();
         }
         if (isInRun) {
-          ctx.save();
-          ctx.translate(stemX, midY);
-          ctx.rotate(Math.PI / 4);
-          ctx.fillStyle = isDark ? '#1B2438' : '#F2F7FD';
-          ctx.fillRect(-6, -6, 12, 12);
-          ctx.strokeStyle = accent;
-          ctx.lineWidth = 2.4;
-          ctx.strokeRect(-6, -6, 12, 12);
-          ctx.restore();
+          ctx.beginPath();
+          ctx.arc(stemX, midY, 8, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
         } else {
           ctx.strokeStyle = stemCol;
           ctx.lineWidth = 2.6;
@@ -594,46 +733,55 @@ async function renderPosterCanvas(
         }
 
         ctx.textAlign = 'left';
+        const badgeText = parsed.badge ? parsed.badge.replace(/ · .*/, '') : '';
         ctx.font = `600 29px ${fontBold}`;
         ctx.fillStyle = ink;
-        const badgeText = parsed.badge ? parsed.badge.replace(/ · .*/, '') : '';
-        const badgeSpace = badgeText ? 96 : 0;
-        const maxTitleW = W - padX - bodyX - badgeSpace;
+        const maxTitleW = W - padX - bodyX;
         const titleFit = fitText(ctx, parsed.primary, maxTitleW);
         ctx.fillText(titleFit, bodyX, curY + 34);
 
-        if (badgeText) {
-          const bx = bodyX + ctx.measureText(titleFit).width + 14;
-          ctx.font = `500 18px ${fontMono}`;
-          const bw = ctx.measureText(badgeText).width + 18;
-          ctx.fillStyle = isDark ? 'rgba(158, 143, 255, 0.08)' : 'rgba(95, 78, 148, 0.06)';
-          ctx.strokeStyle = isDark ? 'rgba(158, 143, 255, 0.36)' : 'rgba(95, 78, 148, 0.28)';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.roundRect(bx, curY + 10, bw, 29, 7);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = accent;
-          ctx.fillText(badgeText, bx + 9, curY + 31);
-        }
-
         let lineY = curY + 62;
-        if (parsed.secondary) {
-          const subStr = [
-            parsed.secondary,
-            grp.cities.length > 2 ? it.cityLabel : null,
-          ]
-            .filter(Boolean)
-            .join(' · ');
-          ctx.font = `400 23px ${fontSans}`;
-          ctx.fillStyle = sub;
-          ctx.fillText(fitText(ctx, subStr, W - padX - bodyX), bodyX, lineY);
+        if (badgeText || parsed.secondary) {
+          let metaX = bodyX;
+          if (badgeText) {
+            ctx.font = `500 18px ${fontMono}`;
+            const badgeW = ctx.measureText(badgeText).width + 18;
+            ctx.fillStyle = isDark ? 'rgba(158, 143, 255, 0.08)' : 'rgba(95, 78, 148, 0.06)';
+            ctx.strokeStyle = isDark ? 'rgba(158, 143, 255, 0.36)' : 'rgba(95, 78, 148, 0.28)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.roundRect(metaX, curY + 41, badgeW, 27, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = accent;
+            ctx.fillText(badgeText, metaX + 9, curY + 61);
+            metaX += badgeW + 12;
+          }
+          if (parsed.secondary) {
+            const subStr = [
+              parsed.secondary,
+              grp.cities.length > 2 ? it.cityLabel : null,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            ctx.font = `400 23px ${fontSans}`;
+            ctx.fillStyle = sub;
+            ctx.fillText(fitText(ctx, subStr, W - padX - metaX), metaX, lineY);
+          }
           lineY += 29;
         }
         if (it.venue) {
           ctx.font = `400 20px ${fontSans}`;
           ctx.fillStyle = muted;
-          ctx.fillText(fitText(ctx, it.venue, W - padX - bodyX), bodyX, lineY);
+          ctx.fillText(
+            fitText(
+              ctx,
+              formatVenueWithSmartCity(it.venue, it.cityLabel),
+              W - padX - bodyX
+            ),
+            bodyX,
+            lineY
+          );
         }
 
         curY += rowH;
@@ -661,14 +809,9 @@ async function renderPosterCanvas(
     ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.font = `600 30px ${fontBold}`;
-    ctx.fillStyle = ink;
-    const topV = summary.topVenues[0];
-    ctx.fillText(
-      topV ? `${topV.venue} ×${topV.count}` : summary.topCity ?? '—',
-      padX,
-      footY + 76
-    );
+    ctx.font = `400 22px ${fontMono}`;
+    ctx.fillStyle = muted;
+    ctx.fillText('FLASHGUIDE', padX, footY + 74);
 
     const yy = summary.scope === 'all' ? 'ALL' : String(summary.scope).slice(-2);
     drawColophonStamp(
@@ -699,15 +842,58 @@ function triggerCanvasDownload(canvas: HTMLCanvasElement, scope: YearReviewSumma
   document.body.removeChild(a);
 }
 
+export type PosterExportResult =
+  | 'saved_gallery'
+  | 'downloaded'
+  | 'shared'
+  | 'copied'
+  | 'denied'
+  | 'failed';
+
+export type PosterPrepareXResult =
+  | 'copied_image'
+  | 'saved_gallery'
+  | 'downloaded'
+  | 'text_only';
+
+async function saveNativePosterToGallery(
+  posterRef?: React.RefObject<React.ComponentRef<typeof View> | null>
+): Promise<'saved_gallery' | 'denied' | 'error'> {
+  if (!posterRef?.current) return 'error';
+  try {
+    const perm = await requestPermissionsAsync(true, ['photo']);
+    if (!perm.granted) {
+      return 'denied';
+    }
+    const localUri = await captureRef(posterRef, {
+      format: 'png',
+      quality: 1,
+      result: 'tmpfile',
+    });
+    if (!localUri) return 'error';
+    await Asset.create(localUri);
+    return 'saved_gallery';
+  } catch {
+    return 'error';
+  }
+}
+
 /**
- * Generates a 1080px-wide 「空織 · 无言之器」v5.0.0 Zero-Language Exhibition Poster PNG.
+ * Exports the year review poster:
+ * - Native (Android / iOS): captures rendered view via react-native-view-shot and saves PNG to gallery via expo-media-library (SDK 58 Asset.create).
+ * - Web: draws 1080px PNG via offscreen canvas and downloads it.
  */
 export async function exportYearReviewPoster(
   summary: YearReviewSummary,
-  theme: PosterExportTheme,
-  mapEvents?: EventItem[]
-): Promise<'downloaded' | 'shared' | 'copied' | 'failed'> {
+  mapEvents?: EventItem[],
+  posterRef?: React.RefObject<React.ComponentRef<typeof View> | null>,
+  photoUri?: string
+): Promise<PosterExportResult> {
   if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    const saved = await saveNativePosterToGallery(posterRef);
+    if (saved === 'saved_gallery' || saved === 'denied') {
+      return saved;
+    }
     const text = formatYearReviewShareText(summary);
     try {
       await Share.share({ message: text });
@@ -718,7 +904,7 @@ export async function exportYearReviewPoster(
     }
   }
 
-  const canvas = await renderPosterCanvas(summary, theme, mapEvents);
+  const canvas = await renderPosterCanvas(summary, mapEvents, photoUri);
   if (!canvas) {
     const ok = await copyText(formatYearReviewShareText(summary));
     return ok ? 'copied' : 'failed';
@@ -733,17 +919,21 @@ export async function exportYearReviewPoster(
 }
 
 /**
- * Prepares the 1080px poster PNG for attaching to an X post (clipboard PNG first, silent fallback to download).
+ * Prepares the poster PNG for attaching to an X post:
+ * - Native: saves PNG directly to gallery so user can attach it immediately.
+ * - Web: clipboard PNG first, silent fallback to download.
  */
 export async function preparePosterForX(
   summary: YearReviewSummary,
-  theme: PosterExportTheme,
-  mapEvents?: EventItem[]
-): Promise<'copied_image' | 'downloaded' | 'text_only'> {
+  mapEvents?: EventItem[],
+  posterRef?: React.RefObject<React.ComponentRef<typeof View> | null>,
+  photoUri?: string
+): Promise<PosterPrepareXResult> {
   if (Platform.OS !== 'web' || typeof document === 'undefined') {
-    return 'text_only';
+    const saved = await saveNativePosterToGallery(posterRef);
+    return saved === 'saved_gallery' ? 'saved_gallery' : 'text_only';
   }
-  const canvas = await renderPosterCanvas(summary, theme, mapEvents);
+  const canvas = await renderPosterCanvas(summary, mapEvents, photoUri);
   if (!canvas) return 'text_only';
 
   try {

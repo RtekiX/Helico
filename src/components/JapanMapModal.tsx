@@ -14,8 +14,8 @@ import Svg,
   Circle,
   Defs,
   G,
-  LinearGradient as SvgLinearGradient,
   Path,
+  RadialGradient,
   Rect,
   Stop,
   Text as SvgText,
@@ -242,6 +242,17 @@ export function JapanMapModal({
           Number(dynamicAllViewBox.split(' ')[2]) / 340
         )
       : 1 / viewConfig.zoom;
+
+  const chinaGradGeom = useMemo(() => {
+    const [vx = 0, vy = 0, vw = 340, vh = 340] = viewConfig.viewBox
+      .split(' ')
+      .map(Number);
+    return {
+      cx: vx + vw * 0.44,
+      cy: vy + vh * 0.54,
+      r: Math.min(vw * 0.42, vh * 0.48),
+    };
+  }, [viewConfig.viewBox]);
 
   const projectToSvgBox = (svgX: number, svgY: number) => {
     if (svgBox.width <= 0 || svgBox.height <= 0) return null;
@@ -534,31 +545,50 @@ export function JapanMapModal({
               >
                 {region === 'all' && mapData.overseasPins.length > 0 ? (
                   <Defs>
-                    <SvgLinearGradient
+                    <RadialGradient
                       id="mapChinaFade"
                       gradientUnits="userSpaceOnUse"
-                      x1="-310"
-                      y1="60"
-                      x2="-40"
-                      y2="340"
+                      cx={chinaGradGeom.cx}
+                      cy={chinaGradGeom.cy}
+                      r={chinaGradGeom.r}
                     >
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={0} />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.68} />
                       <Stop
-                        offset="35%"
+                        offset="58%"
                         stopColor="#FFFFFF"
-                        stopOpacity={0.18}
+                        stopOpacity={0.44}
+                      />
+                      <Stop offset="95%" stopColor="#FFFFFF" stopOpacity={0} />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
+                    </RadialGradient>
+                    <RadialGradient
+                      id="mapChinaFadeStroke"
+                      gradientUnits="userSpaceOnUse"
+                      cx={chinaGradGeom.cx}
+                      cy={chinaGradGeom.cy}
+                      r={chinaGradGeom.r}
+                    >
+                      <Stop
+                        offset="0%"
+                        stopColor={theme.extensions.geoMap.coastline}
+                        stopOpacity={1}
                       />
                       <Stop
-                        offset="75%"
-                        stopColor="#FFFFFF"
-                        stopOpacity={0.56}
+                        offset="60%"
+                        stopColor={theme.extensions.geoMap.coastline}
+                        stopOpacity={0.78}
+                      />
+                      <Stop
+                        offset="95%"
+                        stopColor={theme.extensions.geoMap.coastline}
+                        stopOpacity={0}
                       />
                       <Stop
                         offset="100%"
-                        stopColor="#FFFFFF"
-                        stopOpacity={0.56}
+                        stopColor={theme.extensions.geoMap.coastline}
+                        stopOpacity={0}
                       />
-                    </SvgLinearGradient>
+                    </RadialGradient>
                   </Defs>
                 ) : null}
 
@@ -572,15 +602,16 @@ export function JapanMapModal({
                     <Path
                       d={EAST_ASIA_PATHS.chinaCoastLine}
                       fill="none"
-                      stroke={theme.extensions.geoMap.coastline}
+                      stroke="url(#mapChinaFadeStroke)"
                       strokeWidth={0.9 * invZoom}
                       strokeLinecap="round"
                     />
                     <Path
                       d={EAST_ASIA_PATHS.korea}
-                      fill="rgba(255,255,255,0.72)"
+                      fill="rgba(255,255,255,0.62)"
                       stroke={theme.extensions.geoMap.coastline}
-                      strokeWidth={0.85 * invZoom}
+                      strokeOpacity={0.62}
+                      strokeWidth={0.75 * invZoom}
                     />
                     <Path
                       d={EAST_ASIA_PATHS.taiwan}
@@ -1116,7 +1147,7 @@ export function JapanMapModal({
                             ) : null}
                           </View>
                           {pt.secondary ? (
-                            <Text numberOfLines={1} style={styles.eventSubTitle}>
+                            <Text numberOfLines={2} style={styles.eventSubTitle}>
                               {pt.secondary}
                             </Text>
                           ) : null}

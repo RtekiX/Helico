@@ -87,5 +87,7 @@
    - `npm run audit:tokens`（7/7 全绿）
    - `npx @expo/agent-cli typecheck`（`0` 错误）
    - `npx @expo/agent-cli lint`（本次改动文件 `0` 错误 / `0` 警告；发版前同步检查 Web 导出）
-5. **Pixel Verification & Fresh-Instance Blind Test（实机像素验收与零记忆盲测）**：在可用视口与 Light/Dark 双模式下核验实机画面与动效质感，需要外部盲测时新建零记忆实例执行（尊重用户环境与权限，避免无谓高频弹窗）；
+5. **Pixel Verification & Fresh-Instance Blind Test（实机像素验收、全高度截屏闸门与零记忆盲测）**：
+   - **Full-Height Pixel QA Gate（强制）**：凡涉及视觉布局、SVG/Canvas 矢量图、背景渐变、海报或地图的改动，交付用户前**必须**使用真实渲染环境抓取完整视口高度的分段高清截图（顶部 / 中段 / 底部，严禁只看首屏或仅靠静态门禁替代肉眼验收），自检无任何硬边截断、接缝、错位或溢出后，提交 **`D8 Chief Visual Design Critic`** 独立审阅并拿到明确 **PASS** 方可交付；
+   - 在可用视口与 Light/Dark 双模式下核验实机画面与动效质感，需要外部盲测时新建零记忆实例执行（尊重用户环境与权限，避免无谓高频弹窗）；
 6. **Deliverable & Release SOP（留痕交付）**：更新 [CHANGELOG.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/CHANGELOG.md) 记录变更与可回滚边界；正式打标或产出安卓 APK/AAB 时严格执行 [RELEASE_SOP.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/RELEASE_SOP.md)，沉淀通用方法至 [SILENT_CRAFT_PLAYBOOK.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/SILENT_CRAFT_PLAYBOOK.md)。
