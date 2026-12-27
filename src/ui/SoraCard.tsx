@@ -1,52 +1,74 @@
 import React from 'react';
-import { StyleSheet, View, ViewStyle } from 'react-native';
-import {
-  soraCanvas,
-  soraRadii,
-  soraShadows,
-} from '../theme/soraori';
+import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { soraRadius } from '../theme/v8/tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
 
-export type SoraCardTone = 'paper' | 'veil' | 'mist';
+export type SoraCardMaterial =
+  | 'elevated'
+  | 'opaqueReset'
+  | 'raisedTint'
+  | 'recessed';
 
-/**
- * Closed-world card container.
- * By design, borderWidth and borderColor are NOT exposed as props to prevent 1px-border-crutch regression.
- */
 interface SoraCardProps {
-  tone?: SoraCardTone;
+  material?: SoraCardMaterial;
   spineColor?: string;
   radius?: number;
   padding?: number;
-  style?: Omit<ViewStyle, 'borderWidth' | 'borderColor'>;
+  style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }
 
+/**
+ * Closed-world Soraori v8.1.0 Z1 planar container.
+ * - Strictly shadow.none and blur.none
+ * - ZERO 4-sided borders: Light uses bottom crease hairline; Dark uses top specular hairline
+ * - 'opaqueReset' renders solid opaque surface inside Z3 frosted sheets
+ */
 export function SoraCard({
-  tone = 'paper',
+  material = 'elevated',
   spineColor,
-  radius = soraRadii.folio,
+  radius = soraRadius.md,
   padding = 16,
   style,
   children,
 }: SoraCardProps) {
+  const { theme, isDark } = useSoraTheme();
+  const c = theme.color;
+
+  const surfaceStyle: ViewStyle =
+    material === 'recessed'
+      ? { backgroundColor: c.bg.layer.recessed }
+      : material === 'raisedTint'
+        ? { backgroundColor: c.bg.layer.raisedAlpha }
+        : material === 'opaqueReset'
+          ? { backgroundColor: c.bg.surface.elevated }
+          : {
+              backgroundColor: c.bg.surface.elevated,
+              ...(isDark
+                ? {
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    borderTopColor: c.border.edge.specularTop,
+                  }
+                : {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: c.border.edge.creaseBottom,
+                  }),
+            };
+
   return (
     <View
       style={[
         styles.base,
         { borderRadius: radius, padding },
-        tone === 'paper' && styles.paper,
-        tone === 'veil' && styles.veil,
-        tone === 'mist' && styles.mist,
+        surfaceStyle,
+        theme.shadow.none,
         style,
       ]}
     >
       {spineColor ? (
         <View
           pointerEvents="none"
-          style={[
-            styles.spine,
-            { backgroundColor: spineColor },
-          ]}
+          style={[styles.spine, { backgroundColor: spineColor }]}
         />
       ) : null}
       {children}
@@ -58,17 +80,6 @@ const styles = StyleSheet.create({
   base: {
     overflow: 'hidden',
     position: 'relative',
-  },
-  paper: {
-    backgroundColor: soraCanvas.readingPaper,
-    ...soraShadows.veilCard,
-  },
-  veil: {
-    backgroundColor: soraCanvas.veilSurface,
-    ...soraShadows.veilCard,
-  },
-  mist: {
-    backgroundColor: soraCanvas.veilRecessed,
   },
   spine: {
     position: 'absolute',

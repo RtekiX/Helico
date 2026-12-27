@@ -9,7 +9,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppIcon, mineralGlaze, mineralInk, shadows } from '../ui';
+import { AppIcon, soraFonts, soraRadius, useSoraTheme } from '../ui';
 import { motion, useReducedMotion } from '../theme/motion';
 
 export interface ToastPayload {
@@ -26,6 +26,8 @@ interface ToastProps {
 }
 
 export function Toast({ toast, onDismiss }: ToastProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const [rendered, setRendered] = useState<ToastPayload | null>(null);
@@ -80,6 +82,8 @@ export function Toast({ toast, onDismiss }: ToastProps) {
         pointerEvents="auto"
         style={[
           styles.pill,
+          { backgroundColor: c.bg.action.strong },
+          theme.shadow.drop.md,
           hasActions && styles.pillInteractive,
           {
             opacity,
@@ -90,11 +94,14 @@ export function Toast({ toast, onDismiss }: ToastProps) {
         <View style={styles.msgRow}>
           <AppIcon
             name="check"
-            size={13.5}
-            color={mineralInk.onDarkPrimary}
+            size={14}
+            color={c.text.onPrimary}
             active
           />
-          <Text numberOfLines={1} style={styles.text}>
+          <Text
+            numberOfLines={1}
+            style={[styles.text, { color: c.text.onPrimary }]}
+          >
             {rendered.message}
           </Text>
         </View>
@@ -112,10 +119,15 @@ export function Toast({ toast, onDismiss }: ToastProps) {
                 }}
                 style={({ pressed }) => [
                   styles.primaryAction,
+                  {
+                    backgroundColor: theme.isDark
+                      ? 'rgba(19, 24, 34, 0.14)'
+                      : 'rgba(255, 255, 255, 0.20)',
+                  },
                   pressed && styles.actionPressed,
                 ]}
               >
-                <Text style={styles.primaryActionText}>
+                <Text style={[styles.primaryActionText, { color: c.text.onPrimary }]}>
                   {rendered.actionLabel}
                 </Text>
               </Pressable>
@@ -132,10 +144,20 @@ export function Toast({ toast, onDismiss }: ToastProps) {
                 }}
                 style={({ pressed }) => [
                   styles.secondaryAction,
+                  {
+                    backgroundColor: theme.isDark
+                      ? 'rgba(19, 24, 34, 0.08)'
+                      : 'rgba(255, 255, 255, 0.10)',
+                  },
                   pressed && styles.actionPressed,
                 ]}
               >
-                <Text style={styles.secondaryActionText}>
+                <Text
+                  style={[
+                    styles.secondaryActionText,
+                    { color: c.text.onPrimary },
+                  ]}
+                >
                   {rendered.secondaryLabel}
                 </Text>
               </Pressable>
@@ -160,15 +182,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: mineralGlaze.obsidianAction,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 9999,
+    paddingVertical: 10,
+    borderRadius: soraRadius.full,
     maxWidth: '100%',
-    ...shadows.obsidianOrb,
   },
   pillInteractive: {
-    paddingRight: 9,
+    paddingRight: 10,
   },
   msgRow: {
     flexDirection: 'row',
@@ -177,9 +197,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   text: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: mineralInk.onDarkPrimary,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 14,
   },
   actions: {
     flexDirection: 'row',
@@ -188,32 +207,28 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   primaryAction: {
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 9999,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: soraRadius.full,
     ...(Platform.OS === 'web'
       ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
       : null),
   },
   primaryActionText: {
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 12,
-    fontWeight: '600',
-    color: '#FFFFFF',
   },
   secondaryAction: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 9999,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: soraRadius.full,
     ...(Platform.OS === 'web'
       ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
       : null),
   },
   secondaryActionText: {
+    fontFamily: soraFonts.uiRegular,
     fontSize: 12,
-    fontWeight: '500',
-    color: mineralInk.onDarkSecondary,
   },
   actionPressed: {
     opacity: 0.72,

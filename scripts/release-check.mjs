@@ -136,7 +136,8 @@ if (missingRules.length === 0) {
   fail('.gitignore protections', `Missing rules: ${missingRules.join(', ')}`);
 }
 
-// 8. Static checks + Android JS bundle export
+// 8. Design token audit + static checks + Android JS bundle export
+runStep('Soraori v8.1.0 token audit', 'npm run audit:tokens');
 runStep('TypeScript typecheck', 'npx tsc --noEmit');
 runStep('ESLint (no cache)', 'npx eslint . --no-cache');
 

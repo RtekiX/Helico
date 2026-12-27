@@ -234,3 +234,52 @@ export function extractSeriesName(title: string): string | null {
   const tags = extractSeriesTags(title);
   return tags[0] ?? null;
 }
+
+const CITY_ALIAS_GROUPS: string[][] = [
+  ['东京', '東京', 'tokyo'],
+  ['横滨', '横浜', 'yokohama'],
+  ['大阪', 'osaka'],
+  ['香港', 'hong kong', 'hk'],
+  ['首尔', '首爾', 'ソウル', 'seoul'],
+  ['名古屋', 'nagoya'],
+  ['福冈', '福岡', 'fukuoka'],
+  ['札幌', 'sapporo'],
+  ['千叶', '千葉', 'chiba'],
+  ['埼玉', 'さいたま', 'saitama'],
+  ['神户', '神戸', 'kobe'],
+  ['京都', 'kyoto'],
+  ['奈良', 'nara'],
+  ['仙台', 'sendai'],
+];
+
+function containsCityAlias(text: string, city: string): boolean {
+  const normText = text.normalize('NFKC').toLowerCase();
+  const normCity = city.normalize('NFKC').toLowerCase().trim();
+  if (!normCity) return false;
+  if (normText.includes(normCity)) return true;
+  for (const group of CITY_ALIAS_GROUPS) {
+    if (group.some((a) => normCity.includes(a))) {
+      if (group.some((a) => normText.includes(a))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Smart venue + city display formatter (zero redundancy, zero missing context):
+ * - Avoids duplicating city when venue or title/context already names it (e.g. "香港亚洲国际博览馆", "東京ガーデンシアター")
+ * - Appends lightweight " · {city}" suffix only when city is absent (e.g. "BIGCAT · 大阪", "duo MUSIC EXCHANGE · 东京")
+ */
+export function formatVenueWithSmartCity(
+  venue?: string,
+  city?: string,
+  contextText?: string
+): string {
+  const cleanVenue = (venue || '').trim();
+  const cleanCity = (city || '').trim();
+  if (!cleanVenue) return cleanCity;
+  if (!cleanCity) return cleanVenue;
+  if (containsCityAlias(cleanVenue, cleanCity)) return cleanVenue;
+  if (contextText && containsCityAlias(contextText, cleanCity)) return cleanVenue;
+  return `${cleanVenue} · ${cleanCity}`;
+}

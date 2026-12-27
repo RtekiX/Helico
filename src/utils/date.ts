@@ -130,6 +130,49 @@ export function getDaysUntil(dateStr: string): {
   };
 }
 
+export type CountdownKind = 'today' | 'tomorrow' | 'soon' | 'days' | 'far' | 'past';
+
+export interface CountdownParts {
+  kind: CountdownKind;
+  primary: string;
+  unit: string;
+  full: string;
+}
+
+/**
+ * Unambiguous human-readable countdown parts (replaces seat/gate-like "D-38").
+ * - 0 days: 今天
+ * - 1 day: 明天
+ * - 2..7 days: soon (N + 天后)
+ * - 8..999 days: days (N + 天后)
+ * - >= 1000 days: YYYY.MM
+ * - < 0 days: past (empty)
+ */
+export function formatCountdownParts(targetDate: string): CountdownParts {
+  const { diff } = getDaysUntil(targetDate);
+  if (diff < 0) {
+    return { kind: 'past', primary: '', unit: '', full: '' };
+  }
+  if (diff === 0) {
+    return { kind: 'today', primary: '今天', unit: '', full: '今天' };
+  }
+  if (diff === 1) {
+    return { kind: 'tomorrow', primary: '明天', unit: '', full: '明天' };
+  }
+  if (diff >= 1000) {
+    const parts = parseDateParts(targetDate);
+    const ym = parts ? `${parts.year}.${pad2(parts.month)}` : targetDate;
+    return { kind: 'far', primary: ym, unit: '', full: ym };
+  }
+  const n = String(diff);
+  return {
+    kind: diff <= 7 ? 'soon' : 'days',
+    primary: n,
+    unit: '天后',
+    full: `${n} 天后`,
+  };
+}
+
 export function formatShortDate(dateStr: string): {
   monthDay: string;
   weekday: string;

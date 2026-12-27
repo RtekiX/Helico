@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { motion, useReducedMotion } from '../theme/motion';
-import { mineralCanvas, shadows } from './tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
 
 interface SlidingLensProps {
   count: number;
@@ -12,18 +12,15 @@ interface SlidingLensProps {
   variant?: 'dock' | 'segment';
 }
 
-/**
- * Crisp zero-border sliding pill shared by Floating Dock & Segmented Control.
- * Pure translateX spring (ζ = 0.893, ~155ms, zero wobble).
- */
 export function SlidingLens({
   count,
   selectedIndex,
   trackWidth,
   padding = 5,
-  radius = 23,
+  radius = 24,
   variant = 'segment',
 }: SlidingLensProps) {
+  const { theme } = useSoraTheme();
   const reduced = useReducedMotion();
   const lensWidth =
     count > 0 && trackWidth > 0 ? (trackWidth - padding * 2) / count : 0;
@@ -38,7 +35,6 @@ export function SlidingLens({
     const indexChanged = prevIndexRef.current !== selectedIndex;
     prevIndexRef.current = selectedIndex;
 
-    // Snap immediately on first measurement, width-only relayout, or Reduce Motion
     if (!hasInit.current || !indexChanged || reduced) {
       translateX.stopAnimation();
       translateX.setValue(target);
@@ -59,15 +55,19 @@ export function SlidingLens({
       pointerEvents="none"
       style={[
         styles.lens,
-        variant === 'dock' ? styles.dockLens : styles.segmentLens,
         {
           width: lensWidth,
           top: padding,
           bottom: padding,
           left: padding,
           borderRadius: radius,
+          backgroundColor:
+            variant === 'dock'
+              ? theme.color.bg.layer.raisedAlpha
+              : theme.color.bg.surface.elevated,
           transform: [{ translateX }],
         },
+        variant === 'segment' ? theme.shadow.none : null,
       ]}
     />
   );
@@ -76,12 +76,5 @@ export function SlidingLens({
 const styles = StyleSheet.create({
   lens: {
     position: 'absolute',
-  },
-  dockLens: {
-    backgroundColor: mineralCanvas.dockLens,
-  },
-  segmentLens: {
-    backgroundColor: mineralCanvas.surfacePure,
-    ...shadows.segmentedThumb,
   },
 });

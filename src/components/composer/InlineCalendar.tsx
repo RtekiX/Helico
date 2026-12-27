@@ -1,21 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   PanResponder,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
-  ViewStyle,
 } from 'react-native';
 import {
   AppIcon,
-  soraAccent,
-  soraCanvas,
+  noOutline,
   soraFonts,
-  soraInk,
-  soraSemantics,
+  soraRadius,
+  useSoraTheme,
 } from '../../ui';
 import {
   buildMonthCalendar,
@@ -34,19 +31,16 @@ interface InlineCalendarProps {
   onSelect: (dateStr: string) => void;
 }
 
-/**
- * Soraori v7 Swipeable Inline Month Calendar:
- * - Zero todo shortcuts (no 今天 / 明天 / 本周六 / 下周六)
- * - Horizontal swipe left/right to page months smoothly
- * - Quick year/month grid jump for concert bookings months/years ahead
- * - Selected day = Iris Weave #5F4E94 circle; Today = micro-gold glint safely below numeral
- */
 export const InlineCalendar = React.memo(function InlineCalendar({
   value,
   todayStr,
   eventDates,
   onSelect,
 }: InlineCalendarProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
+  const cal = theme.extensions.calendar;
+
   const todayParts = parseDateParts(todayStr)!;
   const selectedParts = parseDateParts(value) ?? todayParts;
 
@@ -114,7 +108,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
 
   return (
     <View style={styles.wrap}>
-      {/* Month header */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Pressable
@@ -122,10 +115,10 @@ export const InlineCalendar = React.memo(function InlineCalendar({
             accessibilityLabel="上个月"
             hitSlop={8}
             onPress={() => shiftMonth(-1)}
-            style={styles.navOrb}
+            style={[styles.navOrb, { backgroundColor: c.bg.layer.raisedSolid }]}
           >
             <View style={styles.flipLeft}>
-              <AppIcon name="chevron-right" size={13} color={soraInk.cedarSlate} />
+              <AppIcon name="chevron-right" size={14} color={c.text.secondary} />
             </View>
           </Pressable>
 
@@ -139,13 +132,13 @@ export const InlineCalendar = React.memo(function InlineCalendar({
             }}
             style={styles.titlePill}
           >
-            <Text style={styles.monthTitle}>
+            <Text style={[styles.monthTitle, { color: c.text.primary }]}>
               {`${viewYear}.${String(viewMonth).padStart(2, '0')}`}
             </Text>
             <AppIcon
               name={ymPickerOpen ? 'chevron-up' : 'chevron-down'}
-              size={12}
-              color={soraInk.cedarMist}
+              size={14}
+              color={c.icon.muted}
             />
           </Pressable>
 
@@ -154,9 +147,9 @@ export const InlineCalendar = React.memo(function InlineCalendar({
             accessibilityLabel="下个月"
             hitSlop={8}
             onPress={() => shiftMonth(1)}
-            style={styles.navOrb}
+            style={[styles.navOrb, { backgroundColor: c.bg.layer.raisedSolid }]}
           >
-            <AppIcon name="chevron-right" size={13} color={soraInk.cedarSlate} />
+            <AppIcon name="chevron-right" size={14} color={c.text.secondary} />
           </Pressable>
         </View>
       </View>
@@ -177,12 +170,19 @@ export const InlineCalendar = React.memo(function InlineCalendar({
                     haptics.selection();
                     setYmYearFilter(yr);
                   }}
-                  style={[styles.yearPill, active && styles.yearPillActive]}
+                  style={[
+                    styles.yearPill,
+                    {
+                      backgroundColor: active
+                        ? c.bg.action.strong
+                        : c.bg.layer.raisedSolid,
+                    },
+                  ]}
                 >
                   <Text
                     style={[
                       styles.yearPillText,
-                      active && styles.yearPillTextActive,
+                      { color: active ? c.text.onPrimary : c.text.secondary },
                     ]}
                   >
                     {yr}
@@ -202,13 +202,23 @@ export const InlineCalendar = React.memo(function InlineCalendar({
                   onPress={() => handlePickMonth(ymYearFilter, m)}
                   style={[
                     styles.monthCell,
-                    isCurrent && styles.monthCellActive,
+                    {
+                      backgroundColor: isCurrent
+                        ? c.semantic.accent
+                        : c.bg.layer.raisedSolid,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.monthCellText,
-                      isCurrent && styles.monthCellTextActive,
+                      {
+                        color: isCurrent
+                          ? theme.isDark
+                            ? c.bg.surface.base
+                            : c.text.onPrimary
+                          : c.text.primary,
+                      },
                     ]}
                   >
                     {String(m).padStart(2, '0')}
@@ -226,8 +236,10 @@ export const InlineCalendar = React.memo(function InlineCalendar({
                 key={w}
                 style={[
                   styles.weekText,
-                  idx === 5 && styles.weekSat,
-                  idx === 6 && styles.weekSun,
+                  {
+                    color:
+                      idx === 5 ? cal.sat : idx === 6 ? cal.sun : c.text.tertiary,
+                  },
                 ]}
               >
                 {w}
@@ -260,24 +272,43 @@ export const InlineCalendar = React.memo(function InlineCalendar({
                   <View
                     style={[
                       styles.dayCircle,
-                      isSelected && styles.dayCircleSelected,
-                      !isSelected && isToday && styles.dayCircleToday,
+                      isSelected && { backgroundColor: c.semantic.accent },
+                      !isSelected &&
+                        isToday && { backgroundColor: theme.semanticSoft.warning },
                     ]}
                   >
                     <Text
                       style={[
                         styles.dayText,
-                        isSelected && styles.dayTextSelected,
-                        !isSelected && isToday && styles.dayTextToday,
+                        {
+                          color: isSelected
+                            ? theme.isDark
+                              ? c.bg.surface.base
+                              : c.text.onPrimary
+                            : isToday
+                              ? c.semantic.warning
+                              : c.text.primary,
+                          fontFamily:
+                            isSelected || isToday
+                              ? soraFonts.monoSemiBold
+                              : soraFonts.monoRegular,
+                        },
                       ]}
                     >
                       {day}
                     </Text>
                   </View>
                   {isToday && !isSelected ? (
-                    <View style={styles.todayDot} />
+                    <View
+                      style={[styles.dot, { backgroundColor: c.semantic.warning }]}
+                    />
                   ) : hasEvent && !isSelected ? (
-                    <View style={styles.eventDot} />
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: c.semantic.accent, opacity: 0.55 },
+                      ]}
+                    />
                   ) : (
                     <View style={styles.dotSpacer} />
                   )}
@@ -285,7 +316,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
               );
             })}
           </View>
-
         </View>
       )}
     </View>
@@ -306,18 +336,15 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
   },
   navOrb: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: soraCanvas.recessedSoft,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+    ...noOutline,
   },
   flipLeft: {
     transform: [{ rotate: '180deg' }],
@@ -326,17 +353,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 10,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+    borderRadius: soraRadius.sm,
+    ...noOutline,
   },
   monthTitle: {
     fontFamily: soraFonts.displaySemiBold,
-    fontSize: 15,
-    color: soraInk.cedarInk,
+    fontSize: 17,
     fontVariant: ['tabular-nums'],
   },
   weekRow: {
@@ -346,15 +370,9 @@ const styles = StyleSheet.create({
   weekText: {
     flex: 1,
     textAlign: 'center',
-    fontFamily: soraFonts.uiMedium,
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 11,
-    color: soraInk.cedarMist,
-  },
-  weekSat: {
-    color: '#4A7EC0',
-  },
-  weekSun: {
-    color: '#B85366',
+    lineHeight: 13.5,
   },
   grid: {
     flexDirection: 'row',
@@ -366,9 +384,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 2,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+    ...noOutline,
   },
   dayCircle: {
     width: 32,
@@ -377,94 +393,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayCircleSelected: {
-    backgroundColor: soraAccent.irisPrimary,
-  },
-  dayCircleToday: {
-    backgroundColor: soraSemantics.amber.bg,
-  },
   dayText: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 13,
-    color: soraInk.cedarInk,
+    fontSize: 14,
     fontVariant: ['tabular-nums'],
   },
-  dayTextSelected: {
-    color: soraInk.stageIvory,
-  },
-  dayTextToday: {
-    color: soraSemantics.amber.ink,
-  },
-  todayDot: {
+  dot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: soraSemantics.amber.dot,
-    marginTop: 2,
-  },
-  eventDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: soraAccent.irisPrimary,
-    opacity: 0.55,
     marginTop: 2,
   },
   dotSpacer: {
     height: 6,
-  },
-  swipeHint: {
-    marginTop: 4,
-    textAlign: 'center',
-    fontFamily: soraFonts.uiRegular,
-    fontSize: 10.5,
-    color: soraInk.cedarMist,
   },
   ymPanel: {
     gap: 10,
     paddingTop: 4,
   },
   yearRow: {
-    gap: 8,
+    gap: 10,
   },
   yearPill: {
     paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: soraCanvas.recessedSoft,
-  },
-  yearPillActive: {
-    backgroundColor: soraInk.cedarInk,
+    borderRadius: soraRadius.full,
   },
   yearPillText: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 12.5,
-    color: soraInk.cedarSlate,
-  },
-  yearPillTextActive: {
-    color: soraInk.stageIvory,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
   },
   monthGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   monthCell: {
-    width: '23%',
+    width: '22%',
     paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: soraCanvas.recessedSoft,
+    borderRadius: soraRadius.sm,
     alignItems: 'center',
   },
-  monthCellActive: {
-    backgroundColor: soraAccent.irisPrimary,
-  },
   monthCellText: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 13,
-    color: soraInk.cedarInk,
-  },
-  monthCellTextActive: {
-    color: soraInk.stageIvory,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 14,
   },
 });

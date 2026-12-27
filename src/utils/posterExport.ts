@@ -35,12 +35,6 @@ function dayDiffUtc(a: string, b: string): number {
   );
 }
 
-function formatNativeChapterCities(cities: string[]): string {
-  if (cities.length === 0) return '';
-  if (cities.length <= 2) return cities.join(' · ');
-  return `${cities[0]} +${cities.length - 1}`;
-}
-
 function drawFourPointStar(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -179,7 +173,7 @@ async function renderPosterCanvas(
   try {
     const isDark = theme === 'dark';
     const fontDisplay = '"Sora_300Light", "Sora", "Zen Kaku Gothic New", "PingFang SC", sans-serif';
-    const fontSans = '"Manrope_500Medium", "Manrope", "Zen Kaku Gothic New", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+    const fontSans = '"Manrope_400Regular", "Manrope", "Zen Kaku Gothic New", "PingFang SC", "Microsoft YaHei UI", sans-serif';
     const fontBold = '"Manrope_600SemiBold", "Manrope", "Zen Kaku Gothic New", "PingFang SC", "Microsoft YaHei UI", sans-serif';
     const fontMono = '"IBMPlexMono_400Regular", "IBM Plex Mono", ui-monospace, monospace';
 
@@ -187,6 +181,7 @@ async function renderPosterCanvas(
       a.date.localeCompare(b.date)
     );
     const monthGroups: {
+      year: number;
       month: number;
       runDays: number;
       cities: string[];
@@ -195,9 +190,17 @@ async function renderPosterCanvas(
     }[] = [];
 
     for (const item of asc) {
+      const itemYear = parseDateParts(item.date)?.year ?? 0;
       let g = monthGroups[monthGroups.length - 1];
-      if (!g || g.month !== item.month) {
-        g = { month: item.month, runDays: 1, cities: [], items: [], inRun: new Set() };
+      if (!g || g.year !== itemYear || g.month !== item.month) {
+        g = {
+          year: itemYear,
+          month: item.month,
+          runDays: 1,
+          cities: [],
+          items: [],
+          inRun: new Set(),
+        };
         monthGroups.push(g);
       }
       g.items.push(item);
@@ -506,19 +509,17 @@ async function renderPosterCanvas(
 
     for (const grp of monthGroups) {
       const isRun = grp.runDays >= 2;
-      const monthLabel = String(grp.month).padStart(2, '0');
+      const monthLabel =
+        summary.scope === 'all' && grp.year > 0
+          ? `${grp.year}.${String(grp.month).padStart(2, '0')}`
+          : String(grp.month).padStart(2, '0');
       ctx.textAlign = 'left';
       ctx.font = `300 40px ${fontDisplay}`;
       ctx.fillStyle = isRun ? accent : ink;
       ctx.fillText(monthLabel, padX, curY + 34);
       const ruleStart = padX + ctx.measureText(monthLabel).width + 18;
-
-      const cityRight = formatNativeChapterCities(grp.cities);
-      ctx.textAlign = 'right';
-      ctx.font = `400 22px ${fontSans}`;
-      ctx.fillStyle = muted;
-      ctx.fillText(cityRight, W - padX, curY + 29);
-      const ruleEnd = W - padX - ctx.measureText(cityRight).width - 18;
+      void fontSans;
+      const ruleEnd = W - padX;
 
       if (ruleEnd > ruleStart + 16) {
         ctx.strokeStyle = isRun ? threadCol : rule;

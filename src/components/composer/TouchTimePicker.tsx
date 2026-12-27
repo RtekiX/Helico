@@ -1,19 +1,6 @@
 import React, { useState } from 'react';
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  ViewStyle,
-} from 'react-native';
-import {
-  AppIcon,
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
-  radii,
-} from '../../ui';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppIcon, noOutline, soraFonts, soraRadius, useSoraTheme } from '../../ui';
 import { EventCategory } from '../../types/event';
 import { getTimeRoleLabels } from '../../utils/date';
 import * as haptics from '../../utils/haptics';
@@ -50,13 +37,6 @@ interface TouchTimePickerProps {
   onChangeStart: (v: string) => void;
 }
 
-/**
- * Zero-typing Japan Live/Expo touch time picker:
- * - Default active slot = 'start' (开演) so users naturally tap start then 1-tap "-1h / -30m" open pairing.
- * - Permanently labeled 开场 / 开演 slots with individual clear buttons.
- * - 08..21 (2×7) hour grid covers early Comiket/merch & evening concerts.
- * - Zero TextInput / zero keyboard popup / zero 390px overflow.
- */
 export const TouchTimePicker = React.memo(function TouchTimePicker({
   openTime,
   startTime,
@@ -64,6 +44,8 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
   onChangeOpen,
   onChangeStart,
 }: TouchTimePickerProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const [role, setRole] = useState<TimeRole>('start');
   const { openLabel, startLabel } = getTimeRoleLabels(category);
 
@@ -91,12 +73,10 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
   const showOpenPairing = Boolean(startTime && !openTime);
   const openMinus60 = showOpenPairing ? shiftMinutes(startTime, -60) : '';
   const openMinus30 = showOpenPairing ? shiftMinutes(startTime, -30) : '';
-
   const isInverted = Boolean(openTime && startTime && openTime > startTime);
 
   return (
     <View style={styles.wrap}>
-      {/* Dual permanently labeled slots (minWidth: 0 prevents Web flex overflow) */}
       <View style={styles.slotRow}>
         <Pressable
           accessibilityRole="button"
@@ -104,13 +84,19 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             haptics.selection();
             setRole('open');
           }}
-          style={[styles.slot, role === 'open' && styles.slotActive]}
+          style={[
+            styles.slot,
+            {
+              backgroundColor:
+                role === 'open' ? c.bg.action.strong : c.bg.layer.raisedSolid,
+            },
+          ]}
         >
           <View style={styles.slotTextCol}>
             <Text
               style={[
                 styles.slotLabel,
-                role === 'open' && styles.slotLabelActive,
+                { color: role === 'open' ? c.text.onPrimary : c.text.tertiary },
               ]}
             >
               {openLabel}
@@ -118,8 +104,14 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             <Text
               style={[
                 styles.slotValue,
-                !openTime && styles.slotPlaceholder,
-                role === 'open' && styles.slotValueActive,
+                {
+                  color:
+                    role === 'open'
+                      ? c.text.onPrimary
+                      : openTime
+                        ? c.text.primary
+                        : c.text.disabled,
+                },
               ]}
             >
               {openTime || '--:--'}
@@ -138,12 +130,8 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             >
               <AppIcon
                 name="close"
-                size={11}
-                color={
-                  role === 'open'
-                    ? 'rgba(255,255,255,0.8)'
-                    : mineralInk.tertiary
-                }
+                size={12}
+                color={role === 'open' ? c.text.onPrimary : c.icon.muted}
               />
             </Pressable>
           ) : null}
@@ -155,13 +143,19 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             haptics.selection();
             setRole('start');
           }}
-          style={[styles.slot, role === 'start' && styles.slotActive]}
+          style={[
+            styles.slot,
+            {
+              backgroundColor:
+                role === 'start' ? c.bg.action.strong : c.bg.layer.raisedSolid,
+            },
+          ]}
         >
           <View style={styles.slotTextCol}>
             <Text
               style={[
                 styles.slotLabel,
-                role === 'start' && styles.slotLabelActive,
+                { color: role === 'start' ? c.text.onPrimary : c.text.tertiary },
               ]}
             >
               {startLabel}
@@ -169,8 +163,14 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             <Text
               style={[
                 styles.slotValue,
-                !startTime && styles.slotPlaceholder,
-                role === 'start' && styles.slotValueActive,
+                {
+                  color:
+                    role === 'start'
+                      ? c.text.onPrimary
+                      : startTime
+                        ? c.text.primary
+                        : c.text.disabled,
+                },
               ]}
             >
               {startTime || '--:--'}
@@ -189,19 +189,14 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             >
               <AppIcon
                 name="close"
-                size={11}
-                color={
-                  role === 'start'
-                    ? 'rgba(255,255,255,0.8)'
-                    : mineralInk.tertiary
-                }
+                size={12}
+                color={role === 'start' ? c.text.onPrimary : c.icon.muted}
               />
             </Pressable>
           ) : null}
         </Pressable>
       </View>
 
-      {/* Japan Live smart open-time pairing */}
       {showOpenPairing ? (
         <View style={styles.pairRow}>
           <Pressable
@@ -210,10 +205,10 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
               haptics.selection();
               onChangeOpen(openMinus60);
             }}
-            style={styles.pairChip}
+            style={[styles.pairChip, { backgroundColor: theme.semanticSoft.accent }]}
           >
-            <Text style={styles.pairChipText}>
-              {openLabel} -1h ({openMinus60})
+            <Text style={[styles.pairChipText, { color: c.semantic.accent }]}>
+              {`${openLabel} -1h  ${openMinus60}`}
             </Text>
           </Pressable>
           <Pressable
@@ -222,30 +217,31 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
               haptics.selection();
               onChangeOpen(openMinus30);
             }}
-            style={styles.pairChip}
+            style={[styles.pairChip, { backgroundColor: theme.semanticSoft.accent }]}
           >
-            <Text style={styles.pairChipText}>
-              {openLabel} -30m ({openMinus30})
+            <Text style={[styles.pairChipText, { color: c.semantic.accent }]}>
+              {`${openLabel} -30m  ${openMinus30}`}
             </Text>
           </Pressable>
         </View>
       ) : isInverted ? (
-        <View style={styles.warnRow}>
-          <Text style={styles.warnText}>{openLabel}晚于{startLabel}</Text>
+        <View style={[styles.warnRow, { backgroundColor: theme.semanticSoft.danger }]}>
+          <Text style={[styles.warnText, { color: c.semantic.danger }]}>
+            {`${openLabel}晚于${startLabel}`}
+          </Text>
           <Pressable
             onPress={() => {
               haptics.selection();
               onChangeOpen(startTime);
               onChangeStart(openTime);
             }}
-            style={styles.swapChip}
+            style={[styles.swapChip, { backgroundColor: c.bg.surface.elevated }]}
           >
-            <Text style={styles.swapText}>互换</Text>
+            <Text style={[styles.swapText, { color: c.semantic.danger }]}>互换</Text>
           </Pressable>
         </View>
       ) : null}
 
-      {/* 08–21 Hour Grid (strict symmetrical 2×7 rows on every width) */}
       <View style={styles.hourGrid}>
         {HOUR_ROWS.map((row, rowIdx) => (
           <View key={rowIdx} style={styles.hourRow}>
@@ -256,10 +252,20 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
                   key={h}
                   accessibilityRole="button"
                   onPress={() => handleSelectHour(h)}
-                  style={[styles.hourCell, active && styles.hourCellActive]}
+                  style={[
+                    styles.hourCell,
+                    {
+                      backgroundColor: active
+                        ? c.bg.action.strong
+                        : c.bg.layer.raisedSolid,
+                    },
+                  ]}
                 >
                   <Text
-                    style={[styles.hourText, active && styles.hourTextActive]}
+                    style={[
+                      styles.hourText,
+                      { color: active ? c.text.onPrimary : c.text.primary },
+                    ]}
                   >
                     {pad2(h)}
                   </Text>
@@ -270,7 +276,6 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
         ))}
       </View>
 
-      {/* Minutes + ±5m fine stepper */}
       <View style={styles.minuteRow}>
         {MINUTES.map((m) => {
           const active = activeParsed?.m === m;
@@ -279,10 +284,22 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
               key={m}
               accessibilityRole="button"
               onPress={() => handleSelectMinute(m)}
-              style={[styles.minChip, active && styles.minChipActive]}
+              style={[
+                styles.minChip,
+                {
+                  backgroundColor: active
+                    ? c.bg.action.strong
+                    : c.bg.layer.raisedSolid,
+                },
+              ]}
             >
-              <Text style={[styles.minText, active && styles.minTextActive]}>
-                :{pad2(m)}
+              <Text
+                style={[
+                  styles.minText,
+                  { color: active ? c.text.onPrimary : c.text.primary },
+                ]}
+              >
+                {`:${pad2(m)}`}
               </Text>
             </Pressable>
           );
@@ -293,17 +310,17 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
             accessibilityRole="button"
             accessibilityLabel="减少5分钟"
             onPress={() => handleStep(-5)}
-            style={styles.stepBtn}
+            style={[styles.stepBtn, { backgroundColor: c.bg.layer.raisedSolid }]}
           >
-            <Text style={styles.stepText}>-5</Text>
+            <Text style={[styles.stepText, { color: c.text.secondary }]}>-5</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="增加5分钟"
             onPress={() => handleStep(5)}
-            style={styles.stepBtn}
+            style={[styles.stepBtn, { backgroundColor: c.bg.layer.raisedSolid }]}
           >
-            <Text style={styles.stepText}>+5</Text>
+            <Text style={[styles.stepText, { color: c.text.secondary }]}>+5</Text>
           </Pressable>
         </View>
       </View>
@@ -317,7 +334,7 @@ const styles = StyleSheet.create({
   },
   slotRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   slot: {
     flex: 1,
@@ -325,178 +342,130 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: mineralCanvas.recessedOnWhite,
-    borderRadius: radii.sm,
+    borderRadius: soraRadius.sm,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
-  },
-  slotActive: {
-    backgroundColor: mineralGlaze.obsidianAction,
+    paddingVertical: 10,
+    ...noOutline,
   },
   slotTextCol: {
     flex: 1,
     minWidth: 0,
-    gap: 1,
+    gap: 4,
   },
   slotLabel: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: mineralInk.tertiary,
-  },
-  slotLabelActive: {
-    color: 'rgba(255, 255, 255, 0.72)',
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 12,
+    lineHeight: 16,
   },
   slotValue: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: mineralInk.primary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 17,
+    lineHeight: 21,
     fontVariant: ['tabular-nums'],
   },
-  slotPlaceholder: {
-    color: mineralInk.placeholder,
-    fontWeight: '500',
-  },
-  slotValueActive: {
-    color: mineralInk.onDarkPrimary,
-  },
   clearBtn: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   pairRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   pairChip: {
     flex: 1,
     minWidth: 0,
     alignItems: 'center',
-    paddingVertical: 6.5,
-    paddingHorizontal: 8,
-    borderRadius: radii.pill,
-    backgroundColor: mineralGlaze.indigoBg,
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: soraRadius.full,
+    ...noOutline,
   },
   pairChipText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralGlaze.indigoInk,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
   warnRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: mineralGlaze.cinnabarWash,
-    borderRadius: radii.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    borderRadius: soraRadius.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   warnText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralGlaze.cinnabar,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 12,
   },
   swapChip: {
     paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-    backgroundColor: mineralCanvas.surfacePure,
+    paddingVertical: 4,
+    borderRadius: soraRadius.full,
   },
   swapText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: mineralGlaze.cinnabar,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 12,
   },
   hourGrid: {
-    gap: 5,
+    gap: 6,
   },
   hourRow: {
     flexDirection: 'row',
-    gap: 5,
+    gap: 6,
   },
   hourCell: {
     flex: 1,
     minWidth: 0,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: mineralCanvas.recessedOnWhite,
+    height: 36,
+    borderRadius: soraRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
-  },
-  hourCellActive: {
-    backgroundColor: mineralGlaze.obsidianAction,
+    ...noOutline,
   },
   hourText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: mineralInk.primary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
-  },
-  hourTextActive: {
-    color: mineralInk.onDarkPrimary,
   },
   minuteRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
   },
   minChip: {
     flex: 1,
     minWidth: 0,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: mineralCanvas.recessedOnWhite,
+    height: 36,
+    borderRadius: soraRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
-  },
-  minChipActive: {
-    backgroundColor: mineralGlaze.obsidianAction,
+    ...noOutline,
   },
   minText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: mineralInk.primary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
-  },
-  minTextActive: {
-    color: mineralInk.onDarkPrimary,
   },
   stepGroup: {
     flexDirection: 'row',
-    gap: 4,
+    gap: 6,
     flexShrink: 0,
   },
   stepBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: mineralCanvas.recessedOnSheet,
+    width: 36,
+    height: 36,
+    borderRadius: soraRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web'
-      ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-      : null),
+    ...noOutline,
   },
   stepText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralInk.secondary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
 });

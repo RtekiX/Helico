@@ -1,20 +1,21 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   Alert,
   Keyboard,
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-} from 'react-native';
+  } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { EventItem, TicketStatus } from '../types/event';
-import { CATEGORY_META, MOOD_META } from '../data/seed';
+import { EventItem,
+  TicketStatus } from '../types/event';
+import { CATEGORY_META,
+  MOOD_META } from '../data/seed';
 import { resolveEventSurface } from '../assets/visuals';
 import {
   AppButton,
@@ -24,25 +25,27 @@ import {
   SoraBadge,
   SoraCoverFrame,
   SoraStarMark,
-  soraAccent,
-  soraCanvas,
   soraFonts,
-  soraInk,
-  soraSemantics,
-  radii,
-  spacing,
   webInputReset,
+  soraFixedStage,
+  soraRadius,
+  useSoraTheme,
+  SoraTheme,
 } from '../ui';
 import {
+  formatCountdownParts,
   formatDotDateJp,
-  getDaysUntil,
 } from '../utils/date';
 import { openVenueInMaps } from '../utils/maps';
 import { buildEventXShareText, openXIntentSync } from '../utils/xShare';
 import { copyText } from '../utils/clipboard';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
-import { BottomSheet } from '../components/motion/BottomSheet';
+import {
+  BottomSheet,
+  BottomSheetDragHeader,
+  BottomSheetScrollView,
+} from '../components/motion/BottomSheet';
 import type { ActiveDial } from './EventEditorModal';
 
 interface EventDetailModalProps {
@@ -96,6 +99,8 @@ export function EventDetailModal({
   onOpenUrl,
   onShowToast,
 }: EventDetailModalProps) {
+  const { theme } = useSoraTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
   const [displayEvent, setDisplayEvent] = useState<EventItem | null>(event);
   const [seatCopied, setSeatCopied] = useState(false);
@@ -168,7 +173,7 @@ export function EventDetailModal({
   if (!activeEvent) return null;
 
   const category = CATEGORY_META[activeEvent.category];
-  const countdown = getDaysUntil(activeEvent.date);
+  const countdownParts = formatCountdownParts(activeEvent.date);
   const isAttended = activeEvent.status === 'attended';
   const isFlight = activeEvent.category === 'flight';
   const parsedTitle = parseDisplayTitle(activeEvent.title);
@@ -287,13 +292,43 @@ export function EventDetailModal({
     <BottomSheet
       visible={visible}
       onClose={handleClose}
-      surface="solid"
+      surface="frosted"
       keyboardAware
       maxHeight="92%"
       overlayHandle
       zIndex={45}
     >
       <View style={styles.sheetInner}>
+        {isFlight && !showUserPhoto ? (
+          <BottomSheetDragHeader style={styles.compactFlightHeader}>
+            <View style={styles.catOrbLight} accessibilityLabel={category.label}>
+              <AppIcon name={catIconName} size={15} color={theme.color.text.primary} />
+            </View>
+            <Text style={styles.compactFlightTitle} numberOfLines={1}>
+              {activeEvent.flightNo || '航班'}
+            </Text>
+            <View style={styles.topRightBtns}>
+              <GlassIconButton
+                variant="tonal"
+                size={34}
+                iconSize={15}
+                icon="photo-plus"
+                iconColor={theme.color.text.secondary}
+                accessibilityLabel="上传或更换封面"
+                onPress={handlePickCustomPhoto}
+              />
+              <GlassIconButton
+                variant="tonal"
+                size={34}
+                iconSize={16}
+                icon="close"
+                iconColor={theme.color.text.secondary}
+                accessibilityLabel="关闭"
+                onPress={handleClose}
+              />
+            </View>
+          </BottomSheetDragHeader>
+        ) : (
         <SoraCoverFrame
           source={showUserPhoto ? surface.source : surface.fallbackSource}
           variant="hero"
@@ -301,9 +336,9 @@ export function EventDetailModal({
           style={styles.heroFrame}
         >
           <View style={styles.photoInner}>
-            <View style={styles.photoTopBar}>
+            <BottomSheetDragHeader style={styles.photoTopBar}>
               <View style={styles.catOrb} accessibilityLabel={category.label}>
-                <AppIcon name={catIconName} size={14} color={soraInk.stageIvory} />
+                <AppIcon name={catIconName} size={14} color={soraFixedStage.inkPrimary} />
               </View>
 
               <View style={styles.topRightBtns}>
@@ -334,7 +369,7 @@ export function EventDetailModal({
                   onPress={handleClose}
                 />
               </View>
-            </View>
+            </BottomSheetDragHeader>
 
             <View style={styles.photoBottomRow}>
               <View style={{ flex: 1, gap: 4 }}>
@@ -359,17 +394,32 @@ export function EventDetailModal({
                 ) : null}
               </View>
               {isFlight ? null : isAttended ? (
-                <SoraStarMark size={20} color={soraAccent.irisLuminous} />
-              ) : (
-                <Text style={styles.heroCountdown}>
-                  {countdown.diff === 0 ? 'D-0' : `D-${Math.max(0, countdown.diff)}`}
-                </Text>
-              )}
+                <SoraStarMark size={20} color={soraFixedStage.accentLuminous} />
+              ) : countdownParts.primary ? (
+                <View style={styles.heroScrimChip}>
+                  {countdownParts.kind === 'today' ? (
+                    <SoraStarMark
+                      size={14}
+                      color="#F7B98D"
+                      centerColor={soraFixedStage.inkPrimary}
+                    />
+                  ) : null}
+                  <Text style={styles.heroScrimChipPrimary}>
+                    {countdownParts.primary}
+                  </Text>
+                  {countdownParts.unit ? (
+                    <Text style={styles.heroScrimChipUnit}>
+                      {countdownParts.unit}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           </View>
         </SoraCoverFrame>
+        )}
 
-        <ScrollView
+        <BottomSheetScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
@@ -383,7 +433,7 @@ export function EventDetailModal({
               ]}
               accessibilityLabel="修改日期与时间"
             >
-              <AppIcon name="calendar" size={16} color={soraInk.cedarMist} />
+              <AppIcon name="calendar" size={16} color={theme.color.text.tertiary} />
               <View style={styles.dateTextCol}>
                 <Text style={styles.rowValue}>{formatDotDateJp(activeEvent.date)}</Text>
                 {timeText ? (
@@ -391,9 +441,9 @@ export function EventDetailModal({
                 ) : null}
               </View>
               <AppIcon
-                name="chevron-right"
+                name="edit"
                 size={13}
-                color={soraInk.placeholder}
+                color={theme.color.icon.muted}
               />
             </Pressable>
 
@@ -407,17 +457,28 @@ export function EventDetailModal({
                   ]}
                   accessibilityLabel="复制会场名"
                 >
-                  <AppIcon name="location" size={16} color={soraInk.cedarMist} />
-                  <Text style={[styles.rowValue, styles.flexText]}>
-                    {locationText}
-                  </Text>
+                  <AppIcon name="location" size={16} color={theme.color.text.tertiary} />
+                  <View style={styles.locationGutterRow}>
+                    {activeEvent.city ? (
+                      <Text style={styles.rowValue}>{activeEvent.city}</Text>
+                    ) : null}
+                    {activeEvent.venue && activeEvent.venue !== activeEvent.city ? (
+                      <Text style={[styles.venueDetailSub, styles.flexText]} numberOfLines={2}>
+                        {activeEvent.venue}
+                      </Text>
+                    ) : !activeEvent.city ? (
+                      <Text style={[styles.rowValue, styles.flexText]}>
+                        {locationText}
+                      </Text>
+                    ) : null}
+                  </View>
                   <MorphIcon
                     from="copy"
                     to="check"
                     morphed={venueCopied}
                     size={14}
-                    fromColor={soraInk.placeholder}
-                    toColor={soraSemantics.pine.dot}
+                    fromColor={theme.color.text.disabled}
+                    toColor={theme.color.semantic.success}
                   />
                 </Pressable>
                 <GlassIconButton
@@ -425,7 +486,7 @@ export function EventDetailModal({
                   size={36}
                   iconSize={15}
                   icon="navigate"
-                  iconColor={soraAccent.irisPrimary}
+                  iconColor={theme.color.semantic.accent}
                   accessibilityLabel="地图导航"
                   onPress={() => {
                     haptics.impactLight();
@@ -455,16 +516,21 @@ export function EventDetailModal({
                   <AppIcon
                     name="flight"
                     size={16}
-                    color={soraAccent.irisPrimary}
-                    active
+                    color={theme.color.text.secondary}
                   />
-                  <Text style={styles.flightCodeBig}>
-                    {activeEvent.flightNo || '航班'}
-                  </Text>
-                  <Text style={styles.flightTimeRange}>
-                    {activeEvent.startTime && activeEvent.endTime
-                      ? `${activeEvent.startTime} – ${activeEvent.endTime}`
-                      : activeEvent.startTime || ''}
+                  {activeEvent.startTime && activeEvent.endTime ? (
+                    <Text style={styles.flightTimePrimary}>
+                      {activeEvent.startTime}
+                      <Text style={styles.flightDash}>{' – '}</Text>
+                      {activeEvent.endTime}
+                    </Text>
+                  ) : (
+                    <Text style={styles.flightTimePrimary}>
+                      {activeEvent.startTime || activeEvent.title}
+                    </Text>
+                  )}
+                  <Text style={styles.flightCodeRail}>
+                    {activeEvent.flightNo || ''}
                   </Text>
                 </View>
                 <Text style={styles.flightRouteBig}>
@@ -478,6 +544,7 @@ export function EventDetailModal({
             {activeEvent.externalUrl && !isFlight ? (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="打开外部链接"
                 onPress={() => void handleOpenExternalUrl()}
                 style={({ pressed }) => [
                   styles.externalLinkRow,
@@ -485,30 +552,30 @@ export function EventDetailModal({
                 ]}
               >
                 <AppIcon
-                  name="external-link"
-                  size={15.5}
-                  color={soraAccent.irisPrimary}
+                  name="globe"
+                  size={16}
+                  color={theme.color.semantic.accent}
                 />
                 <Text style={styles.externalLinkText} numberOfLines={1}>
-                  打开外部票务链接
+                  {activeEvent.externalUrl.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
                 </Text>
                 <AppIcon
-                  name="chevron-right"
-                  size={13}
-                  color={soraInk.cedarMist}
+                  name="external-link"
+                  size={14}
+                  color={theme.color.text.secondary}
                 />
               </Pressable>
             ) : null}
 
             {inlineField === 'seat' ? (
               <View style={styles.inlineEditorRow}>
-                <AppIcon name="ticket" size={16} color={soraInk.cedarMist} />
+                <AppIcon name="ticket" size={16} color={theme.color.text.tertiary} />
                 <TextInput
                   autoFocus
                   value={inlineDraft}
                   onChangeText={setInlineDraft}
                   placeholder="座位 / 整理番号"
-                  placeholderTextColor={soraInk.placeholder}
+                  placeholderTextColor={theme.color.text.disabled}
                   style={styles.inlineInput}
                   returnKeyType="done"
                   onSubmitEditing={commitInlineEdit}
@@ -522,7 +589,7 @@ export function EventDetailModal({
                   <AppIcon
                     name="check"
                     size={14}
-                    color={soraInk.stageIvory}
+                    color={soraFixedStage.inkPrimary}
                     active
                   />
                 </Pressable>
@@ -535,7 +602,7 @@ export function EventDetailModal({
                   style={styles.inlineCancelBtn}
                   accessibilityLabel="取消"
                 >
-                  <AppIcon name="close" size={13} color={soraInk.cedarSlate} />
+                  <AppIcon name="close" size={13} color={theme.color.text.secondary} />
                 </Pressable>
               </View>
             ) : activeEvent.seatInfo ? (
@@ -548,7 +615,7 @@ export function EventDetailModal({
                   ]}
                   accessibilityLabel="复制座位号"
                 >
-                  <AppIcon name="ticket" size={16} color={soraInk.cedarMist} />
+                  <AppIcon name="ticket" size={16} color={theme.color.text.tertiary} />
                   <Text style={[styles.rowValue, styles.flexText]}>
                     {activeEvent.seatInfo}
                   </Text>
@@ -557,8 +624,8 @@ export function EventDetailModal({
                     to="check"
                     morphed={seatCopied}
                     size={14}
-                    fromColor={soraInk.placeholder}
-                    toColor={soraSemantics.pine.dot}
+                    fromColor={theme.color.text.disabled}
+                    toColor={theme.color.semantic.success}
                   />
                 </Pressable>
                 <Pressable
@@ -571,7 +638,7 @@ export function EventDetailModal({
                   style={styles.editMicroBtn}
                   accessibilityLabel="编辑座位号"
                 >
-                  <AppIcon name="edit" size={14} color={soraInk.cedarSlate} />
+                  <AppIcon name="edit" size={14} color={theme.color.text.secondary} />
                 </Pressable>
               </View>
             ) : !isAttended && !isFlight ? (
@@ -586,22 +653,22 @@ export function EventDetailModal({
                   pressed && styles.rowPressed,
                 ]}
               >
-                <AppIcon name="ticket" size={16} color={soraInk.placeholder} />
-                <AppIcon name="plus" size={12.5} color={soraInk.placeholder} />
+                <AppIcon name="ticket" size={14} color={theme.color.text.tertiary} />
+                <Text style={styles.ghostAddText}>+ 座位</Text>
               </Pressable>
             ) : null}
 
             {inlineField === 'note' ? (
               <View style={[styles.inlineEditorRow, { alignItems: 'flex-start' }]}>
                 <View style={{ marginTop: 10 }}>
-                  <AppIcon name="note" size={16} color={soraInk.cedarMist} />
+                  <AppIcon name="note" size={16} color={theme.color.text.tertiary} />
                 </View>
                 <TextInput
                   autoFocus
                   value={inlineDraft}
                   onChangeText={setInlineDraft}
                   placeholder="物贩时间、交通贴士、演出回忆…"
-                  placeholderTextColor={soraInk.placeholder}
+                  placeholderTextColor={theme.color.text.disabled}
                   multiline
                   style={[styles.inlineInput, styles.inlineNoteInput]}
                   returnKeyType="done"
@@ -618,7 +685,7 @@ export function EventDetailModal({
                     <AppIcon
                       name="check"
                       size={14}
-                      color={soraInk.stageIvory}
+                      color={soraFixedStage.inkPrimary}
                       active
                     />
                   </Pressable>
@@ -631,7 +698,7 @@ export function EventDetailModal({
                     style={styles.inlineCancelBtn}
                     accessibilityLabel="取消"
                   >
-                    <AppIcon name="close" size={13} color={soraInk.cedarSlate} />
+                    <AppIcon name="close" size={13} color={theme.color.text.secondary} />
                   </Pressable>
                 </View>
               </View>
@@ -650,10 +717,10 @@ export function EventDetailModal({
                 accessibilityLabel="编辑备注"
               >
                 <View style={{ marginTop: 4 }}>
-                  <AppIcon name="note" size={16} color={soraInk.cedarMist} />
+                  <AppIcon name="note" size={16} color={theme.color.text.tertiary} />
                 </View>
                 <Text style={styles.noteText}>{activeEvent.note}</Text>
-                <AppIcon name="edit" size={13.5} color={soraInk.placeholder} />
+                <AppIcon name="edit" size={13.5} color={theme.color.text.disabled} />
               </Pressable>
             ) : !isAttended ? (
               <Pressable
@@ -667,8 +734,8 @@ export function EventDetailModal({
                   pressed && styles.rowPressed,
                 ]}
               >
-                <AppIcon name="note" size={16} color={soraInk.placeholder} />
-                <AppIcon name="plus" size={12.5} color={soraInk.placeholder} />
+                <AppIcon name="note" size={14} color={theme.color.text.tertiary} />
+                <Text style={styles.ghostAddText}>+ 备注</Text>
               </Pressable>
             ) : null}
 
@@ -683,17 +750,18 @@ export function EventDetailModal({
                     <Text style={styles.memorySentence}>
                       {activeEvent.memoryLine}
                     </Text>
+                    <AppIcon name="edit" size={13} color={theme.color.icon.muted} />
                   </View>
                 ) : null}
                 {mood ? (
                   <View style={{ alignSelf: 'flex-end' }}>
-                    <SoraBadge tone="iris" label={`${mood.symbol} ${mood.label}`} />
+                    <SoraBadge tone="accent" label={`${mood.symbol} ${mood.label}`} />
                   </View>
                 ) : null}
               </Pressable>
             ) : null}
           </View>
-        </ScrollView>
+        </BottomSheetScrollView>
 
         <View
           style={[
@@ -728,7 +796,7 @@ export function EventDetailModal({
                   fullWidth
                   icon="copy"
                   accessibilityLabel="复制航班号"
-                  label=""
+                  label={activeEvent.flightNo ? `复制 ${activeEvent.flightNo}` : '复制航班'}
                   onPress={() => {
                     const code = activeEvent.flightNo || activeEvent.title;
                     void copyText(code).then((ok) =>
@@ -746,8 +814,8 @@ export function EventDetailModal({
                 onPress={() => onRestoreToUpcoming(activeEvent)}
                 style={styles.detailIconBtnTonal}
               >
-                <AppIcon name="restore" size={16} color={soraInk.cedarSlate} />
-                <AppIcon name="calendar" size={15} color={soraInk.cedarSlate} />
+                <AppIcon name="restore" size={16} color={theme.color.text.secondary} />
+                <AppIcon name="calendar" size={15} color={theme.color.text.secondary} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -755,7 +823,7 @@ export function EventDetailModal({
                 onPress={() => void handleShareEventToX()}
                 style={styles.detailIconOrb}
               >
-                <AppIcon name="x-logo" size={16} color={soraInk.cedarInk} />
+                <AppIcon name="x-logo" size={16} color={theme.color.text.primary} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -763,7 +831,7 @@ export function EventDetailModal({
                 onPress={() => onEditMemory(activeEvent)}
                 style={styles.detailIconBtnPrimary}
               >
-                <AppIcon name="edit" size={17} color={soraInk.stageIvory} />
+                <AppIcon name="edit" size={17} color={soraFixedStage.inkPrimary} />
               </Pressable>
             </>
           ) : (
@@ -774,7 +842,7 @@ export function EventDetailModal({
                 onPress={() => onEdit(activeEvent)}
                 style={styles.detailIconOrb}
               >
-                <AppIcon name="edit" size={17} color={soraInk.cedarSlate} />
+                <AppIcon name="edit" size={17} color={theme.color.text.secondary} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -782,7 +850,7 @@ export function EventDetailModal({
                 onPress={() => onDuplicateNextDay(activeEvent)}
                 style={styles.detailIconOrb}
               >
-                <AppIcon name="duplicate" size={17} color={soraInk.cedarSlate} />
+                <AppIcon name="duplicate" size={17} color={theme.color.text.secondary} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -790,7 +858,7 @@ export function EventDetailModal({
                 onPress={() => void handleShareEventToX()}
                 style={styles.detailIconOrb}
               >
-                <AppIcon name="x-logo" size={16} color={soraInk.cedarInk} />
+                <AppIcon name="x-logo" size={16} color={theme.color.text.primary} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -798,8 +866,8 @@ export function EventDetailModal({
                 onPress={() => onCheckIn(activeEvent)}
                 style={styles.detailIconBtnPrimary}
               >
-                <AppIcon name="check" size={18} color={soraInk.stageIvory} />
-                <SoraStarMark size={13} color={soraAccent.irisLuminous} />
+                <AppIcon name="check" size={18} color={soraFixedStage.inkPrimary} />
+                <SoraStarMark size={13} color={soraFixedStage.accentLuminous} />
               </Pressable>
             </>
           )}
@@ -809,9 +877,38 @@ export function EventDetailModal({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: SoraTheme) => StyleSheet.create({
   sheetInner: {
-    backgroundColor: soraCanvas.readingPaper,
+    backgroundColor: theme.color.bg.surface.elevated,
+  },
+  compactFlightHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 6,
+    gap: 10,
+  },
+  catOrbLight: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactFlightTitle: {
+    flex: 1,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 17,
+    color: theme.color.text.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  flightDash: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 14,
+    color: theme.color.text.tertiary,
   },
   heroFrame: {
     height: 224,
@@ -821,7 +918,7 @@ const styles = StyleSheet.create({
   photoInner: {
     flex: 1,
     justifyContent: 'space-between',
-    padding: spacing.page,
+    padding: 20,
     paddingTop: 22,
   },
   photoTopBar: {
@@ -846,7 +943,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: soraCanvas.veilRecessed,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -854,7 +951,7 @@ const styles = StyleSheet.create({
     height: 48,
     paddingHorizontal: 18,
     borderRadius: 24,
-    backgroundColor: soraCanvas.veilRecessed,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -864,7 +961,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 48,
     borderRadius: 24,
-    backgroundColor: soraInk.cedarInk,
+    backgroundColor: theme.color.text.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -873,13 +970,13 @@ const styles = StyleSheet.create({
   catPill: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: radii.pill,
+    borderRadius: soraRadius.full,
     backgroundColor: 'rgba(20, 27, 45, 0.48)',
   },
   catPillText: {
-    fontFamily: soraFonts.uiMedium,
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 11,
-    color: soraInk.stageIvory,
+    color: soraFixedStage.inkPrimary,
   },
   coverUploadPill: {
     flexDirection: 'row',
@@ -891,9 +988,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(20, 27, 45, 0.52)',
   },
   coverUploadText: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 11.5,
-    color: soraInk.stageIvory,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 12,
+    color: soraFixedStage.inkPrimary,
   },
   photoBottomRow: {
     flexDirection: 'row',
@@ -905,41 +1002,60 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radii.pill,
+    borderRadius: soraRadius.full,
     backgroundColor: 'rgba(255, 255, 255, 0.18)',
   },
   heroBadgeText: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 10,
-    color: soraInk.stageIvory,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 11,
+    color: soraFixedStage.inkPrimary,
   },
   heroTitle: {
     fontFamily: soraFonts.uiSemiBold,
-    fontSize: 21,
+    fontSize: 20,
     lineHeight: 28,
     letterSpacing: -0.35,
-    color: soraInk.stageIvory,
+    color: soraFixedStage.inkPrimary,
   },
   heroTitleCompact: {
-    fontSize: 18,
+    fontSize: 17,
     lineHeight: 24,
   },
   heroSubtitle: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 13,
-    lineHeight: 19,
-    color: soraInk.stageSecondary,
-  },
-  heroCountdown: {
-    fontFamily: soraFonts.displaySemiBold,
     fontSize: 14,
-    color: soraInk.stageIvory,
-    paddingBottom: 2,
+    lineHeight: 19,
+    color: soraFixedStage.inkSecondary,
+  },
+  heroScrimChip: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+    flexShrink: 0,
+    backgroundColor: 'rgba(19, 24, 34, 0.68)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    borderRadius: soraRadius.full,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  heroScrimChipPrimary: {
+    fontFamily: soraFonts.displaySemiBold,
+    fontSize: 17,
+    lineHeight: 21,
+    color: soraFixedStage.inkPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  heroScrimChipUnit: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: soraFixedStage.inkSecondary,
   },
   scrollContent: {
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingTop: 20,
-    paddingBottom: spacing.lg,
+    paddingBottom: 20,
   },
   detailsBody: {
     gap: 16,
@@ -958,15 +1074,15 @@ const styles = StyleSheet.create({
   },
   rowValue: {
     fontFamily: soraFonts.uiSemiBold,
-    fontSize: 14.5,
-    color: soraInk.cedarInk,
+    fontSize: 14,
+    color: theme.color.text.primary,
     lineHeight: 21,
     fontVariant: ['tabular-nums'],
   },
   timeSubValue: {
     fontFamily: soraFonts.monoRegular,
-    fontSize: 12.5,
-    color: soraInk.cedarSlate,
+    fontSize: 12,
+    color: theme.color.text.secondary,
     fontVariant: ['tabular-nums'],
   },
   copyMainHit: {
@@ -985,13 +1101,13 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: soraCanvas.recessedSoft,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   flightInfoCard: {
-    backgroundColor: soraCanvas.recessedSoft,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     borderRadius: 16,
     padding: 14,
     gap: 6,
@@ -999,23 +1115,37 @@ const styles = StyleSheet.create({
   flightInfoTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  flightCodeBig: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 15,
-    color: soraAccent.irisPrimary,
+  locationGutterRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 0,
   },
-  flightTimeRange: {
-    fontFamily: soraFonts.monoRegular,
-    fontSize: 13,
-    color: soraInk.cedarSlate,
+  venueDetailSub: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 14,
+    color: theme.color.text.secondary,
+  },
+  flightTimePrimary: {
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 17,
+    color: theme.color.text.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  flightCodeRail: {
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
+    color: theme.color.text.secondary,
     marginLeft: 'auto',
+    fontVariant: ['tabular-nums'],
   },
   flightRouteBig: {
     fontFamily: soraFonts.uiSemiBold,
-    fontSize: 15,
-    color: soraInk.cedarInk,
+    fontSize: 14,
+    color: theme.color.text.primary,
   },
   externalLinkRow: {
     flexDirection: 'row',
@@ -1024,13 +1154,13 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     paddingHorizontal: 13,
     borderRadius: 12,
-    backgroundColor: soraAccent.irisWash,
+    backgroundColor: theme.semanticSoft.accent,
   },
   externalLinkText: {
     flex: 1,
     fontFamily: soraFonts.uiSemiBold,
-    fontSize: 13.5,
-    color: soraAccent.irisPrimary,
+    fontSize: 14,
+    color: theme.color.semantic.accent,
   },
   ghostAddRow: {
     flexDirection: 'row',
@@ -1039,9 +1169,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   ghostAddText: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 13.5,
-    color: soraInk.cedarMist,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 14,
+    color: theme.color.text.tertiary,
   },
   inlineEditorRow: {
     flexDirection: 'row',
@@ -1051,13 +1181,13 @@ const styles = StyleSheet.create({
   inlineInput: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: soraCanvas.recessedSoft,
-    borderRadius: radii.sm,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
+    borderRadius: soraRadius.sm,
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontFamily: soraFonts.uiRegular,
     fontSize: 14,
-    color: soraInk.cedarInk,
+    color: theme.color.text.primary,
     ...webInputReset,
   },
   inlineNoteInput: {
@@ -1072,7 +1202,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: soraAccent.cedarAction,
+    backgroundColor: theme.color.bg.action.strong,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -1081,7 +1211,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: soraCanvas.recessedSoft,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -1089,13 +1219,13 @@ const styles = StyleSheet.create({
   noteText: {
     flex: 1,
     fontFamily: soraFonts.uiRegular,
-    fontSize: 14.5,
-    color: soraInk.cedarSlate,
+    fontSize: 14,
+    color: theme.color.text.secondary,
     lineHeight: 26, // 1.8x reading paper rhythm
   },
   memoryBlock: {
-    backgroundColor: soraCanvas.recessedSoft,
-    borderRadius: radii.md,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
+    borderRadius: soraRadius.md,
     padding: 16,
     gap: 10,
   },
@@ -1107,23 +1237,23 @@ const styles = StyleSheet.create({
   quoteBar: {
     width: 2,
     borderRadius: 1,
-    backgroundColor: soraAccent.irisPrimary,
+    backgroundColor: theme.color.semantic.accent,
   },
   memorySentence: {
     flex: 1,
     fontFamily: soraFonts.uiRegular,
-    fontSize: 14.5,
-    color: soraInk.cedarInk,
+    fontSize: 14,
+    color: theme.color.text.primary,
     lineHeight: 26,
   },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: spacing.page,
-    paddingTop: spacing.sm,
-    backgroundColor: soraCanvas.skyCanvas,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    backgroundColor: theme.color.bg.surface.base,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: soraCanvas.silverHairline,
+    borderTopColor: theme.color.divider.hairline.subtle,
   },
 });

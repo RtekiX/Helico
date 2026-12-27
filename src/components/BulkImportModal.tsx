@@ -1,36 +1,41 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-  ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventInput, EventStatus } from '../types/event';
-import { CATEGORY_META } from '../data/seed';
 import {
   AppButton,
   AppIcon,
   AppIconName,
   GlassChip,
   GlassIconButton,
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
-  radii,
-  shadows,
-  spacing,
+  SoraStarMark,
+  noOutline,
+  soraFonts,
+  soraRadius,
+  useSoraTheme,
   webInputReset,
 } from '../ui';
-import { getJapanTodayString } from '../utils/date';
+import {
+  formatWeekdayJp,
+  getJapanTodayString,
+  getWeekdayKind,
+  parseDateParts,
+} from '../utils/date';
 import { ParsedEventResult, parseBulkJapanEvents } from '../utils/smartPaste';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import * as haptics from '../utils/haptics';
-import { BottomSheet } from './motion/BottomSheet';
+import {
+  BottomSheet,
+  BottomSheetDragHeader,
+  BottomSheetScrollView,
+} from './motion/BottomSheet';
 
 type StatusMode = 'auto' | 'attended' | 'upcoming';
 
@@ -41,12 +46,22 @@ interface BulkImportModalProps {
   onConfirmImport: (inputs: EventInput[]) => void;
 }
 
+/**
+ * BulkImportModal — Soraori v8.1.0 rewrite
+ * - Frosted material.glass.broad sheet + opaqueReset inner cards (shadow.none)
+ * - Concise 1-line placeholder (removed 7-line essay example)
+ * - Zero hardcoded city fallbacks
+ * - Japanese seven-luminaries weekdays + star/dot status marks (zero colored status pills)
+ */
 export function BulkImportModal({
   visible,
   initialItems = null,
   onClose,
   onConfirmImport,
 }: BulkImportModalProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
+  const cal = theme.extensions.calendar;
   const insets = useSafeAreaInsets();
   const todayStr = getJapanTodayString();
 
@@ -130,13 +145,10 @@ export function BulkImportModal({
         departure: p.departure,
         arrival: p.arrival,
         externalUrl: p.externalUrl,
-        city: p.city || '东京',
+        city: p.city || '',
         venue: p.venue,
         category: p.category || 'live',
-        ticketStatus:
-          p.category === 'flight' || p.category === 'pilgrimage'
-            ? 'none'
-            : p.ticketStatus || 'issued',
+        ticketStatus: 'none',
         ticketDeadline: p.ticketDeadline,
         ticketDeadlineKind: p.ticketDeadlineKind,
         seatInfo: p.seatInfo,
@@ -164,75 +176,94 @@ export function BulkImportModal({
       maxHeight="92%"
       zIndex={50}
     >
-      <View style={styles.topBar}>
+      <BottomSheetDragHeader style={styles.topBar}>
         <GlassIconButton
           variant="tonal"
           size={34}
           iconSize={16}
           icon="close"
-          iconColor={mineralInk.secondary}
+          iconColor={c.text.secondary}
           accessibilityLabel="取消"
           onPress={onClose}
         />
-        <Text style={styles.headerTitle}>批量导入</Text>
+        <Text style={[styles.headerTitle, { color: c.text.primary }]}>
+          批量导入
+        </Text>
         <View style={styles.headerRight}>
           {hasParsed ? (
             <Pressable
               hitSlop={8}
               onPress={toggleAll}
-              style={styles.selectAllBtn}
+              style={[styles.selectAllBtn, { backgroundColor: c.bg.layer.raisedSolid }]}
             >
-              <Text style={styles.selectAllText}>
+              <Text style={[styles.selectAllText, { color: c.text.secondary }]}>
                 {selectedCount === parsedList.length ? '全不选' : '全选'}
               </Text>
             </Pressable>
           ) : null}
         </View>
-      </View>
+      </BottomSheetDragHeader>
 
       {!hasParsed ? (
-        <ScrollView
+        <BottomSheetScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.inputScroll}
+          contentContainerStyle={[
+            styles.inputScroll,
+            { paddingBottom: Math.max(insets.bottom, 20) + 12 },
+          ]}
         >
           <View style={styles.pasteBlock}>
-            <Text style={styles.pasteHint}>
-              支持混贴多段 e+ 票务块、携程航班、日语公演列表或随手一行行程
-            </Text>
             <TextInput
               value={rawText}
               onChangeText={setRawText}
-              placeholder={'例：\n▼She is Legend\n公演日：2026/01/04(日)\n会場：大阪国際会議場\n\n5.4 奈良観光 东大寺\n\n飞往大阪 | JL894 13:15 - 15:35 2026年5月3日'}
-              placeholderTextColor={mineralInk.placeholder}
+              placeholder="粘贴演出通知、航班或行程文本"
+              placeholderTextColor={c.text.disabled}
               multiline
               textAlignVertical="top"
-              style={styles.pasteInput}
+              style={[
+                styles.pasteInput,
+                {
+                  backgroundColor: c.bg.surface.elevated,
+                  color: c.text.primary,
+                },
+                webInputReset,
+              ]}
             />
             <AppButton
               variant="primary"
               size="md"
               fullWidth
               icon="sparkle"
-              label="解析清单"
+              label="解析"
               disabled={!rawText.trim()}
               onPress={handleParse}
             />
           </View>
-        </ScrollView>
+        </BottomSheetScrollView>
       ) : (
         <>
           <View style={styles.summaryBar}>
-            <Text style={styles.summaryText}>
-              {[
-                `识别 ${parsedList.length} 条`,
-                stats.shows > 0 ? `${stats.shows} 活动` : null,
-                stats.flights > 0 ? `${stats.flights} 航班` : null,
-                stats.sightseeing > 0 ? `${stats.sightseeing} 观光` : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryNum, { color: c.text.primary }]}>
+                {parsedList.length}
+              </Text>
+              {stats.shows > 0 ? (
+                <Text style={[styles.summaryMeta, { color: c.text.secondary }]}>
+                  {`${stats.shows} 活动`}
+                </Text>
+              ) : null}
+              {stats.flights > 0 ? (
+                <Text style={[styles.summaryMeta, { color: c.text.secondary }]}>
+                  {`${stats.flights} 航班`}
+                </Text>
+              ) : null}
+              {stats.sightseeing > 0 ? (
+                <Text style={[styles.summaryMeta, { color: c.text.secondary }]}>
+                  {`${stats.sightseeing} 观光`}
+                </Text>
+              ) : null}
+            </View>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -240,9 +271,9 @@ export function BulkImportModal({
             >
               {(
                 [
-                  { key: 'auto', label: '自动分流' },
-                  { key: 'attended', label: '全入足迹' },
-                  { key: 'upcoming', label: '全入计划' },
+                  { key: 'auto', label: '自动' },
+                  { key: 'attended', label: '足迹' },
+                  { key: 'upcoming', label: '计划' },
                 ] as { key: StatusMode; label: string }[]
               ).map((m) => (
                 <GlassChip
@@ -257,39 +288,49 @@ export function BulkImportModal({
             </ScrollView>
           </View>
 
-          <ScrollView
+          <BottomSheetScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.listScroll}
           >
             {parsedList.map((item, idx) => {
               const checked = selectedSet.has(idx);
               const catKey = item.category || 'live';
-              const catMeta = CATEGORY_META[catKey];
               const parsedTitle = parseDisplayTitle(item.title || '未命名');
               const targetStatus = resolveStatus(item.date);
+              const p = item.date ? parseDateParts(item.date) : null;
+              const dateLabel = p
+                ? `${p.year}.${String(p.month).padStart(2, '0')}.${String(p.day).padStart(2, '0')}`
+                : '待定';
+              const wkJp = item.date ? formatWeekdayJp(item.date) : '';
+              const wkKind = item.date ? getWeekdayKind(item.date) : 'weekday';
+              const timeLabel = item.startTime
+                ? item.endTime
+                  ? `${item.startTime}–${item.endTime}`
+                  : item.startTime
+                : '';
+
               return (
                 <Pressable
                   key={`${idx}-${item.date}-${item.title}`}
                   onPress={() => toggleIndex(idx)}
                   style={[
                     styles.itemCard,
+                    { backgroundColor: c.bg.surface.elevated },
                     !checked && styles.itemCardDim,
-                    noOutlineWeb,
                   ]}
                 >
                   <View
                     style={[
                       styles.checkCircle,
-                      checked && styles.checkCircleActive,
+                      {
+                        backgroundColor: checked
+                          ? c.bg.action.strong
+                          : c.bg.layer.raisedSolid,
+                      },
                     ]}
                   >
                     {checked ? (
-                      <AppIcon
-                        name="check"
-                        size={12}
-                        color={mineralInk.onDarkPrimary}
-                        active
-                      />
+                      <AppIcon name="check" size={12} color={c.text.onPrimary} active />
                     ) : null}
                   </View>
 
@@ -297,79 +338,120 @@ export function BulkImportModal({
                     <View style={styles.itemTop}>
                       <AppIcon
                         name={catKey as AppIconName}
-                        size={12.5}
-                        color={catMeta.color}
+                        size={14}
+                        color={c.text.secondary}
                       />
-                      <Text style={styles.itemDate}>
-                        {item.date || '日期待定'}
+                      <Text style={[styles.itemDate, { color: c.text.secondary }]}>
+                        {dateLabel}
                       </Text>
+                      {wkJp ? (
+                        <Text
+                          style={[
+                            styles.itemWeekday,
+                            {
+                              color:
+                                wkKind === 'sat'
+                                  ? cal.sat
+                                  : wkKind === 'sun'
+                                    ? cal.sun
+                                    : c.text.tertiary,
+                            },
+                          ]}
+                        >
+                          {wkJp}
+                        </Text>
+                      ) : null}
                       {parsedTitle.badge ? (
-                        <View style={styles.badge}>
-                          <Text style={styles.badgeText}>
+                        <View
+                          style={[
+                            styles.badge,
+                            { backgroundColor: theme.semanticSoft.accent },
+                          ]}
+                        >
+                          <Text style={[styles.badgeText, { color: c.semantic.accent }]}>
                             {parsedTitle.badge}
                           </Text>
                         </View>
                       ) : null}
-                      <View
-                        style={[
-                          styles.statusTag,
-                          targetStatus === 'attended'
-                            ? styles.statusTagAttended
-                            : styles.statusTagUpcoming,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.statusTagText,
-                            targetStatus === 'attended'
-                              ? styles.statusTagAttendedText
-                              : styles.statusTagUpcomingText,
-                          ]}
-                        >
-                          {targetStatus === 'attended' ? '足迹' : '计划'}
-                        </Text>
+                      <View style={styles.statusIconWrap}>
+                        {targetStatus === 'attended' ? (
+                          <SoraStarMark size={12} color={c.semantic.accent} />
+                        ) : (
+                          <View
+                            style={[
+                              styles.upcomingDot,
+                              { borderColor: c.semantic.success },
+                            ]}
+                          />
+                        )}
                       </View>
                     </View>
 
-                    <Text style={styles.itemTitle} numberOfLines={2}>
+                    <Text
+                      style={[styles.itemTitle, { color: c.text.primary }]}
+                      numberOfLines={2}
+                    >
                       {parsedTitle.primary}
                     </Text>
-                    <Text style={styles.itemMeta} numberOfLines={1}>
-                      {(() => {
-                        const timeLabel = item.startTime
-                          ? item.endTime
-                            ? `${item.startTime}–${item.endTime}`
-                            : item.startTime
-                          : '';
-                        if (catKey === 'flight') {
-                          return [
-                            item.flightNo || '',
-                            item.departure && item.arrival
+
+                    <View style={styles.metaRow}>
+                      {catKey === 'flight' ? (
+                        <>
+                          {timeLabel ? (
+                            <Text style={[styles.itemMetaMono, { color: c.text.primary }]}>
+                              {timeLabel}
+                            </Text>
+                          ) : null}
+                          <Text
+                            style={[styles.itemMeta, styles.flexShrink1, { color: c.text.secondary }]}
+                            numberOfLines={1}
+                          >
+                            {item.departure && item.arrival
                               ? `${item.departure} → ${item.arrival}`
-                              : item.city || '',
-                            timeLabel,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ');
-                        }
-                        const city = item.city || '东京';
-                        const venue =
-                          item.venue && item.venue !== city ? item.venue : '';
-                        return [city, venue, timeLabel]
-                          .filter(Boolean)
-                          .join(' · ');
-                      })()}
-                    </Text>
+                              : item.city || ''}
+                          </Text>
+                          {item.flightNo ? (
+                            <Text style={[styles.itemMetaMono, { color: c.text.tertiary }]}>
+                              {item.flightNo}
+                            </Text>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          {item.city ? (
+                            <Text style={[styles.itemMeta, { color: c.text.secondary }]}>
+                              {item.city}
+                            </Text>
+                          ) : null}
+                          {item.venue && item.venue !== item.city ? (
+                            <Text
+                              style={[styles.itemMeta, styles.flexShrink1, { color: c.text.tertiary }]}
+                              numberOfLines={1}
+                            >
+                              {item.venue}
+                            </Text>
+                          ) : null}
+                          {timeLabel ? (
+                            <Text style={[styles.itemMetaMono, { color: c.text.tertiary }]}>
+                              {timeLabel}
+                            </Text>
+                          ) : null}
+                        </>
+                      )}
+                    </View>
                   </View>
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </BottomSheetScrollView>
 
           <View
             style={[
               styles.footer,
-              { paddingBottom: Math.max(insets.bottom, 12) },
+              {
+                paddingBottom: Math.max(insets.bottom, 14),
+                borderTopColor: c.divider.hairline.subtle,
+              },
             ]}
           >
             <AppButton
@@ -377,7 +459,7 @@ export function BulkImportModal({
               size="lg"
               fullWidth
               icon="check"
-              label={`导入选中的 ${selectedCount} 条`}
+              label={`导入 ${selectedCount} 条`}
               disabled={selectedCount === 0}
               onPress={handleCommit}
             />
@@ -388,20 +470,16 @@ export function BulkImportModal({
   );
 }
 
-const noOutlineWeb =
-  Platform.OS === 'web'
-    ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-    : undefined;
-
 const styles = StyleSheet.create({
+  flexShrink1: { flexShrink: 1 },
   topBar: {
     position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.page,
-    paddingTop: 2,
-    paddingBottom: 10,
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 12,
     minHeight: 44,
   },
   headerTitle: {
@@ -409,9 +487,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     textAlign: 'center',
-    fontSize: 16,
-    fontWeight: '700',
-    color: mineralInk.primary,
+    fontFamily: soraFonts.uiSemiBold,
+    fontWeight: '600',
+    fontSize: 17,
     pointerEvents: 'none',
   },
   headerRight: {
@@ -420,150 +498,137 @@ const styles = StyleSheet.create({
   },
   selectAllBtn: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radii.pill,
-    backgroundColor: mineralCanvas.recessedOnSheet,
+    paddingVertical: 4,
+    borderRadius: soraRadius.full,
+    ...noOutline,
   },
   selectAllText: {
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 12,
-    fontWeight: '600',
-    color: mineralInk.secondary,
   },
   inputScroll: {
-    paddingHorizontal: spacing.page,
-    paddingBottom: 28,
+    paddingHorizontal: 20,
   },
   pasteBlock: {
-    backgroundColor: mineralCanvas.surfacePure,
-    borderRadius: 20,
-    padding: 15,
     gap: 12,
-    ...shadows.surfaceCard,
-  },
-  pasteHint: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: mineralInk.secondary,
   },
   pasteInput: {
-    minHeight: 220,
-    maxHeight: 340,
-    backgroundColor: mineralCanvas.recessedOnWhite,
-    borderRadius: 14,
-    padding: 12,
-    fontSize: 13,
-    lineHeight: 19,
-    color: mineralInk.primary,
-    ...webInputReset,
+    minHeight: 210,
+    maxHeight: 330,
+    borderRadius: soraRadius.md,
+    padding: 14,
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 14,
+    lineHeight: 20,
   },
   summaryBar: {
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingBottom: 10,
-    gap: 8,
+    gap: 10,
   },
-  summaryText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: mineralInk.primary,
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 12,
+  },
+  summaryNum: {
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 17,
     fontVariant: ['tabular-nums'],
   },
+  summaryMeta: {
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 12,
+  },
   modeChips: {
-    gap: 7,
+    gap: 10,
   },
   listScroll: {
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingBottom: 16,
-    gap: 8,
+    gap: 10,
   },
   itemCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: mineralCanvas.surfacePure,
-    borderRadius: 16,
+    gap: 12,
+    borderRadius: soraRadius.md,
     padding: 12,
-    ...shadows.surfaceCard,
+    ...noOutline,
   },
   itemCardDim: {
-    opacity: 0.48,
+    opacity: 0.45,
   },
   checkCircle: {
     width: 22,
     height: 22,
     borderRadius: 11,
     marginTop: 2,
-    backgroundColor: mineralCanvas.recessedOnWhite,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  checkCircleActive: {
-    backgroundColor: mineralInk.primary,
-  },
   itemBody: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
+    gap: 4,
   },
   itemTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
   },
   itemDate: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: mineralInk.secondary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
+  itemWeekday: {
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 11,
+  },
   badge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-    backgroundColor: mineralGlaze.indigoBg,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
   badgeText: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: mineralGlaze.indigoInk,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 11,
   },
-  statusTag: {
+  statusIconWrap: {
     marginLeft: 'auto',
-    paddingHorizontal: 6.5,
-    paddingVertical: 1.5,
-    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  statusTagAttended: {
-    backgroundColor: mineralGlaze.cinnabarWash,
-  },
-  statusTagUpcoming: {
-    backgroundColor: mineralGlaze.indigoBg,
-  },
-  statusTagText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  statusTagAttendedText: {
-    color: mineralGlaze.cinnabar,
-  },
-  statusTagUpcomingText: {
-    color: mineralGlaze.indigoInk,
+  upcomingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
   },
   itemTitle: {
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 14,
-    lineHeight: 19,
-    fontWeight: '700',
-    color: mineralInk.primary,
+    lineHeight: 20,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   itemMeta: {
-    fontSize: 11.5,
-    color: mineralInk.tertiary,
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 12,
+  },
+  itemMetaMono: {
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
   footer: {
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingTop: 10,
-    backgroundColor: 'rgba(236, 238, 242, 0.80)',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(18, 20, 27, 0.055)',
   },
 });

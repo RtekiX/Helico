@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
-  Easing,
   Platform,
   Pressable,
   ScrollView,
@@ -10,24 +8,25 @@ import {
   Text,
   View,
   ViewStyle,
-} from 'react-native';
+  } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, {
+import Svg,
+  {
   Circle,
   Defs,
   G,
   LinearGradient as SvgLinearGradient,
   Path,
   Stop,
-} from 'react-native-svg';
+  } from 'react-native-svg';
 import { EventItem } from '../types/event';
 import {
   EAST_ASIA_PATHS,
   JAPAN_ISLAND_PATHS,
   aggregateMapData,
   computeDynamicMapViewBox,
-} from '../data/japanGeo';
+  } from '../data/japanGeo';
 import {
   AppIcon,
   GlassChip,
@@ -39,22 +38,19 @@ import {
   SoraSkyCanvas,
   SoraStarMark,
   SoraStarScore,
-  soraAccent,
-  soraCanvas,
   soraFonts,
-  soraInk,
-  soraSemantics,
-  soraShadows,
-  soraTwilight,
-  radii,
-  spacing,
+  soraFixedStage,
+  soraRadius,
+  useSoraTheme,
+  SoraTheme,
 } from '../ui';
-import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
+import { FullScreenModalHost } from './motion/FullScreenModalHost';
 import { formatWeekdayJp, getJapanCurrentYear, parseDateParts } from '../utils/date';
 import { copyText } from '../utils/clipboard';
 import { exportYearReviewPoster, preparePosterForX } from '../utils/posterExport';
 import { buildYearReviewXShareText, openXIntentSync } from '../utils/xShare';
 import { parseDisplayTitle } from '../utils/titleFormat';
+import { formatVenueWithSmartCity } from '../utils/venueNormalize';
 import {
   ChronicleEventItem,
   ReviewScope,
@@ -93,12 +89,6 @@ function dayDiffUtc(a: string, b: string): number {
   );
 }
 
-function formatNativeChapterCities(cities: string[]): string {
-  if (cities.length === 0) return '';
-  if (cities.length <= 2) return cities.join(' · ');
-  return `${cities[0]} +${cities.length - 1}`;
-}
-
 /**
  * Dynamic East-Asia coastline star map (ZERO text, ZERO hardcoded 3-letter codes).
  * Auto-frames Japan alone or Japan + Korea + Hong Kong depending on real coordinates.
@@ -112,6 +102,7 @@ function SoraMiniMap({
   dark?: boolean;
   onPaper?: boolean;
 }) {
+  const { theme } = useSoraTheme();
   const mapData = useMemo(
     () => aggregateMapData(events, 'attended'),
     [events]
@@ -155,7 +146,7 @@ function SoraMiniMap({
   const arcStroke = dark
     ? 'rgba(184, 198, 216, 0.34)'
     : 'rgba(95, 78, 148, 0.30)';
-  const starColor = dark ? soraAccent.irisLuminous : soraAccent.irisPrimary;
+  const starColor = dark ? soraFixedStage.accentLuminous : theme.color.semantic.accent;
 
   // Build gentle constellation arcs connecting overseas stops to Osaka/Tokyo
   const extraArcs = useMemo(() => {
@@ -309,7 +300,7 @@ function SoraMiniMap({
               cy={g.y}
               r={pr * 0.72}
               fill={starColor}
-              stroke={dark ? soraTwilight.zenith : '#FFFFFF'}
+              stroke={dark ? soraFixedStage.base : '#FFFFFF'}
               strokeWidth={1.2 * scaleFactor}
             />
           </G>
@@ -320,6 +311,8 @@ function SoraMiniMap({
 }
 
 interface PosterMonthGroup {
+  key: string;
+  year: number;
   month: number;
   isPeak: boolean;
   runDays: number;
@@ -349,18 +342,15 @@ export function YearReviewModal({
   onCreateMemory,
   onShowToast,
 }: YearReviewModalProps) {
+  const { theme } = useSoraTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
-  const reduced = useReducedMotion();
   const fallbackYear = getJapanCurrentYear();
 
   const availableYears = useMemo(
     () => getAvailableReviewYears(attendedEvents),
     [attendedEvents]
   );
-
-  const [mounted, setMounted] = useState(visible);
-  const translateY = useRef(new Animated.Value(visible ? 0 : 720)).current;
-  const overlayOpacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
 
   const [scope, setScope] = useState<ReviewScope>(
     initialScope ?? availableYears[0] ?? fallbackYear
@@ -377,7 +367,6 @@ export function YearReviewModal({
 
   useEffect(() => {
     const justOpened = visible && !wasVisibleRef.current;
-    const justClosed = !visible && wasVisibleRef.current;
     wasVisibleRef.current = visible;
 
     if (justOpened) {
@@ -389,58 +378,8 @@ export function YearReviewModal({
       setMode('chronicle');
       setYearPickerOpen(false);
       setCopied(false);
-      setMounted(true);
-
-      if (reduced) {
-        translateY.setValue(0);
-        overlayOpacity.setValue(1);
-      } else {
-        translateY.setValue(48);
-        overlayOpacity.setValue(0);
-        Animated.parallel([
-          Animated.spring(translateY, {
-            toValue: 0,
-            ...motion.springSheet,
-          }),
-          Animated.timing(overlayOpacity, {
-            toValue: 1,
-            duration: 180,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-        ]).start();
-      }
-    } else if (justClosed) {
-      if (reduced) {
-        setMounted(false);
-      } else {
-        Animated.parallel([
-          Animated.timing(translateY, {
-            toValue: 40,
-            duration: 140,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-          Animated.timing(overlayOpacity, {
-            toValue: 0,
-            duration: 140,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-        ]).start(({ finished }) => {
-          if (finished) setMounted(false);
-        });
-      }
     }
-  }, [
-    availableYears,
-    fallbackYear,
-    initialScope,
-    overlayOpacity,
-    reduced,
-    translateY,
-    visible,
-  ]);
+  }, [availableYears, fallbackYear, initialScope, visible]);
 
   useEffect(() => {
     return () => {
@@ -477,9 +416,12 @@ export function YearReviewModal({
     );
     const groups: PosterMonthGroup[] = [];
     for (const item of asc) {
+      const itemYear = parseDateParts(item.date)?.year ?? fallbackYear;
       let g = groups[groups.length - 1];
-      if (!g || g.month !== item.month) {
+      if (!g || g.year !== itemYear || g.month !== item.month) {
         g = {
+          key: `${itemYear}-${item.month}`,
+          year: itemYear,
           month: item.month,
           isPeak:
             summary.peakMonthCount >= 2 &&
@@ -514,7 +456,7 @@ export function YearReviewModal({
       g.runDays = maxRun;
     }
     return groups;
-  }, [summary.chronicleEvents, summary.peakMonthCount, summary.peakMonths]);
+  }, [fallbackYear, summary.chronicleEvents, summary.peakMonthCount, summary.peakMonths]);
 
   const runMonths = useMemo(
     () => posterMonthGroups.filter((g) => g.runDays >= 2).map((g) => g.month),
@@ -586,8 +528,6 @@ export function YearReviewModal({
     }
   };
 
-  if (!mounted) return null;
-
   const yearDisplay = scope === 'all' ? 'ALL' : String(scope);
   const hasMultipleYears = yearChipOptions.length >= 2;
   const maxCityCount = Math.max(1, summary.cityBreakdown[0]?.count ?? 1);
@@ -597,16 +537,12 @@ export function YearReviewModal({
   const isPosterDark = posterTheme === 'dark';
 
   return (
-    <Animated.View
-      pointerEvents={visible ? 'auto' : 'none'}
-      style={[
-        styles.rootOverlay,
-        {
-          opacity: overlayOpacity,
-          transform: reduced ? [] : [{ translateY }],
-          paddingTop: insets.top,
-        },
-      ]}
+    <FullScreenModalHost
+      visible={visible}
+      variant="depth"
+      zIndex={40}
+      backgroundColor={theme.color.bg.surface.base}
+      paddingTop={insets.top}
     >
       <SoraSkyCanvas mode="crown">
         {/* Top Bar — NO abstract [年鉴|海报] segmented switcher! */}
@@ -626,7 +562,7 @@ export function YearReviewModal({
                   <AppIcon
                     name="chevron-right"
                     size={15}
-                    color={soraInk.cedarInk}
+                    color={theme.color.text.primary}
                   />
                 </View>
               </Pressable>
@@ -647,7 +583,7 @@ export function YearReviewModal({
                 <AppIcon
                   name={yearPickerOpen ? 'chevron-up' : 'chevron-down'}
                   size={13}
-                  color={soraInk.cedarSlate}
+                  color={theme.color.text.secondary}
                 />
               ) : null}
             </Pressable>
@@ -660,7 +596,7 @@ export function YearReviewModal({
                 size={34}
                 iconSize={15.5}
                 icon="share"
-                iconColor={soraInk.cedarInk}
+                iconColor={theme.color.text.primary}
                 accessibilityLabel="打开海报预览"
                 onPress={() => {
                   haptics.selection();
@@ -668,18 +604,20 @@ export function YearReviewModal({
                 }}
               />
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="关闭"
-              hitSlop={6}
-              onPress={() => {
-                haptics.selection();
-                onClose();
-              }}
-              style={styles.closeOrb}
-            >
-              <AppIcon name="close" size={16} color={soraInk.cedarInk} />
-            </Pressable>
+            {mode !== 'poster' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="关闭"
+                hitSlop={6}
+                onPress={() => {
+                  haptics.selection();
+                  onClose();
+                }}
+                style={styles.closeOrb}
+              >
+                <AppIcon name="close" size={16} color={theme.color.text.primary} />
+              </Pressable>
+            ) : null}
           </View>
         </View>
 
@@ -712,7 +650,7 @@ export function YearReviewModal({
               { paddingBottom: Math.max(insets.bottom, 24) + 32 },
             ]}
           >
-            <SoraCard tone="paper" style={styles.emptyCard}>
+            <SoraCard material="elevated" style={styles.emptyCard}>
               <SoraMedallion year={yearDisplay} size={62} />
               <Text style={styles.emptyYear}>{yearDisplay}</Text>
               <View style={styles.emptyAction}>
@@ -729,7 +667,7 @@ export function YearReviewModal({
                   <AppIcon
                     name={hasUpcomingEvents ? 'calendar' : 'plus'}
                     size={20}
-                    color={soraInk.stageIvory}
+                    color={soraFixedStage.inkPrimary}
                   />
                 </Pressable>
               </View>
@@ -756,10 +694,10 @@ export function YearReviewModal({
               </View>
 
               {/* Card 1: Star-Score (NO title — figure is self-evident!) */}
-              <SoraCard tone="paper" style={styles.starScoreCard}>
+              <SoraCard material="elevated" style={styles.starScoreCard}>
                 <View style={styles.cardTopMeta}>
                   <View style={styles.inlineIconStat}>
-                    <AppIcon name="ticket" size={14} color={soraInk.cedarInk} />
+                    <AppIcon name="ticket" size={14} color={theme.color.text.primary} />
                     <Text style={styles.statBigNum}>{summary.totalEvents}</Text>
                   </View>
                   <Text style={styles.starScoreMeta}>
@@ -775,11 +713,11 @@ export function YearReviewModal({
               </SoraCard>
 
               {/* Card 2: Dynamic East-Asia Coastline Map + Native City Bars (NO title!) */}
-              <SoraCard tone="paper" style={styles.sectionCard}>
+              <SoraCard material="elevated" style={styles.sectionCard}>
                 <View style={styles.miniMapBox}>
                   <SoraMiniMap events={mapScopedEvents} />
                   <View style={styles.mapPinOverlay}>
-                    <AppIcon name="location" size={13} color={soraInk.cedarInk} />
+                    <AppIcon name="location" size={13} color={theme.color.text.primary} />
                     <Text style={styles.mapPinOverlayNum}>
                       {summary.cityBreakdown.length}
                     </Text>
@@ -793,7 +731,7 @@ export function YearReviewModal({
                     }}
                     style={styles.mapExpandOrb}
                   >
-                    <AppIcon name="expand" size={13.5} color={soraInk.cedarInk} />
+                    <AppIcon name="expand" size={13.5} color={theme.color.text.primary} />
                   </Pressable>
                 </View>
 
@@ -816,8 +754,8 @@ export function YearReviewModal({
                                 width: `${pct}%`,
                                 backgroundColor:
                                   idx === 0
-                                    ? soraAccent.irisPrimary
-                                    : soraCanvas.silverMetallic,
+                                    ? theme.color.semantic.accent
+                                    : theme.color.icon.muted,
                               },
                             ]}
                           />
@@ -826,14 +764,43 @@ export function YearReviewModal({
                       </View>
                     );
                   })}
+                  {summary.cityBreakdown.length > 6 ? (() => {
+                    const extraCities = summary.cityBreakdown.slice(6);
+                    const extraSum = extraCities.reduce((s, x) => s + x.count, 0);
+                    const pct = Math.max(8, Math.round((extraSum / maxCityCount) * 100));
+                    return (
+                      <View style={styles.cityBarRow}>
+                        <Text numberOfLines={1} style={styles.cityBarName}>
+                          {`其他 +${extraCities.length}`}
+                        </Text>
+                        <View style={styles.cityTrack}>
+                          <View
+                            style={[
+                              styles.cityFill,
+                              {
+                                width: `${pct}%`,
+                                backgroundColor: theme.color.divider.hairline.strong,
+                              },
+                            ]}
+                          />
+                        </View>
+                        <Text style={styles.cityBarVal}>{extraSum}</Text>
+                      </View>
+                    );
+                  })() : null}
                 </View>
               </SoraCard>
 
-              {/* Twin Zero-Title Bento Cards */}
+              {/* Twin Read-Only Stat Tiles (raisedTint distinguishes from clickable cards) */}
               <View style={styles.bentoRow}>
-                <SoraCard tone="paper" style={styles.bentoCell}>
-                  <AppIcon name="location" size={15} color={soraInk.cedarSlate} />
-                  <Text numberOfLines={2} style={styles.bentoMain}>
+                <SoraCard material="raisedTint" style={styles.bentoCell}>
+                  <AppIcon name="location" size={15} color={theme.color.text.secondary} />
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                    style={styles.bentoMain}
+                  >
                     {topVenue ? topVenue.venue : summary.topCity ?? '—'}
                   </Text>
                   {topVenue ? (
@@ -841,9 +808,14 @@ export function YearReviewModal({
                   ) : null}
                 </SoraCard>
 
-                <SoraCard tone="paper" style={styles.bentoCell}>
-                  <SoraStarMark size={14} color={soraAccent.irisPrimary} />
-                  <Text numberOfLines={2} style={styles.bentoMain}>
+                <SoraCard material="raisedTint" style={styles.bentoCell}>
+                  <SoraStarMark size={14} color={theme.color.semantic.accent} />
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                    style={styles.bentoMain}
+                  >
                     {topSeries ? topSeries.label : '—'}
                   </Text>
                   {topSeries ? (
@@ -867,9 +839,9 @@ export function YearReviewModal({
               >
                 <LinearGradient
                   colors={[
-                    soraTwilight.deepEdge,
+                    soraFixedStage.deepEdge,
                     '#1D253E',
-                    soraTwilight.horizon,
+                    soraFixedStage.horizon,
                   ]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 0.4, y: 1 }}
@@ -882,7 +854,7 @@ export function YearReviewModal({
                         <AppIcon
                           name="ticket"
                           size={10.5}
-                          color={soraInk.stageTertiary}
+                          color={soraFixedStage.inkTertiary}
                         />
                         <Text style={styles.previewStatNum}>
                           {summary.totalEvents}
@@ -891,7 +863,7 @@ export function YearReviewModal({
                         <AppIcon
                           name="location"
                           size={10.5}
-                          color={soraInk.stageTertiary}
+                          color={soraFixedStage.inkTertiary}
                         />
                         <Text style={styles.previewStatNum}>
                           {summary.cityBreakdown.length}
@@ -906,9 +878,9 @@ export function YearReviewModal({
                       />
                       <View style={styles.previewOpenOrb}>
                         <AppIcon
-                          name="external-link"
+                          name="expand"
                           size={13}
-                          color={soraInk.stageIvory}
+                          color={soraFixedStage.inkPrimary}
                         />
                       </View>
                     </View>
@@ -917,10 +889,12 @@ export function YearReviewModal({
                   <View style={styles.previewRule} />
 
                   <View style={styles.previewCatalogList}>
-                    {summary.chronicleEvents.slice(0, 3).map((item) => {
+                    {[...summary.chronicleEvents].slice(-3).reverse().map((item) => {
                       const dp = parseDateParts(item.event.date);
                       const mmdd = dp
-                        ? `${String(dp.month).padStart(2, '0')}.${String(dp.day).padStart(2, '0')}`
+                        ? scope === 'all'
+                          ? `${String(dp.year).slice(-2)}.${String(dp.month).padStart(2, '0')}.${String(dp.day).padStart(2, '0')}`
+                          : `${String(dp.month).padStart(2, '0')}.${String(dp.day).padStart(2, '0')}`
                         : '';
                       const wk = formatWeekdayJp(item.event.date);
                       const parsed = parseDisplayTitle(item.event.title);
@@ -972,9 +946,9 @@ export function YearReviewModal({
                   colors={
                     isPosterDark
                       ? [
-                          soraTwilight.deepEdge,
+                          soraFixedStage.deepEdge,
                           '#1D253E',
-                          soraTwilight.horizon,
+                          soraFixedStage.horizon,
                         ]
                       : ['#F8FBFF', '#E9F2FC', '#EEF2FA']
                   }
@@ -988,7 +962,7 @@ export function YearReviewModal({
                       <Text
                         style={[
                           styles.posterYear,
-                          !isPosterDark && { color: soraInk.cedarInk },
+                          !isPosterDark && { color: theme.color.text.primary },
                         ]}
                       >
                         {yearDisplay}
@@ -1000,14 +974,14 @@ export function YearReviewModal({
                             size={12.5}
                             color={
                               isPosterDark
-                                ? soraInk.stageTertiary
-                                : soraInk.cedarSlate
+                                ? soraFixedStage.inkTertiary
+                                : theme.color.text.secondary
                             }
                           />
                           <Text
                             style={[
                               styles.posterStatNum,
-                              !isPosterDark && { color: soraInk.cedarSlate },
+                              !isPosterDark && { color: theme.color.text.secondary },
                             ]}
                           >
                             {summary.totalEvents}
@@ -1016,7 +990,7 @@ export function YearReviewModal({
                         <Text
                           style={[
                             styles.posterStatSep,
-                            !isPosterDark && { color: soraInk.cedarMist },
+                            !isPosterDark && { color: theme.color.text.tertiary },
                           ]}
                         >
                           ·
@@ -1027,14 +1001,14 @@ export function YearReviewModal({
                             size={12.5}
                             color={
                               isPosterDark
-                                ? soraInk.stageTertiary
-                                : soraInk.cedarSlate
+                                ? soraFixedStage.inkTertiary
+                                : theme.color.text.secondary
                             }
                           />
                           <Text
                             style={[
                               styles.posterStatNum,
-                              !isPosterDark && { color: soraInk.cedarSlate },
+                              !isPosterDark && { color: theme.color.text.secondary },
                             ]}
                           >
                             {summary.cityBreakdown.length}
@@ -1070,17 +1044,16 @@ export function YearReviewModal({
                   {/* Editorial Chapters: 01–12 + native city names + monochrome Japanese weekdays */}
                   <View style={styles.posterGroups}>
                     {posterMonthGroups.map((grp) => {
-                      const cityRight = formatNativeChapterCities(grp.cities);
                       const isRunMonth = grp.runDays >= 2;
                       const accent = isPosterDark
-                        ? soraAccent.irisLuminous
-                        : soraAccent.irisPrimary;
+                        ? soraFixedStage.accentLuminous
+                        : theme.color.semantic.accent;
                       const muted = isPosterDark
-                        ? soraInk.stageMuted
-                        : soraInk.cedarMist;
+                        ? soraFixedStage.inkTertiary
+                        : theme.color.text.tertiary;
                       const ruleCol = isPosterDark
                         ? 'rgba(206,222,245,0.16)'
-                        : soraCanvas.silverHairlineStrong;
+                        : theme.color.divider.hairline.strong;
                       const threadCol = isPosterDark
                         ? 'rgba(158, 143, 255, 0.56)'
                         : 'rgba(95, 78, 148, 0.38)';
@@ -1089,21 +1062,24 @@ export function YearReviewModal({
                         : 'rgba(116, 142, 178, 0.28)';
 
                       return (
-                        <View key={grp.month} style={styles.posterChapter}>
+                        <View key={grp.key} style={styles.posterChapter}>
                           <View style={styles.posterChapterHead}>
                             <Text
                               style={[
                                 styles.posterChapterMonth,
+                                scope === 'all' && { width: 58 },
                                 {
                                   color: isRunMonth
                                     ? accent
                                     : isPosterDark
-                                      ? soraInk.stageSecondary
-                                      : soraInk.cedarInk,
+                                      ? soraFixedStage.inkSecondary
+                                      : theme.color.text.primary,
                                 },
                               ]}
                             >
-                              {String(grp.month).padStart(2, '0')}
+                              {scope === 'all'
+                                ? `${grp.year}.${String(grp.month).padStart(2, '0')}`
+                                : String(grp.month).padStart(2, '0')}
                             </Text>
                             <View
                               style={[
@@ -1115,16 +1091,6 @@ export function YearReviewModal({
                                 },
                               ]}
                             />
-                            <Text
-                              numberOfLines={1}
-                              ellipsizeMode="tail"
-                              style={[
-                                styles.posterChapterCity,
-                                { color: muted },
-                              ]}
-                            >
-                              {cityRight}
-                            </Text>
                           </View>
 
                           <View style={styles.posterItemsCol}>
@@ -1164,7 +1130,7 @@ export function YearReviewModal({
                                         borderBottomWidth: StyleSheet.hairlineWidth,
                                         borderBottomColor: isPosterDark
                                           ? 'rgba(206,222,245,0.10)'
-                                          : soraCanvas.silverHairline,
+                                          : theme.color.divider.hairline.subtle,
                                       },
                                   ]}
                                 >
@@ -1174,8 +1140,8 @@ export function YearReviewModal({
                                         styles.posterDay,
                                         {
                                           color: isPosterDark
-                                            ? soraInk.stageSecondary
-                                            : soraInk.cedarInk,
+                                            ? soraFixedStage.inkSecondary
+                                            : theme.color.text.primary,
                                         },
                                       ]}
                                     >
@@ -1211,13 +1177,8 @@ export function YearReviewModal({
                                     {isInRun ? (
                                       <View
                                         style={[
-                                          styles.runDiamond,
-                                          {
-                                            borderColor: accent,
-                                            backgroundColor: isPosterDark
-                                              ? '#1B2438'
-                                              : '#F2F7FD',
-                                          },
+                                          styles.runDot,
+                                          { backgroundColor: accent },
                                         ]}
                                       />
                                     ) : (
@@ -1237,7 +1198,7 @@ export function YearReviewModal({
                                         style={[
                                           styles.posterEntryTitle,
                                           !isPosterDark && {
-                                            color: soraInk.cedarInk,
+                                            color: theme.color.text.primary,
                                           },
                                         ]}
                                       >
@@ -1275,8 +1236,8 @@ export function YearReviewModal({
                                           styles.posterEntrySub,
                                           {
                                             color: isPosterDark
-                                              ? soraInk.stageTertiary
-                                              : soraInk.cedarSlate,
+                                              ? soraFixedStage.inkTertiary
+                                              : theme.color.text.secondary,
                                           },
                                         ]}
                                       >
@@ -1291,7 +1252,7 @@ export function YearReviewModal({
                                           { color: muted },
                                         ]}
                                       >
-                                        {it.venue}
+                                        {formatVenueWithSmartCity(it.venue, it.cityLabel, it.event.title)}
                                       </Text>
                                     ) : null}
                                   </View>
@@ -1311,7 +1272,7 @@ export function YearReviewModal({
                       {
                         borderTopColor: isPosterDark
                           ? 'rgba(206,222,245,0.14)'
-                          : soraCanvas.silverHairline,
+                          : theme.color.divider.hairline.subtle,
                       },
                     ]}
                   >
@@ -1319,7 +1280,7 @@ export function YearReviewModal({
                       numberOfLines={1}
                       style={[
                         styles.posterFootVenue,
-                        !isPosterDark && { color: soraInk.cedarInk },
+                        !isPosterDark && { color: theme.color.text.primary },
                       ]}
                     >
                       {topVenue
@@ -1368,7 +1329,7 @@ export function YearReviewModal({
                         <AppIcon
                           name={t.icon}
                           size={16}
-                          color={active ? soraInk.cedarInk : soraInk.cedarMist}
+                          color={active ? theme.color.text.primary : theme.color.text.tertiary}
                           active={active}
                         />
                       </Pressable>
@@ -1388,8 +1349,8 @@ export function YearReviewModal({
                       to="check"
                       morphed={copied}
                       size={17}
-                      fromColor={soraInk.cedarSlate}
-                      toColor={soraSemantics.pine.dot}
+                      fromColor={theme.color.text.secondary}
+                      toColor={theme.color.semantic.success}
                     />
                   </Pressable>
 
@@ -1402,7 +1363,7 @@ export function YearReviewModal({
                     <AppIcon
                       name="x-logo"
                       size={16}
-                      color={soraInk.cedarInk}
+                      color={theme.color.text.primary}
                     />
                   </Pressable>
 
@@ -1419,7 +1380,7 @@ export function YearReviewModal({
                     <AppIcon
                       name={exported ? 'check' : 'download'}
                       size={19}
-                      color={soraInk.stageIvory}
+                      color={soraFixedStage.inkPrimary}
                     />
                   </Pressable>
                 </View>
@@ -1428,7 +1389,7 @@ export function YearReviewModal({
           </>
         )}
       </SoraSkyCanvas>
-    </Animated.View>
+    </FullScreenModalHost>
   );
 }
 
@@ -1437,11 +1398,11 @@ const noOutline =
     ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
     : undefined;
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: SoraTheme) => StyleSheet.create({
   rootOverlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 40,
-    backgroundColor: soraCanvas.skyCanvas,
+    backgroundColor: theme.color.bg.surface.base,
   },
   flex1: {
     flex: 1,
@@ -1453,7 +1414,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 6,
   },
@@ -1471,7 +1432,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: soraCanvas.veilRecessed,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     alignItems: 'center',
     justifyContent: 'center',
     ...noOutline,
@@ -1485,22 +1446,22 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: soraCanvas.veilSurface,
-    ...soraShadows.veilCard,
+    borderRadius: soraRadius.full,
+    backgroundColor: theme.color.bg.surface.elevated,
+    
     ...noOutline,
   },
   yearTriggerText: {
     fontFamily: soraFonts.displaySemiBold,
-    fontSize: 13.5,
-    color: soraInk.cedarInk,
+    fontSize: 14,
+    color: theme.color.text.primary,
     fontVariant: ['tabular-nums'],
   },
   closeOrb: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: soraCanvas.veilRecessed,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     alignItems: 'center',
     justifyContent: 'center',
     ...noOutline,
@@ -1510,12 +1471,12 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   yearChips: {
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     gap: 8,
   },
   emptyWrap: {
     flex: 1,
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     justifyContent: 'center',
   },
   emptyCard: {
@@ -1526,8 +1487,8 @@ const styles = StyleSheet.create({
   },
   emptyYear: {
     fontFamily: soraFonts.displayLight,
-    fontSize: 40,
-    color: soraInk.cedarInk,
+    fontSize: 52,
+    color: theme.color.text.primary,
   },
   emptyAction: {
     marginTop: 8,
@@ -1536,12 +1497,12 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: soraInk.cedarInk,
+    backgroundColor: theme.color.text.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   chronicleScroll: {
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingTop: 6,
     gap: 14,
   },
@@ -1554,10 +1515,10 @@ const styles = StyleSheet.create({
   },
   openYear: {
     fontFamily: soraFonts.displayLight,
-    fontSize: 46,
+    fontSize: 52,
     lineHeight: 50,
     letterSpacing: -1.6,
-    color: soraInk.cedarInk,
+    color: theme.color.text.primary,
     fontVariant: ['tabular-nums'],
   },
   starScoreCard: {
@@ -1574,21 +1535,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: soraCanvas.recessedSoft,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: radii.pill,
+    borderRadius: soraRadius.full,
   },
   statBigNum: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 13.5,
-    color: soraInk.cedarInk,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 14,
+    color: theme.color.text.primary,
     fontVariant: ['tabular-nums'],
   },
   starScoreMeta: {
-    fontFamily: soraFonts.monoMedium,
+    fontFamily: soraFonts.monoSemiBold,
     fontSize: 12,
-    color: soraInk.cedarMist,
+    color: theme.color.text.tertiary,
     fontVariant: ['tabular-nums'],
   },
   sectionCard: {
@@ -1598,7 +1559,7 @@ const styles = StyleSheet.create({
   miniMapBox: {
     height: 196,
     borderRadius: 18,
-    backgroundColor: '#E7F0FA',
+    backgroundColor: theme.extensions.geoMap.sea,
     overflow: 'hidden',
     position: 'relative',
     padding: 6,
@@ -1612,13 +1573,13 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: radii.pill,
+    borderRadius: soraRadius.full,
     backgroundColor: 'rgba(255,255,255,0.88)',
   },
   mapPinOverlayNum: {
-    fontFamily: soraFonts.monoMedium,
+    fontFamily: soraFonts.monoSemiBold,
     fontSize: 12,
-    color: soraInk.cedarInk,
+    color: theme.color.text.primary,
     fontVariant: ['tabular-nums'],
   },
   mapExpandOrb: {
@@ -1643,15 +1604,15 @@ const styles = StyleSheet.create({
   },
   cityBarName: {
     width: 72,
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 12.5,
-    color: soraInk.cedarInk,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 12,
+    color: theme.color.text.primary,
   },
   cityTrack: {
     flex: 1,
     height: 6,
     borderRadius: 3,
-    backgroundColor: soraCanvas.recessedSoft,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     overflow: 'hidden',
   },
   cityFill: {
@@ -1663,7 +1624,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     fontFamily: soraFonts.monoRegular,
     fontSize: 12,
-    color: soraInk.cedarSlate,
+    color: theme.color.text.secondary,
     fontVariant: ['tabular-nums'],
   },
   bentoRow: {
@@ -1672,28 +1633,29 @@ const styles = StyleSheet.create({
   },
   bentoCell: {
     flex: 1,
-    padding: 16,
-    gap: 7,
-    minHeight: 108,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    gap: 10,
+    minHeight: 102,
     justifyContent: 'space-between',
   },
   bentoMain: {
     fontFamily: soraFonts.uiSemiBold,
-    fontSize: 14,
-    lineHeight: 20,
-    color: soraInk.cedarInk,
+    fontSize: 12,
+    lineHeight: 18,
+    color: theme.color.text.primary,
   },
   bentoMeta: {
-    fontFamily: soraFonts.monoMedium,
+    fontFamily: soraFonts.monoSemiBold,
     fontSize: 12,
-    color: soraAccent.irisPrimary,
+    color: theme.color.semantic.accent,
     alignSelf: 'flex-end',
   },
   posterPreviewFrame: {
     borderRadius: 24,
-    backgroundColor: soraCanvas.readingPaper,
+    backgroundColor: theme.color.bg.surface.elevated,
     padding: 12,
-    ...soraShadows.veilCard,
+    
     ...noOutline,
   },
   posterPreviewCard: {
@@ -1725,10 +1687,10 @@ const styles = StyleSheet.create({
   },
   previewYear: {
     fontFamily: soraFonts.displayLight,
-    fontSize: 30,
+    fontSize: 28,
     lineHeight: 33,
     letterSpacing: -1,
-    color: soraInk.stageIvory,
+    color: soraFixedStage.inkPrimary,
     fontVariant: ['tabular-nums'],
   },
   previewBareStats: {
@@ -1737,15 +1699,15 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   previewStatNum: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 10.5,
-    color: soraInk.stageSecondary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
+    color: soraFixedStage.inkSecondary,
     fontVariant: ['tabular-nums'],
   },
   previewStatSep: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 10.5,
-    color: soraInk.stageTertiary,
+    fontSize: 12,
+    color: soraFixedStage.inkTertiary,
     marginHorizontal: 1,
   },
   previewRule: {
@@ -1763,9 +1725,9 @@ const styles = StyleSheet.create({
   previewDate: {
     width: 52,
     paddingTop: 2,
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 10.5,
-    color: soraInk.stageTertiary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
+    color: soraFixedStage.inkTertiary,
     fontVariant: ['tabular-nums'],
   },
   previewStemCol: {
@@ -1778,7 +1740,7 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 1,
     transform: [{ rotate: '45deg' }],
-    backgroundColor: soraAccent.irisLuminous,
+    backgroundColor: soraFixedStage.accentLuminous,
   },
   previewInfo: {
     flex: 1,
@@ -1787,17 +1749,17 @@ const styles = StyleSheet.create({
   previewTitle: {
     fontFamily: soraFonts.uiSemiBold,
     fontSize: 12,
-    color: soraInk.stageIvory,
+    color: soraFixedStage.inkPrimary,
   },
   previewVenue: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 10,
-    color: soraInk.stageTertiary,
+    fontSize: 11,
+    color: soraFixedStage.inkTertiary,
   },
   previewEllipsis: {
-    fontFamily: soraFonts.monoMedium,
+    fontFamily: soraFonts.monoSemiBold,
     fontSize: 11,
-    color: soraInk.stageTertiary,
+    color: soraFixedStage.inkTertiary,
     letterSpacing: 2,
     paddingLeft: 61,
     marginTop: -2,
@@ -1807,7 +1769,7 @@ const styles = StyleSheet.create({
   },
   // Poster Studio
   posterScroll: {
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingTop: 6,
   },
   posterCanvas: {
@@ -1829,10 +1791,10 @@ const styles = StyleSheet.create({
   },
   posterYear: {
     fontFamily: soraFonts.displayLight,
-    fontSize: 54,
+    fontSize: 52,
     lineHeight: 58,
     letterSpacing: -1.8,
-    color: soraInk.stageIvory,
+    color: soraFixedStage.inkPrimary,
     fontVariant: ['tabular-nums'],
   },
   posterBareStats: {
@@ -1846,13 +1808,13 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   posterStatNum: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 12.5,
-    color: soraInk.stageSecondary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
+    color: soraFixedStage.inkSecondary,
     fontVariant: ['tabular-nums'],
   },
   posterStatSep: {
-    color: soraInk.stageMuted,
+    color: soraFixedStage.inkTertiary,
     fontSize: 12,
   },
   posterMapFloat: {
@@ -1865,7 +1827,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   posterGroups: {
-    gap: 16,
+    gap: 20,
   },
   posterChapter: {
     gap: 4,
@@ -1879,7 +1841,7 @@ const styles = StyleSheet.create({
   posterChapterMonth: {
     width: 26,
     fontFamily: soraFonts.displayLight,
-    fontSize: 18,
+    fontSize: 17,
     letterSpacing: -0.3,
     fontVariant: ['tabular-nums'],
   },
@@ -1891,7 +1853,7 @@ const styles = StyleSheet.create({
   posterChapterCity: {
     maxWidth: '58%',
     fontFamily: soraFonts.uiRegular,
-    fontSize: 11.5,
+    fontSize: 12,
   },
   posterItemsCol: {
     gap: 0,
@@ -1909,14 +1871,14 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   posterDay: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 13,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 14,
     lineHeight: 15.5,
     fontVariant: ['tabular-nums'],
   },
   posterWeekday: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 9.5,
+    fontSize: 11,
     lineHeight: 12,
   },
   posterThreadCol: {
@@ -1942,11 +1904,10 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 1,
   },
-  runDiamond: {
-    width: 6.5,
-    height: 6.5,
-    transform: [{ rotate: '45deg' }],
-    borderWidth: 1.35,
+  runDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     zIndex: 2,
   },
   posterEntryBody: {
@@ -1962,9 +1923,9 @@ const styles = StyleSheet.create({
   posterEntryTitle: {
     flexShrink: 1,
     fontFamily: soraFonts.uiSemiBold,
-    fontSize: 13.5,
+    fontSize: 14,
     lineHeight: 18.5,
-    color: soraInk.stageIvory,
+    color: soraFixedStage.inkPrimary,
   },
   posterDayPill: {
     paddingHorizontal: 5,
@@ -1974,17 +1935,17 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   posterDayPillText: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 9,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 11,
   },
   posterEntrySub: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 11.5,
+    fontSize: 12,
     lineHeight: 16,
   },
   posterEntryVenue: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 10.5,
+    fontSize: 12,
     lineHeight: 14,
   },
   posterFooter: {
@@ -1999,8 +1960,8 @@ const styles = StyleSheet.create({
   posterFootVenue: {
     flex: 1,
     fontFamily: soraFonts.uiSemiBold,
-    fontSize: 13,
-    color: soraInk.stageIvory,
+    fontSize: 14,
+    color: soraFixedStage.inkPrimary,
   },
   posterBar: {
     position: 'absolute',
@@ -2010,30 +1971,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingTop: 12,
-    backgroundColor: soraCanvas.skyCanvas,
+    backgroundColor: theme.color.bg.surface.base,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: soraCanvas.silverHairline,
+    borderTopColor: theme.color.divider.hairline.subtle,
     zIndex: 6,
   },
   themeToggle: {
     flexDirection: 'row',
-    backgroundColor: soraCanvas.veilRecessed,
-    borderRadius: radii.pill,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
+    borderRadius: soraRadius.full,
     padding: 3,
     gap: 2,
   },
   themeIconPill: {
     width: 40,
     height: 36,
-    borderRadius: radii.pill,
+    borderRadius: soraRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
     ...noOutline,
   },
   themePillActive: {
-    backgroundColor: soraCanvas.readingPaper,
+    backgroundColor: theme.color.bg.surface.elevated,
   },
   posterRightActions: {
     flexDirection: 'row',
@@ -2044,7 +2005,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: soraCanvas.veilRecessed,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     alignItems: 'center',
     justifyContent: 'center',
     ...noOutline,
@@ -2053,12 +2014,12 @@ const styles = StyleSheet.create({
     width: 78,
     height: 42,
     borderRadius: 21,
-    backgroundColor: soraInk.cedarInk,
+    backgroundColor: theme.color.text.primary,
     alignItems: 'center',
     justifyContent: 'center',
     ...noOutline,
   },
   exportCompactDone: {
-    backgroundColor: soraSemantics.pine.dot,
+    backgroundColor: theme.color.semantic.success,
   },
 });

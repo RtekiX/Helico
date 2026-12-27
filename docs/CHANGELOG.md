@@ -318,3 +318,23 @@
   - **`design-critic`**：**PASS**（R2 品牌图标与启动图包）。
   - **`qa-engineer`**：**PASS**（密钥卫生、签名插件、预检/构建脚本、APK 签名与权限审计、SOP 文档 7/7 全绿；另记非阻断 P2：`SYSTEM_ALERT_WINDOW` 可在未来 Google Play 上架前移除、正则健壮性、补充 `*.jks`/`*.aab` 预检断言与实体真机 8 项冒烟）。
 - **回滚与热修**：Android 不支持低 `versionCode` 覆盖安装，后续修复请遵循 [RELEASE_SOP.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/RELEASE_SOP.md) 执行 Forward-Fix（`versionCode + 1`）；源码回溯：`git checkout -b rollback-v5.2.0 v5.2.0-browser-and-x`。
+
+---
+
+## `release/v1.1.0` — `Soraori v8.1.0` 单源 Token 体系、L0–L3 容器与多年度压测版（Android `versionCode 2`）
+- **背景与目标**：完成 **`Soraori v8.1.0 · 晴空碑影`** 全站迁移（含 11 个旧组件清理与自动化 `audit:tokens` 门禁）、Team Flow v4 协作升级、L0–L3 容器与转场动效体系、7 段缓动 Hero 暗幕、`N 天后` 无歧义倒计时、足迹页滚动动态 `YYYY.MM`、多年度/多航班边界修复与 5 组一键测试场景预设，并交付与 `v1.0.0` 同签名的覆盖升级 APK。
+- **核心改动**：
+  - **设计体系与主题引擎**：新建 `src/theme/v8/tokens.ts` 与 `src/theme/v8/ThemeContext.tsx`（8 档封闭字号标尺 `64/52/28/20/17/14/12/11`、`400 ↔ 600` CJK 字重规则、Light/Dark 双极性与 `system` 跟随），删除 11 个废弃旧文件；新增 [audit-tokens.mjs](file:///c:/CIAPF/摸鱼/FlashGuide/scripts/audit-tokens.mjs) 并接入 [release-check.mjs](file:///c:/CIAPF/摸鱼/FlashGuide/scripts/release-check.mjs)。
+  - **视觉与交互升级**：[SoraCoverFrame.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/ui/SoraCoverFrame.tsx) 升级为 7 段非线性渐隐暗幕；[PlanScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/PlanScreen.tsx) 移除纯黑分离底栏与底部跨 Tab 历史行，支持跨年分隔线与多余航班凹槽行；全站 `D-XX` 改为 `N 天后` / `今天` / `明天`；新增 [FullScreenModalHost.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/motion/FullScreenModalHost.tsx) 统一 L3 `depth` / `cover` 转场；[BottomSheet.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/motion/BottomSheet.tsx) 升级三层手势仲裁（顶栏与空白/到顶下拉关闭）。
+  - **多年度与场景压测**：[MemoriesScreen.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/screens/MemoriesScreen.tsx) 新增滚动定宽 `YYYY.MM` 锚点、修复断档年份标题与跨年连战断线；[yearReview.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/yearReview.ts) 统一 `pilgrimage` 口径；[YearReviewModal.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/YearReviewModal.tsx) 与 [posterExport.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/utils/posterExport.ts) 按 `year + month` 分章并补全 `>6` 城汇总；[UtilitySheet.tsx](file:///c:/CIAPF/摸鱼/FlashGuide/src/components/UtilitySheet.tsx) 新增 `关于` 子视图与 5 组可切换测试预设（[testScenarios.ts](file:///c:/CIAPF/摸鱼/FlashGuide/src/data/testScenarios.ts)）。
+  - **协作与发版配置**：[TEAM_FLOW.md](file:///c:/CIAPF/摸鱼/FlashGuide/docs/TEAM_FLOW.md) 升级至 v4（新增 Gate 8 与 Gate 9）；[app.json](file:///c:/CIAPF/摸鱼/FlashGuide/app.json) 与 [package.json](file:///c:/CIAPF/摸鱼/FlashGuide/package.json) 同步升级至 `1.1.0`（`versionCode: 2` / `buildNumber: "2"`、`userInterfaceStyle: "automatic"`）。
+- **APK 构建与二进制审计结果**：
+  - **产物**：`releases/FlashGuide-v1.1.0-b2-android-release.apk`（**`40.98 MB`**，真机 ABI `arm64-v8a,armeabi-v7a`，附 `.sha256`）
+  - **SHA-256**：`07d5ff57677f6dd91cf08b93d3de3b60b35ea5f9298f39071b32fe4e0672113d`
+  - **Gradle**：`BUILD SUCCESSFUL in 3m 32s`（`430 actionable tasks: 430 executed`，`compileSdk 37` / `platformBuildVersionName='17'`）
+  - **`apksigner` 验签**：`Verifies`（APK Signature Scheme **v2**，RSA-2048，同源上传证书 SHA-256: `376d134e45669ec11b711c6668ffbab948cbde854446a3eadb937949c4ffa5dc`，支持直接覆盖安装 `v1.0.0`）
+  - **`aapt2` 权限审计**：`com.flashguide.app` `v1.1.0 (2)`；**零 `android.permission.CAMERA`**、**零 `android.permission.RECORD_AUDIO`**（仅 `INTERNET`、`VIBRATE`、`READ/WRITE_EXTERNAL_STORAGE (maxSdkVersion=32)`、`SYSTEM_ALERT_WINDOW` 及 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`）。
+- **质量门禁签收**：
+  - `npm run release:check`：**`13 passed, 0 failed`**（含 `audit:tokens` 7/7、`tsc --noEmit` 0、`eslint --no-cache` 0、`expo export --platform android` `931` 模块 / `2.7MB` HBC）。
+  - **已知非阻断提示**：Expo prebuild 提示若要在 Android 原生层面让 `userInterfaceStyle: "automatic"` 完全跟随系统深色模式，后续可补充安装 `expo-system-ui`（当前应用内 `管理 → 外观` 手动切换 `浅色 / 暗色` 可正常生效）。
+- **回滚与热修**：Android 不支持低 `versionCode` 覆盖安装，后续修复请执行 Forward-Fix（`versionCode + 1`）；源码回溯：`git checkout -b rollback-v1.0.0 release/v1.0.0`。

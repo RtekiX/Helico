@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polygon, Rect } from 'react-native-svg';
 import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../theme/motion';
-import { mineralGlaze, mineralInk } from './tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
 
 export type AppIconName =
   | 'plan'
@@ -712,11 +712,13 @@ function renderGlyph(
 export function AppIcon({
   name,
   size = 20,
-  color = mineralInk.primary,
+  color,
   duotoneColor,
   active = false,
   animatePop = false,
 }: AppIconProps) {
+  const { theme } = useSoraTheme();
+  const resolvedColor = color ?? theme.color.text.primary;
   const reduced = useReducedMotion();
   const popScale = useRef(new Animated.Value(1)).current;
   const prevActive = useRef(active);
@@ -734,7 +736,8 @@ export function AppIcon({
 
   const fillOpacity = active ? 0.18 : 0.08;
   const strokeWidth = active ? 1.95 : 1.85;
-  const fill = duotoneColor ?? color;
+  const fill = duotoneColor ?? resolvedColor;
+  void fill;
 
   return (
     <Animated.View
@@ -745,7 +748,7 @@ export function AppIcon({
       ]}
     >
       <Svg width={size} height={size} viewBox="0 0 24 24">
-        {renderGlyph(name, color, fill, fillOpacity, strokeWidth)}
+        {renderGlyph(name, resolvedColor, duotoneColor ?? resolvedColor, fillOpacity, strokeWidth)}
       </Svg>
     </Animated.View>
   );
@@ -765,9 +768,12 @@ export function MorphIcon({
   to,
   morphed,
   size = 16,
-  fromColor = mineralInk.tertiary,
-  toColor = mineralGlaze.emeraldDot,
+  fromColor,
+  toColor,
 }: MorphIconProps) {
+  const { theme } = useSoraTheme();
+  const resolvedFrom = fromColor ?? theme.color.text.tertiary;
+  const resolvedTo = toColor ?? theme.color.semantic.success;
   const reduced = useReducedMotion();
   const progress = useRef(new Animated.Value(morphed ? 1 : 0)).current;
 
@@ -812,7 +818,7 @@ export function MorphIcon({
           { opacity: fromOpacity, transform: reduced ? [] : [{ scale: fromScale }] },
         ]}
       >
-        <AppIcon name={from} size={size} color={fromColor} />
+        <AppIcon name={from} size={size} color={resolvedFrom} />
       </Animated.View>
       <Animated.View
         style={[
@@ -821,7 +827,7 @@ export function MorphIcon({
           { opacity: toOpacity, transform: reduced ? [] : [{ scale: toScale }] },
         ]}
       >
-        <AppIcon name={to} size={size} color={toColor} active />
+        <AppIcon name={to} size={size} color={resolvedTo} active />
       </Animated.View>
     </View>
   );

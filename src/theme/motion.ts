@@ -62,6 +62,26 @@ export const motion = {
     easing: Easing.out(Easing.ease),
     useNativeDriver: USE_NATIVE_DRIVER,
   },
+  l3DepthEnter: {
+    duration: 300,
+    easing: Easing.out(Easing.cubic),
+    useNativeDriver: USE_NATIVE_DRIVER,
+  },
+  l3DepthExit: {
+    duration: 210,
+    easing: Easing.in(Easing.cubic),
+    useNativeDriver: USE_NATIVE_DRIVER,
+  },
+  l3CoverEnter: {
+    duration: 340,
+    easing: Easing.out(Easing.cubic),
+    useNativeDriver: USE_NATIVE_DRIVER,
+  },
+  l3CoverExit: {
+    duration: 230,
+    easing: Easing.in(Easing.cubic),
+    useNativeDriver: USE_NATIVE_DRIVER,
+  },
   staggerStepMs: 0,
   staggerMaxMs: 0,
 } as const;

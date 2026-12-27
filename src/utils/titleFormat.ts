@@ -14,6 +14,7 @@ export function parseDisplayTitle(raw: string): ParsedDisplayTitle {
   const normalized = raw
     .trim()
     .replace(/\u3000/g, ' ')
+    .replace(/([A-Za-z0-9])！/g, '$1!')
     .replace(/\s+/g, ' ');
   if (!normalized) return { primary: '' };
 

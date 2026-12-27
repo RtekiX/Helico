@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   Animated,
   Linking,
@@ -8,17 +8,15 @@ import {
   Text,
   View,
   ViewStyle,
-} from 'react-native';
+  } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppIcon,
   GlassIconButton,
-  soraAccent,
-  soraCanvas,
   soraFonts,
-  soraInk,
-  soraSemantics,
+  useSoraTheme,
+  SoraTheme,
 } from '../ui';
 import { copyText } from '../utils/clipboard';
 import {
@@ -29,8 +27,8 @@ import {
   sanitizeSafeWebUrl,
 } from '../utils/webLinks';
 import * as haptics from '../utils/haptics';
-import { BottomSheet } from './motion/BottomSheet';
 import { InAppBrowserFrame } from './InAppBrowserFrame';
+import { FullScreenModalHost } from './motion/FullScreenModalHost';
 import type {
   InAppBrowserFrameHandle,
   InAppBrowserNavState,
@@ -59,10 +57,15 @@ export function InAppBrowserModal({
   onClose,
   onShowToast,
 }: InAppBrowserModalProps) {
+  const { theme } = useSoraTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
   const frameRef = useRef<InAppBrowserFrameHandle | null>(null);
   const canGoBackRef = useRef(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTargetRef = useRef<InAppBrowserTarget | null>(target);
+  if (target) lastTargetRef.current = target;
+  const activeTarget = target ?? lastTargetRef.current;
 
   const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -116,16 +119,17 @@ export function InAppBrowserModal({
     }
   }, [closeRequestRef, handleCloseRequest, visible]);
 
-  const safeUrl = sanitizeSafeWebUrl(navState.url || target?.url);
+  const safeUrl = sanitizeSafeWebUrl(navState.url || activeTarget?.url);
   const isWebBridgeMode =
     Platform.OS === 'web' &&
-    !(target?.embedUrl && isWebEmbeddableUrl(target.embedUrl));
+    !(activeTarget?.embedUrl && isWebEmbeddableUrl(activeTarget.embedUrl));
   const activeHostUrl =
-    Platform.OS === 'web' && !isWebBridgeMode && target?.embedUrl
-      ? sanitizeSafeWebUrl(target.embedUrl) || safeUrl
+    Platform.OS === 'web' && !isWebBridgeMode && activeTarget?.embedUrl
+      ? sanitizeSafeWebUrl(activeTarget.embedUrl) || safeUrl
       : safeUrl;
   const displayHost = activeHostUrl ? extractBareHostname(activeHostUrl) : '';
-  const displayTitle = target?.title || (safeUrl ? inferLinkTitle(safeUrl) : '');
+  const displayTitle =
+    activeTarget?.title || (safeUrl ? inferLinkTitle(safeUrl) : '');
 
   const handleCopyUrl = useCallback(async () => {
     if (!safeUrl) return;
@@ -175,14 +179,12 @@ export function InAppBrowserModal({
   }, []);
 
   return (
-    <BottomSheet
-      visible={visible && Boolean(target)}
-      onClose={onClose}
-      surface="solid"
-      height="92%"
-      maxHeight="92%"
-      showHandle={false}
+    <FullScreenModalHost
+      visible={Boolean(visible && target)}
+      variant="cover"
       zIndex={55}
+      backgroundColor={theme.color.bg.surface.elevated}
+      paddingTop={Math.max(insets.top, 0)}
     >
       {/* Pure 52pt Top Bar: [×]   Title / bare-domain (tap to copy)   [↻] [↗] */}
       <View style={styles.topBar}>
@@ -197,7 +199,7 @@ export function InAppBrowserModal({
             size={34}
             iconSize={15}
             icon="close"
-            iconColor={soraInk.cedarInk}
+            iconColor={theme.color.text.primary}
             accessibilityLabel="关闭浏览"
             onPress={() => {
               haptics.selection();
@@ -223,14 +225,14 @@ export function InAppBrowserModal({
               <AppIcon
                 name="check"
                 size={10.5}
-                color={soraSemantics.pine.dot}
+                color={theme.color.semantic.success}
               />
             ) : (
               <View style={styles.copyCue}>
                 <AppIcon
                   name="copy"
                   size={10}
-                  color={soraInk.cedarMist}
+                  color={theme.color.text.tertiary}
                 />
               </View>
             )}
@@ -238,7 +240,7 @@ export function InAppBrowserModal({
               numberOfLines={1}
               style={[
                 styles.hostText,
-                copied && { color: soraSemantics.pine.dot },
+                copied && { color: theme.color.semantic.success },
               ]}
             >
               {displayHost}
@@ -258,7 +260,7 @@ export function InAppBrowserModal({
               size={34}
               iconSize={14.5}
               icon="refresh"
-              iconColor={soraInk.cedarSlate}
+              iconColor={theme.color.text.secondary}
               accessibilityLabel="刷新"
               onPress={() => {
                 haptics.selection();
@@ -273,7 +275,7 @@ export function InAppBrowserModal({
             size={34}
             iconSize={14.5}
             icon="external-link"
-            iconColor={soraInk.cedarInk}
+            iconColor={theme.color.text.primary}
             accessibilityLabel="在外部打开"
             onPress={() => void handleOpenExternal()}
           />
@@ -297,10 +299,10 @@ export function InAppBrowserModal({
 
       {/* Platform-Split Body (native WebView / web sandboxed map iframe or serene bridge card) */}
       <View style={styles.body}>
-        {target ? (
+        {activeTarget ? (
           <InAppBrowserFrame
             ref={frameRef}
-            target={target}
+            target={activeTarget}
             onProgress={handleProgress}
             onNavChange={handleNavChange}
             onLoadEnd={handleLoadEnd}
@@ -333,7 +335,7 @@ export function InAppBrowserModal({
               <AppIcon
                 name="chevron-right"
                 size={15}
-                color={soraInk.cedarInk}
+                color={theme.color.text.primary}
               />
             </View>
           </Pressable>
@@ -350,12 +352,12 @@ export function InAppBrowserModal({
             <AppIcon
               name="chevron-right"
               size={15}
-              color={soraInk.cedarInk}
+              color={theme.color.text.primary}
             />
           </Pressable>
         </View>
       ) : null}
-    </BottomSheet>
+    </FullScreenModalHost>
   );
 }
 
@@ -364,10 +366,13 @@ const noOutline =
     ? ({ outlineStyle: 'none', cursor: 'pointer' } as unknown as ViewStyle)
     : undefined;
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: SoraTheme) => StyleSheet.create({
+  l3Overlay: {
+    ...StyleSheet.absoluteFill,
+  },
   topBar: {
     height: 56,
-    backgroundColor: soraCanvas.readingPaper,
+    backgroundColor: theme.color.bg.surface.elevated,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -376,7 +381,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     zIndex: 2,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: soraCanvas.silverHairline,
+    borderBottomColor: theme.color.divider.hairline.subtle,
   },
   titleBtn: {
     flex: 1,
@@ -392,7 +397,7 @@ const styles = StyleSheet.create({
   titleText: {
     fontFamily: soraFonts.uiSemiBold,
     fontSize: 14,
-    color: soraInk.cedarInk,
+    color: theme.color.text.primary,
     maxWidth: '100%',
   },
   hostRow: {
@@ -406,8 +411,8 @@ const styles = StyleSheet.create({
   },
   hostText: {
     fontFamily: soraFonts.monoRegular,
-    fontSize: 10.5,
-    color: soraInk.cedarMist,
+    fontSize: 12,
+    color: theme.color.text.secondary,
   },
   sideSlot: {
     width: 34,
@@ -435,11 +440,11 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: 2,
-    backgroundColor: soraAccent.irisPrimary,
+    backgroundColor: theme.color.semantic.accent,
   },
   body: {
     flex: 1,
-    backgroundColor: soraCanvas.skyCanvas,
+    backgroundColor: theme.color.bg.surface.base,
     overflow: 'hidden',
   },
   navBar: {
@@ -448,15 +453,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 28,
     paddingTop: 8,
-    backgroundColor: soraCanvas.readingPaper,
+    backgroundColor: theme.color.bg.surface.elevated,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: soraCanvas.silverHairline,
+    borderTopColor: theme.color.divider.hairline.subtle,
   },
   navOrb: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: soraCanvas.veilRecessed,
+    backgroundColor: theme.color.bg.layer.raisedSolid,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -15,6 +15,7 @@ import {
 } from '../types/event';
 import { createSeedEvents } from '../data/seed';
 import { createReal2026Events } from '../data/real2026';
+import { TEST_SCENARIOS, TestScenarioId } from '../data/testScenarios';
 
 const STORAGE_EVENTS_KEY = '@flashguide_events_v3';
 const STORAGE_SEEDED_KEY = '@flashguide_seeded_v3';
@@ -71,6 +72,7 @@ interface EventsContextValue {
   clearSampleData: () => void;
   restoreSampleData: () => void;
   loadReal2026Data: () => void;
+  loadScenario: (scenarioId: TestScenarioId) => void;
   importEvents: (inputs: EventInput[], mode?: 'append' | 'replace') => EventItem[];
   replaceAllEvents: (next: EventItem[]) => void;
 }
@@ -307,6 +309,17 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
     void persist(real);
   }, [persist]);
 
+  const loadScenario = useCallback(
+    (scenarioId: TestScenarioId) => {
+      const target =
+        TEST_SCENARIOS.find((s) => s.id === scenarioId) ?? TEST_SCENARIOS[0];
+      const next = target.create();
+      setEvents(next);
+      void persist(next);
+    },
+    [persist]
+  );
+
   const importEvents = useCallback(
     (inputs: EventInput[], mode: 'append' | 'replace' = 'append'): EventItem[] => {
       const now = new Date().toISOString();
@@ -364,6 +377,7 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
       clearSampleData,
       restoreSampleData,
       loadReal2026Data,
+      loadScenario,
       importEvents,
       replaceAllEvents,
     }),
@@ -382,6 +396,7 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
       clearSampleData,
       restoreSampleData,
       loadReal2026Data,
+      loadScenario,
       importEvents,
       replaceAllEvents,
     ]

@@ -8,11 +8,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import {
-  soraRadii,
-  soraShadows,
-  soraTwilight,
-} from '../theme/soraori';
+import { soraFixedStage, soraRadius } from '../theme/v8/tokens';
 
 interface SoraCoverFrameProps {
   source: ImageSourcePropType;
@@ -23,11 +19,7 @@ interface SoraCoverFrameProps {
 }
 
 /**
- * 4-Layer Veil Containment Protocol:
- * 1) Museum-mat subtle inner silver ring
- * 2) Mandatory 2-stop cool twilight scrim on hero/preview covers (tempers loud neon/crimson concert posters)
- * 3) Zero dynamic canvas re-theming (chroma quarantine)
- * 4) Jewel-scale 42x54 framed vertical stamp in list thumbnails
+ * Framed media cover with mandatory dark scrim gradient for legible ivory foreground.
  */
 export function SoraCoverFrame({
   source,
@@ -38,10 +30,10 @@ export function SoraCoverFrame({
 }: SoraCoverFrameProps) {
   const radius =
     variant === 'hero'
-      ? soraRadii.poster
+      ? soraRadius.lg
       : variant === 'preview'
-        ? 18
-        : 8;
+        ? soraRadius.md
+        : soraRadius.sm;
   const isThumb = variant === 'thumb';
 
   return (
@@ -50,7 +42,6 @@ export function SoraCoverFrame({
         styles.frame,
         { borderRadius: radius },
         isThumb && styles.thumbSize,
-        isThumb && soraShadows.coverThumb,
         style,
       ]}
     >
@@ -66,40 +57,46 @@ export function SoraCoverFrame({
           colors={
             variant === 'hero'
               ? [
-                  soraTwilight.tulleTop,
-                  soraTwilight.tulleMid,
-                  soraTwilight.tulleLow,
-                  soraTwilight.tulleBottom,
+                  'rgba(19, 24, 34, 0)',
+                  'rgba(19, 24, 34, 0)',
+                  'rgba(19, 24, 34, 0.14)',
+                  'rgba(19, 24, 34, 0.36)',
+                  'rgba(19, 24, 34, 0.60)',
+                  'rgba(19, 24, 34, 0.78)',
+                  'rgba(19, 24, 34, 0.90)',
                 ]
               : [
-                  'rgba(24, 29, 46, 0.08)',
-                  'rgba(24, 29, 46, 0.22)',
-                  'rgba(21, 27, 44, 0.68)',
+                  'rgba(14, 19, 29, 0)',
+                  'rgba(14, 19, 29, 0.35)',
+                  'rgba(14, 19, 29, 0.72)',
                 ]
           }
-          locations={variant === 'hero' ? [0, 0.36, 0.72, 1] : [0, 0.48, 1]}
+          locations={
+            variant === 'hero'
+              ? [0, 0.44, 0.56, 0.68, 0.78, 0.88, 1]
+              : [0, 0.52, 1]
+          }
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
         />
       ) : null}
 
-      {/* Museum-mat inner silver hairline ring */}
-      <View
-        pointerEvents="none"
-        style={[
-          styles.innerRing,
-          {
-            borderRadius: Math.max(4, radius - (isThumb ? 0 : 8)),
-            top: isThumb ? 0 : 9,
-            bottom: isThumb ? 0 : 9,
-            left: isThumb ? 0 : 9,
-            right: isThumb ? 0 : 9,
-            borderColor: isThumb
-              ? 'rgba(255, 255, 255, 0.72)'
-              : soraTwilight.filigreeFrame,
-          },
-        ]}
-      />
+      {isThumb ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.innerRing,
+            {
+              borderRadius: Math.max(4, radius),
+              top: 0,
+              bottom: 0,
+              left: 0,
+              right: 0,
+              borderColor: 'rgba(255, 255, 255, 0.28)',
+            },
+          ]}
+        />
+      ) : null}
 
       {children}
     </View>
@@ -109,7 +106,7 @@ export function SoraCoverFrame({
 const styles = StyleSheet.create({
   frame: {
     overflow: 'hidden',
-    backgroundColor: soraTwilight.zenith,
+    backgroundColor: soraFixedStage.base,
   },
   thumbSize: {
     width: 42,

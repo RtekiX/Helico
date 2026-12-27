@@ -14,9 +14,8 @@ import {
   GlassIconButton,
   GlassSurface,
   SlidingLens,
-  mineralInk,
-  radii,
-  soraAccent,
+  soraRadius,
+  useSoraTheme,
 } from '../ui';
 import * as haptics from '../utils/haptics';
 
@@ -31,12 +30,22 @@ interface TabBarProps {
 
 const ISLAND_PAD = 5;
 
+function toRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 export function TabBar({
   activeTab,
   onSelectTab,
   onAddPress,
   blurDisabled = false,
 }: TabBarProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const insets = useSafeAreaInsets();
   const bottomOffset = Math.max(insets.bottom, 12) + 10;
 
@@ -47,18 +56,20 @@ export function TabBar({
     setIslandWidth(e.nativeEvent.layout.width);
   };
 
+  const baseHex = c.bg.surface.base;
+
   return (
     <>
       <LinearGradient
         colors={[
-          'rgba(244, 247, 251, 0)',
-          'rgba(244, 247, 251, 0.78)',
-          'rgba(244, 247, 251, 0.96)',
-          'rgba(244, 247, 251, 1)',
+          toRgba(baseHex, 0),
+          toRgba(baseHex, 0.78),
+          toRgba(baseHex, 0.96),
+          toRgba(baseHex, 1),
         ]}
         locations={[0, 0.38, 0.76, 1]}
         pointerEvents="none"
-        style={[styles.fogScrim, { height: 128 + insets.bottom }]}
+        style={[styles.fogScrim, { height: 120 + insets.bottom }]}
       />
 
       <View
@@ -67,8 +78,7 @@ export function TabBar({
       >
         <GlassSurface
           variant="floating"
-          radius={radii.dock}
-          blurIntensity={32}
+          radius={soraRadius.full}
           disableBlur={blurDisabled}
           onLayout={handleLayout}
           style={styles.island}
@@ -79,7 +89,7 @@ export function TabBar({
             selectedIndex={selectedIndex}
             trackWidth={islandWidth}
             padding={ISLAND_PAD}
-            radius={23}
+            radius={soraRadius.full}
             variant="dock"
           />
 
@@ -99,9 +109,7 @@ export function TabBar({
               name="plan"
               size={22}
               color={
-                activeTab === 'plan'
-                  ? mineralInk.primary
-                  : mineralInk.tertiary
+                activeTab === 'plan' ? c.text.primary : c.icon.muted
               }
               active={activeTab === 'plan'}
               animatePop
@@ -124,11 +132,9 @@ export function TabBar({
               name="memories"
               size={22}
               color={
-                activeTab === 'memories'
-                  ? soraAccent.irisPrimary
-                  : mineralInk.tertiary
+                activeTab === 'memories' ? c.semantic.accent : c.icon.muted
               }
-              duotoneColor={soraAccent.irisPrimary}
+              duotoneColor={c.semantic.accent}
               active={activeTab === 'memories'}
               animatePop
             />

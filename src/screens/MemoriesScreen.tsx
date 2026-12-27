@@ -1,14 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-  ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,17 +15,15 @@ import {
   AppIcon,
   GlassChip,
   GlassIconButton,
+  SoraCard,
   SoraCoverFrame,
   SoraSkyCanvas,
   SoraStarMark,
   SoraText,
-  soraAccent,
-  soraCanvas,
+  noOutline,
   soraFonts,
-  soraInk,
-  soraRadii,
-  soraSemantics,
-  soraShadows,
+  soraRadius,
+  useSoraTheme,
   webInputReset,
 } from '../ui';
 import {
@@ -37,6 +33,7 @@ import {
   parseDateParts,
 } from '../utils/date';
 import { parseDisplayTitle } from '../utils/titleFormat';
+import { formatVenueWithSmartCity } from '../utils/venueNormalize';
 import type { ReviewScope } from '../utils/yearReview';
 import * as haptics from '../utils/haptics';
 import { FadeSlideIn } from '../components/motion/FadeSlideIn';
@@ -84,12 +81,10 @@ function dayDiffUtc(a: string, b: string): number {
 }
 
 /**
- * MemoriesScreen v7 — 「空織 · Soraori」Hairline Editorial Chronicle
- * - 45% less visual text/noise than v2.0
- * - ZERO isolated white Jira cards, ZERO repeated `• Live`, ZERO 14 red `済` circles, ZERO empty `📷` icons
- * - ZERO accounting disclaimer subline (`另录 2 航班 · 1 观光`)
- * - Within each month, events read naturally in CHRONOLOGICAL order (so 10/09 MU539 precedes DAY1 → DAY2 → DAY3!)
- * - Continuous Silver Chime vertical thread links true consecutive runs (<= 3 days)
+ * MemoriesScreen — Soraori v8.1.0 Hairline Editorial Chronicle
+ * - Closed 8-step scale (28 / 20 / 14 / 12 / 11 single-char Japanese weekday & ASCII day tags)
+ * - Co-primary Flight Transit Thread (time + route primary, achromatic flightNo right rail)
+ * - Zero mid-dot concatenation (12pt void gutters) & APCA >= 63 Lc inks
  */
 export function MemoriesScreen({
   events,
@@ -98,11 +93,24 @@ export function MemoriesScreen({
   onOpenMap,
   onOpenYearReview,
 }: MemoriesScreenProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
+  const cal = theme.extensions.calendar;
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
   const [yearPickerOpen, setYearPickerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedYear, setSelectedYear] = useState<number | 'all'>('all');
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [activeMonthAnchor, setActiveMonthAnchor] = useState<{
+    year: number;
+    month: number;
+  } | null>(null);
+  const yearOffsetsRef = useRef<Record<number, number>>({});
+  const monthOffsetsRef = useRef<
+    Record<string, { year: number; month: number; relY: number }>
+  >({});
+  const activeAnchorKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (
@@ -172,7 +180,6 @@ export function MemoriesScreen({
         const mMap = yMap.get(year)!;
         const monthsDesc = Array.from(mMap.keys()).sort((a, b) => b - a);
         const months: MonthBlock[] = monthsDesc.map((month) => {
-          // Chronological ASC INSIDE each month so flights precede DAY1 -> DAY2 -> DAY3 naturally!
           const items = [...(mMap.get(month) ?? [])].sort((a, b) =>
             `${a.date} ${a.startTime || '00:00'}`.localeCompare(
               `${b.date} ${b.startTime || '00:00'}`
@@ -213,6 +220,9 @@ export function MemoriesScreen({
         return { year, months };
       });
 
+      const isContiguous =
+        years.length >= 2 &&
+        years[0] - years[years.length - 1] + 1 === years.length;
       const heading =
         years.length === 0
           ? selectedYear !== 'all'
@@ -220,7 +230,9 @@ export function MemoriesScreen({
             : String(fallbackYear)
           : years.length === 1
             ? String(years[0])
-            : `${years[years.length - 1]}–${years[0]}`;
+            : isContiguous
+              ? `${years[years.length - 1]}–${years[0]}`
+              : '全部年份';
 
       return {
         coreTotal: coreCount,
@@ -231,12 +243,41 @@ export function MemoriesScreen({
       };
     }, [fallbackYear, filteredEvents, selectedYear]);
 
+  // Cross-month / cross-year consecutive run detection (e.g. 2025-12-31 -> 2026-01-01)
+  const globalRunMembers = useMemo(() => {
+    const coreAsc = filteredEvents
+      .filter((e) => e.category !== 'flight')
+      .sort((a, b) =>
+        `${a.date} ${a.startTime || '00:00'}`.localeCompare(
+          `${b.date} ${b.startTime || '00:00'}`
+        )
+      );
+    const set = new Set<string>();
+    for (let i = 1; i < coreAsc.length; i += 1) {
+      if (dayDiffUtc(coreAsc[i - 1].date, coreAsc[i].date) <= 3) {
+        set.add(coreAsc[i - 1].id);
+        set.add(coreAsc[i].id);
+      }
+    }
+    return set;
+  }, [filteredEvents]);
+
   const canPickYear = availableYears.length >= 2;
   const isFiltered = Boolean(normalizedQuery) || selectedYear !== 'all';
+  const isYearLocked = canPickYear && selectedYear !== 'all';
 
   return (
     <SoraSkyCanvas mode="crown">
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 14) + 8 }]}>
+      <View
+        style={[
+          styles.header,
+          { paddingTop: Math.max(insets.top, 14) + 10 },
+          isScrolled && {
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: c.divider.hairline.subtle,
+          },
+        ]}
+      >
         {canPickYear ? (
           <Pressable
             accessibilityRole="button"
@@ -245,17 +286,51 @@ export function MemoriesScreen({
               haptics.selection();
               setYearPickerOpen((prev) => !prev);
             }}
-            style={styles.yearTrigger}
+            style={[
+              styles.yearTrigger,
+              isYearLocked && {
+                backgroundColor: theme.semanticSoft.accent,
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: soraRadius.full,
+              },
+            ]}
           >
-            <Text style={styles.yearText}>{headingLabel}</Text>
+            {activeMonthAnchor ? (
+              <Text style={styles.yearText}>
+                <Text style={{ color: c.text.primary }}>
+                  {String(activeMonthAnchor.year)}
+                </Text>
+                <Text style={{ color: c.text.tertiary }}>.</Text>
+                <Text style={{ color: c.text.secondary }}>
+                  {String(activeMonthAnchor.month).padStart(2, '0')}
+                </Text>
+              </Text>
+            ) : (
+              <Text style={[styles.yearText, { color: c.text.primary }]}>
+                {headingLabel}
+              </Text>
+            )}
             <AppIcon
               name={yearPickerOpen ? 'chevron-up' : 'chevron-down'}
               size={14}
-              color={soraInk.cedarMist}
+              color={c.icon.muted}
             />
           </Pressable>
+        ) : activeMonthAnchor ? (
+          <Text style={styles.yearText}>
+            <Text style={{ color: c.text.primary }}>
+              {String(activeMonthAnchor.year)}
+            </Text>
+            <Text style={{ color: c.text.tertiary }}>.</Text>
+            <Text style={{ color: c.text.secondary }}>
+              {String(activeMonthAnchor.month).padStart(2, '0')}
+            </Text>
+          </Text>
         ) : (
-          <Text style={styles.yearText}>{headingLabel}</Text>
+          <Text style={[styles.yearText, { color: c.text.primary }]}>
+            {headingLabel}
+          </Text>
         )}
 
         <View style={styles.headerRight}>
@@ -268,25 +343,33 @@ export function MemoriesScreen({
                 onOpenYearReview(
                   selectedYear !== 'all'
                     ? selectedYear
-                    : availableYears[0] ?? fallbackYear
+                    : availableYears.length >= 2
+                      ? 'all'
+                      : availableYears[0] ?? fallbackYear
                 );
               }}
-              style={styles.reviewPill}
+              style={noOutline}
             >
-              <View style={styles.reviewPillStat}>
-                <AppIcon name="ticket" size={11.5} color={soraAccent.irisPrimary} />
-                <Text style={styles.reviewPillText}>{coreTotal}</Text>
-              </View>
-              <View style={styles.reviewPillDot} />
-              <View style={styles.reviewPillStat}>
-                <AppIcon name="location" size={11.5} color={soraAccent.irisPrimary} />
-                <Text style={styles.reviewPillText}>{citiesCount}</Text>
-              </View>
-              <AppIcon
-                name="chevron-right"
-                size={11.5}
-                color={soraInk.cedarMist}
-              />
+              <SoraCard
+                material="elevated"
+                radius={soraRadius.full}
+                padding={0}
+                style={styles.reviewPill}
+              >
+                <View style={styles.reviewPillStat}>
+                  <AppIcon name="ticket" size={12} color={c.semantic.accent} />
+                  <Text style={[styles.reviewPillText, { color: c.text.primary }]}>
+                    {coreTotal}
+                  </Text>
+                </View>
+                <View style={styles.reviewPillStat}>
+                  <AppIcon name="location" size={12} color={c.semantic.accent} />
+                  <Text style={[styles.reviewPillText, { color: c.text.primary }]}>
+                    {citiesCount}
+                  </Text>
+                </View>
+                <AppIcon name="chevron-right" size={12} color={c.icon.muted} />
+              </SoraCard>
             </Pressable>
           ) : null}
 
@@ -294,9 +377,9 @@ export function MemoriesScreen({
             <GlassIconButton
               variant="light"
               size={34}
-              iconSize={15.5}
+              iconSize={16}
               icon="map"
-              iconColor={soraInk.cedarSlate}
+              iconColor={c.text.secondary}
               accessibilityLabel="足迹版图"
               onPress={onOpenMap}
             />
@@ -306,7 +389,7 @@ export function MemoriesScreen({
             <GlassIconButton
               variant="light"
               size={34}
-              iconSize={15.5}
+              iconSize={16}
               icon="search"
               active={searchOpen || Boolean(normalizedQuery)}
               accessibilityLabel="搜索足迹"
@@ -344,88 +427,125 @@ export function MemoriesScreen({
 
       {searchOpen && events.length > 0 ? (
         <FadeSlideIn distance={4} style={styles.searchWrap}>
-          <View style={styles.searchBar}>
-            <AppIcon name="search" size={14} color={soraInk.cedarMist} />
+          <SoraCard
+            material="elevated"
+            radius={soraRadius.sm}
+            padding={0}
+            style={styles.searchBar}
+          >
+            <AppIcon name="search" size={14} color={c.icon.muted} />
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
               placeholder="搜索演出、城市、会场或航班"
-              placeholderTextColor={soraInk.placeholder}
-              style={[styles.searchInput, webInputReset]}
+              placeholderTextColor={c.text.disabled}
+              style={[styles.searchInput, { color: c.text.primary }, webInputReset]}
               returnKeyType="search"
             />
             {searchQuery ? (
               <Pressable hitSlop={8} onPress={() => setSearchQuery('')}>
-                <Ionicons
-                  name="close-circle"
-                  size={16}
-                  color={soraInk.placeholder}
-                />
+                <Ionicons name="close-circle" size={16} color={c.text.disabled} />
               </Pressable>
             ) : null}
-          </View>
+          </SoraCard>
         </FadeSlideIn>
       ) : null}
 
       {loading ? (
         <View style={styles.centerState}>
-          <ActivityIndicator color={soraAccent.irisPrimary} />
+          <ActivityIndicator color={c.semantic.accent} />
         </View>
       ) : filteredEvents.length === 0 ? (
         <View style={styles.centerState}>
           <SoraStarMark
             size={28}
-            color={soraCanvas.silverMetallic}
-            centerColor={soraSemantics.amber.dot}
+            color={c.icon.ornament}
+            centerColor={c.semantic.warning}
             strokeOnly
           />
-          <Text style={styles.emptyTitle}>
+          <Text style={[styles.emptyTitle, { color: c.text.secondary }]}>
             {isFiltered ? '没有匹配的足迹' : '第一枚星印，留给下一场现场'}
           </Text>
         </View>
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={32}
+          onScroll={(e) => {
+            const y = e.nativeEvent.contentOffset.y;
+            const nowScrolled = y > 12;
+            if (nowScrolled !== isScrolled) setIsScrolled(nowScrolled);
+            if (y <= 16) {
+              if (activeAnchorKeyRef.current !== null) {
+                activeAnchorKeyRef.current = null;
+                setActiveMonthAnchor(null);
+              }
+              return;
+            }
+            const candidates: { year: number; month: number; absY: number }[] = [];
+            for (const entry of Object.values(monthOffsetsRef.current)) {
+              const yy = yearOffsetsRef.current[entry.year];
+              if (yy === undefined) continue;
+              candidates.push({
+                year: entry.year,
+                month: entry.month,
+                absY: yy + entry.relY,
+              });
+            }
+            candidates.sort((a, b) => a.absY - b.absY);
+            let matched: { year: number; month: number } | null = null;
+            for (const cand of candidates) {
+              if (cand.absY <= y + 20) {
+                matched = { year: cand.year, month: cand.month };
+              }
+            }
+            const nextKey = matched ? `${matched.year}-${matched.month}` : null;
+            if (nextKey !== activeAnchorKeyRef.current) {
+              activeAnchorKeyRef.current = nextKey;
+              setActiveMonthAnchor(matched);
+            }
+          }}
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: 132 + Math.max(insets.bottom, 12) },
           ]}
         >
           {yearBlocks.map((yb) => (
-            <View key={yb.year} style={styles.yearBlock}>
+            <View
+              key={yb.year}
+              onLayout={(e) => {
+                yearOffsetsRef.current[yb.year] = e.nativeEvent.layout.y;
+              }}
+              style={styles.yearBlock}
+            >
               {showYearHeaders ? (
-                <Text style={styles.yearHeader}>{yb.year}</Text>
+                <Text style={[styles.yearHeader, { color: c.text.tertiary }]}>
+                  {yb.year}
+                </Text>
               ) : null}
 
               {yb.months.map((section) => {
-                const isSingleCityMonth = section.cities.length === 1;
-                const cityRightLabel =
-                  section.coreCount >= 2 && section.cities.length > 0
-                    ? `${section.cities.join(' · ')} · ${section.coreCount}`
-                    : section.cities.join(' · ');
-
-                // Determine which non-flight items belong to a consecutive run (<= 3 days)
-                const coreIndices = section.items
-                  .map((ev, idx) => (ev.category !== 'flight' ? idx : -1))
-                  .filter((idx) => idx >= 0);
-                const runMembers = new Set<string>();
-                for (let k = 1; k < coreIndices.length; k += 1) {
-                  const prevEv = section.items[coreIndices[k - 1]];
-                  const curEv = section.items[coreIndices[k]];
-                  if (dayDiffUtc(prevEv.date, curEv.date) <= 3) {
-                    runMembers.add(prevEv.id);
-                    runMembers.add(curEv.id);
-                  }
-                }
-
                 return (
-                  <View key={section.key} style={styles.monthBlock}>
-                    {/* Zero-Chrome Two-Digit Month Header */}
+                  <View
+                    key={section.key}
+                    onLayout={(e) => {
+                      monthOffsetsRef.current[section.key] = {
+                        year: section.year,
+                        month: section.month,
+                        relY: e.nativeEvent.layout.y,
+                      };
+                    }}
+                    style={styles.monthBlock}
+                  >
                     <View style={styles.monthHeader}>
                       <Text
                         style={[
                           styles.monthNum,
-                          section.hasMultiDayRun && styles.monthNumAccent,
+                          {
+                            color: section.hasMultiDayRun
+                              ? c.semantic.accent
+                              : c.text.primary,
+                          },
                         ]}
                       >
                         {String(section.month).padStart(2, '0')}
@@ -433,17 +553,15 @@ export function MemoriesScreen({
                       <View
                         style={[
                           styles.monthLine,
-                          section.hasMultiDayRun && styles.monthLineAccent,
+                          {
+                            backgroundColor: section.hasMultiDayRun
+                              ? c.border.accent.muted
+                              : c.divider.hairline.subtle,
+                          },
                         ]}
                       />
-                      {cityRightLabel ? (
-                        <Text numberOfLines={1} style={styles.monthMeta}>
-                          {cityRightLabel}
-                        </Text>
-                      ) : null}
                     </View>
 
-                    {/* Open Hairline Editorial Ledger (ZERO boxed white cards!) */}
                     <View style={styles.ledgerList}>
                       {section.items.map((ev, idx) => {
                         const p = parseDateParts(ev.date);
@@ -451,7 +569,7 @@ export function MemoriesScreen({
                         const weekday = formatWeekdayJp(ev.date);
                         const weekdayKind = getWeekdayKind(ev.date);
 
-                        // Honest raw Flight Transit Thread (ZERO forced IATA rewrite!)
+                        // Co-primary Flight Transit Thread (v8.1.0 hierarchy)
                         if (ev.category === 'flight') {
                           const code = ev.flightNo || '';
                           const route =
@@ -465,28 +583,28 @@ export function MemoriesScreen({
                               onPress={() => onSelectEvent(ev)}
                               style={({ pressed }) => [
                                 styles.flightThread,
+                                { backgroundColor: c.bg.layer.recessed },
                                 pressed && styles.rowPressed,
                               ]}
                             >
-                              <View style={styles.flightMetaRow}>
-                                <AppIcon
-                                  name="flight"
-                                  size={11.5}
-                                  color={soraSemantics.zenith.ink}
-                                />
-                                <Text style={styles.flightMeta}>
-                                  {p ? `${p.month}.${dayStr}` : ''}
-                                </Text>
-                              </View>
-                              {code ? (
-                                <Text style={styles.flightCode}>{code}</Text>
-                              ) : null}
-                              <Text numberOfLines={1} style={styles.flightRoute}>
-                                {route}
+                              <AppIcon name="flight" size={14} color={c.text.secondary} />
+                              <Text style={[styles.flightMetaDate, { color: c.text.tertiary }]}>
+                                {p ? `${String(p.month).padStart(2, '0')}.${dayStr}` : ''}
                               </Text>
                               {ev.startTime ? (
-                                <Text style={styles.flightTime}>
+                                <Text style={[styles.flightTime, { color: c.text.primary }]}>
                                   {ev.startTime}
+                                </Text>
+                              ) : null}
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.flightRoute, { color: c.text.primary }]}
+                              >
+                                {route}
+                              </Text>
+                              {code ? (
+                                <Text style={[styles.flightCode, { color: c.text.secondary }]}>
+                                  {code}
                                 </Text>
                               ) : null}
                             </Pressable>
@@ -494,7 +612,7 @@ export function MemoriesScreen({
                         }
 
                         const parsed = parseDisplayTitle(ev.title);
-                        const isInRun = runMembers.has(ev.id);
+                        const isInRun = globalRunMembers.has(ev.id);
                         const prevEv = idx > 0 ? section.items[idx - 1] : null;
                         const nextEv =
                           idx < section.items.length - 1
@@ -503,20 +621,18 @@ export function MemoriesScreen({
                         const connectTop = Boolean(
                           isInRun &&
                             prevEv &&
-                            runMembers.has(prevEv.id) &&
+                            globalRunMembers.has(prevEv.id) &&
                             dayDiffUtc(prevEv.date, ev.date) <= 3
                         );
                         const connectBottom = Boolean(
                           isInRun &&
                             nextEv &&
-                            runMembers.has(nextEv.id) &&
+                            globalRunMembers.has(nextEv.id) &&
                             dayDiffUtc(ev.date, nextEv.date) <= 3
                         );
 
-                        const venueLine = isSingleCityMonth
-                          ? ev.venue || ''
-                          : [ev.city, ev.venue].filter(Boolean).join(' · ');
-                        const isNonLive = ev.category === 'expo' || ev.category === 'exhibition';
+                        const isNonLive =
+                          ev.category === 'expo' || ev.category === 'exhibition';
                         const isSightseeing = ev.category === 'pilgrimage';
 
                         return (
@@ -526,69 +642,119 @@ export function MemoriesScreen({
                             onPress={() => onSelectEvent(ev)}
                             style={({ pressed }) => [
                               styles.eventRow,
-                              !connectBottom && styles.rowDivider,
+                              !connectBottom && {
+                                borderBottomWidth: StyleSheet.hairlineWidth,
+                                borderBottomColor: c.divider.hairline.subtle,
+                              },
                               pressed && styles.rowPressed,
                             ]}
                           >
-                            {/* Left transparent IBM Plex Mono Date Rail + Seven-Luminaries */}
                             <View style={styles.dateRail}>
-                              <Text style={styles.dateNum}>{dayStr}</Text>
+                              <Text style={[styles.dateNum, { color: c.text.primary }]}>
+                                {dayStr}
+                              </Text>
                               <Text
                                 style={[
                                   styles.dateWeekday,
-                                  weekdayKind === 'sat' && styles.weekdaySat,
-                                  weekdayKind === 'sun' && styles.weekdaySun,
+                                  {
+                                    color:
+                                      weekdayKind === 'sat'
+                                        ? cal.sat
+                                        : weekdayKind === 'sun'
+                                          ? cal.sun
+                                          : c.text.tertiary,
+                                  },
                                 ]}
                               >
                                 {weekday}
                               </Text>
                             </View>
 
-                            {/* Signature Silver Chime Vertical Stem / Diamond Run Node */}
                             <View style={styles.railCol}>
                               {connectTop ? (
-                                <View style={styles.chimeLineTop} />
+                                <View
+                                  style={[
+                                    styles.chimeLineTop,
+                                    { backgroundColor: c.border.accent.muted },
+                                  ]}
+                                />
                               ) : null}
                               {isInRun ? (
-                                <View style={styles.chimeDiamond} />
+                                <View
+                                  style={[
+                                    styles.chimeDot,
+                                    { backgroundColor: c.semantic.accent },
+                                  ]}
+                                />
                               ) : (
-                                <View style={styles.chimeStem} />
+                                <View
+                                  style={[
+                                    styles.chimeStem,
+                                    { backgroundColor: c.divider.hairline.strong },
+                                  ]}
+                                />
                               )}
                               {connectBottom ? (
-                                <View style={styles.chimeLineBottom} />
+                                <View
+                                  style={[
+                                    styles.chimeLineBottom,
+                                    { backgroundColor: c.border.accent.muted },
+                                  ]}
+                                />
                               ) : null}
                             </View>
 
-                            {/* Focal Content (<= 3 clean slots, zero spam badges!) */}
                             <View style={styles.eventBody}>
                               <View style={styles.titleLine}>
                                 <SoraText
-                                  variant="eventTitle"
+                                  step="body.md"
+                                  weight="strong"
+                                  tone="primary"
                                   numberOfLines={2}
-                                  style={styles.eventTitleText}
+                                  style={styles.flexShrink1}
                                 >
                                   {parsed.primary}
                                 </SoraText>
                                 {parsed.badge ? (
-                                  <View style={styles.dayBadge}>
-                                    <Text style={styles.dayBadgeText}>
+                                  <View
+                                    style={[
+                                      styles.dayBadge,
+                                      { backgroundColor: theme.semanticSoft.accent },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.dayBadgeText,
+                                        { color: c.semantic.accent },
+                                      ]}
+                                    >
                                       {parsed.badge.replace(/ · .*/, '')}
                                     </Text>
                                   </View>
                                 ) : isNonLive ? (
-                                  <View style={styles.subCatBadge}>
+                                  <View
+                                    style={[
+                                      styles.subCatBadge,
+                                      { backgroundColor: theme.semanticSoft.success },
+                                    ]}
+                                  >
                                     <AppIcon
                                       name={ev.category === 'expo' ? 'expo' : 'exhibition'}
-                                      size={10}
-                                      color={soraSemantics.pine.ink}
+                                      size={11}
+                                      color={c.semantic.success}
                                     />
                                   </View>
                                 ) : isSightseeing ? (
-                                  <View style={styles.subCatBadge}>
+                                  <View
+                                    style={[
+                                      styles.subCatBadge,
+                                      { backgroundColor: theme.semanticSoft.success },
+                                    ]}
+                                  >
                                     <AppIcon
                                       name="pilgrimage"
-                                      size={10}
-                                      color={soraSemantics.pine.ink}
+                                      size={11}
+                                      color={c.semantic.success}
                                     />
                                   </View>
                                 ) : null}
@@ -596,27 +762,26 @@ export function MemoriesScreen({
 
                               {parsed.secondary ? (
                                 <SoraText
-                                  variant="eventSubtitle"
+                                  step="label.md"
+                                  tone="secondary"
                                   numberOfLines={1}
-                                  style={styles.eventSubText}
                                 >
                                   {parsed.secondary}
                                 </SoraText>
                               ) : null}
 
-                              {venueLine ? (
-                                <Text numberOfLines={1} style={styles.venueText}>
-                                  {venueLine}
+                              {ev.venue || ev.city ? (
+                                <Text
+                                  numberOfLines={1}
+                                  style={[styles.venueText, { color: c.text.secondary }]}
+                                >
+                                  {formatVenueWithSmartCity(ev.venue, ev.city, ev.title)}
                                 </Text>
                               ) : null}
                             </View>
 
-                            {/* Right: User photo thumbnail ONLY when uploaded (zero empty camera icons!) */}
                             {ev.photoUri ? (
-                              <SoraCoverFrame
-                                source={{ uri: ev.photoUri }}
-                                variant="thumb"
-                              />
+                              <SoraCoverFrame source={{ uri: ev.photoUri }} variant="thumb" />
                             ) : null}
                           </Pressable>
                         );
@@ -633,12 +798,8 @@ export function MemoriesScreen({
   );
 }
 
-const noOutline =
-  Platform.OS === 'web'
-    ? ({ outlineStyle: 'none' } as unknown as ViewStyle)
-    : undefined;
-
 const styles = StyleSheet.create({
+  flexShrink1: { flexShrink: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -649,55 +810,44 @@ const styles = StyleSheet.create({
   yearTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     ...noOutline,
   },
   yearText: {
-    fontFamily: soraFonts.displayLight,
-    fontSize: 32,
-    letterSpacing: -1,
-    color: soraInk.cedarInk,
+    fontFamily: soraFonts.displaySemiBold,
+    fontSize: 28,
+    lineHeight: 31,
+    letterSpacing: -0.6,
     fontVariant: ['tabular-nums'],
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   reviewPill: {
-    height: 32,
-    paddingHorizontal: 11,
-    borderRadius: soraRadii.pill,
-    backgroundColor: soraCanvas.veilSurface,
+    height: 34,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    ...soraShadows.veilCard,
-    ...noOutline,
+    gap: 10,
   },
   reviewPillStat: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-  },
-  reviewPillDot: {
-    width: 2.5,
-    height: 2.5,
-    borderRadius: 1.25,
-    backgroundColor: soraCanvas.silverMetallic,
+    gap: 4,
   },
   reviewPillText: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 11.5,
-    color: soraInk.cedarInk,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
   chipWrap: {
-    paddingBottom: 8,
+    paddingBottom: 10,
   },
   chipRow: {
     paddingHorizontal: 20,
-    gap: 8,
+    gap: 10,
   },
   searchWrap: {
     paddingHorizontal: 20,
@@ -706,18 +856,14 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    height: 40,
+    gap: 10,
+    height: 42,
     paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: soraCanvas.veilSurface,
-    ...soraShadows.veilCard,
   },
   searchInput: {
     flex: 1,
     fontFamily: soraFonts.uiRegular,
-    fontSize: 13.5,
-    color: soraInk.cedarInk,
+    fontSize: 14,
   },
   centerState: {
     flex: 1,
@@ -726,59 +872,55 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   emptyTitle: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 14.5,
-    color: soraInk.cedarSlate,
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 14,
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 6,
-    gap: 18,
+    paddingTop: 4,
+    gap: 20,
   },
   yearBlock: {
-    gap: 18,
+    gap: 20,
   },
   yearHeader: {
-    fontFamily: soraFonts.displayLight,
-    fontSize: 24,
-    color: soraInk.cedarMist,
-    letterSpacing: -0.5,
+    fontFamily: soraFonts.displaySemiBold,
+    fontSize: 20,
+    letterSpacing: -0.2,
+    fontVariant: ['tabular-nums'],
   },
   monthBlock: {
-    gap: 6,
+    gap: 4,
   },
   monthHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
     marginBottom: 4,
   },
   monthNum: {
-    fontFamily: soraFonts.displayLight,
+    fontFamily: soraFonts.displaySemiBold,
     fontSize: 20,
-    color: soraInk.cedarInk,
+    lineHeight: 23,
     fontVariant: ['tabular-nums'],
-  },
-  monthNumAccent: {
-    color: soraAccent.irisPrimary,
-  },
-  monthRunTag: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 11,
-    color: soraAccent.irisPrimary,
   },
   monthLine: {
     flex: 1,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: soraCanvas.silverHairline,
   },
-  monthLineAccent: {
-    backgroundColor: 'rgba(95, 78, 148, 0.24)',
+  monthMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   monthMeta: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 11.5,
-    color: soraInk.cedarMist,
+    fontSize: 12,
+  },
+  monthMetaMono: {
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
   ledgerList: {
     gap: 0,
@@ -786,55 +928,41 @@ const styles = StyleSheet.create({
   flightThread: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: soraCanvas.recessedSoft,
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: soraRadius.sm,
     marginBottom: 6,
     ...noOutline,
   },
-  flightMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  flightMeta: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 10.5,
-    color: soraSemantics.zenith.ink,
+  flightTime: {
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 14,
     fontVariant: ['tabular-nums'],
   },
-  flightCode: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 11,
-    color: soraInk.cedarInk,
+  flightMetaDate: {
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
   flightRoute: {
     flex: 1,
-    fontFamily: soraFonts.uiRegular,
-    fontSize: 11.5,
-    color: soraInk.cedarSlate,
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 14,
     minWidth: 0,
   },
-  flightTime: {
-    fontFamily: soraFonts.monoRegular,
-    fontSize: 10.5,
-    color: soraInk.cedarMist,
+  flightCode: {
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
   eventRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    paddingVertical: 11,
+    gap: 12,
+    paddingVertical: 12,
     position: 'relative',
     ...noOutline,
-  },
-  rowDivider: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: soraCanvas.silverHairline,
   },
   rowPressed: {
     opacity: 0.72,
@@ -843,25 +971,18 @@ const styles = StyleSheet.create({
     width: 34,
     alignItems: 'center',
     paddingTop: 1,
+    gap: 2,
   },
   dateNum: {
-    fontFamily: soraFonts.monoMedium,
+    fontFamily: soraFonts.monoSemiBold,
     fontSize: 14,
-    color: soraInk.cedarSlate,
+    lineHeight: 17,
     fontVariant: ['tabular-nums'],
   },
   dateWeekday: {
-    fontFamily: soraFonts.uiRegular,
-    fontSize: 10,
-    lineHeight: 12,
-    color: soraInk.cedarMist,
-    marginTop: 2,
-  },
-  weekdaySat: {
-    color: '#4A7EC0',
-  },
-  weekdaySun: {
-    color: '#B85366',
+    fontFamily: soraFonts.uiSemiBold,
+    fontSize: 11,
+    lineHeight: 13.5,
   },
   railCol: {
     width: 10,
@@ -873,83 +994,62 @@ const styles = StyleSheet.create({
     width: 1.5,
     height: 36,
     borderRadius: 1,
-    backgroundColor: soraCanvas.silverMetallic,
-    opacity: 0.55,
     marginTop: 4,
   },
-  chimeDiamond: {
-    width: 6.5,
-    height: 6.5,
-    transform: [{ rotate: '45deg' }],
-    backgroundColor: soraCanvas.skyCanvas,
-    borderWidth: 1.5,
-    borderColor: soraAccent.irisPrimary,
+  chimeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     marginTop: 7,
     zIndex: 2,
   },
   chimeLineTop: {
     position: 'absolute',
-    top: -11,
-    height: 19,
+    top: -12,
+    height: 20,
     width: 1.5,
-    backgroundColor: soraAccent.irisPrimary,
-    opacity: 0.48,
   },
   chimeLineBottom: {
     position: 'absolute',
-    top: 13,
-    bottom: -11,
+    top: 14,
+    bottom: -12,
     width: 1.5,
-    backgroundColor: soraAccent.irisPrimary,
-    opacity: 0.48,
   },
   eventBody: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
+    gap: 4,
   },
   titleLine: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 6,
-  },
-  eventTitleText: {
-    fontSize: 14.5,
-    lineHeight: 20,
-    flexShrink: 1,
+    gap: 8,
   },
   dayBadge: {
-    paddingHorizontal: 5.5,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-    backgroundColor: soraAccent.irisWash,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
   dayBadgeText: {
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 9.5,
-    color: soraAccent.irisPrimary,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 11,
+    lineHeight: 13.5,
     fontVariant: ['tabular-nums'],
   },
   subCatBadge: {
-    paddingHorizontal: 5.5,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-    backgroundColor: soraSemantics.pine.bg,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
-  subCatText: {
-    fontFamily: soraFonts.uiMedium,
-    fontSize: 9.5,
-    color: soraSemantics.pine.ink,
-  },
-  eventSubText: {
-    fontSize: 12.5,
-    lineHeight: 17.5,
+  venueGutterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   venueText: {
     fontFamily: soraFonts.uiRegular,
-    fontSize: 11.5,
-    color: soraInk.cedarMist,
-    marginTop: 1,
+    fontSize: 12,
+    lineHeight: 18,
   },
 });

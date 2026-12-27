@@ -4,27 +4,24 @@ import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import {
   Sora_300Light,
+  Sora_400Regular,
   Sora_600SemiBold,
 } from '@expo-google-fonts/sora';
 import {
   Manrope_400Regular,
-  Manrope_500Medium,
   Manrope_600SemiBold,
 } from '@expo-google-fonts/manrope';
 import {
   IBMPlexMono_400Regular,
-  IBMPlexMono_500Medium,
+  IBMPlexMono_600SemiBold,
 } from '@expo-google-fonts/ibm-plex-mono';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   CheckInPayload,
   EventInput,
   EventItem,
-  TicketStatus,
 } from './src/types/event';
-import { TICKET_STATUS_META } from './src/data/seed';
-import { mineralCanvas } from './src/ui';
-import type { StatusDiscRect } from './src/ui/StatusDisc';
+import { SoraThemeProvider, useSoraTheme } from './src/ui';
 import { addDaysToDate } from './src/utils/date';
 import * as haptics from './src/utils/haptics';
 import { EventsProvider, useEvents } from './src/store/EventsContext';
@@ -46,19 +43,13 @@ import {
 } from './src/utils/webLinks';
 import { InAppBrowserModal } from './src/components/InAppBrowserModal';
 import { Toast, ToastPayload } from './src/components/Toast';
-import { AnchorRect, StatusPopover } from './src/components/StatusPopover';
 import { PlanScreen } from './src/screens/PlanScreen';
 import { MemoriesScreen } from './src/screens/MemoriesScreen';
 import { EventDetailModal } from './src/screens/EventDetailModal';
 import { ActiveDial, EventEditorModal } from './src/screens/EventEditorModal';
 
-interface PopoverState {
-  eventId: string;
-  anchorRect: AnchorRect;
-  frameRect: AnchorRect;
-}
-
 function FlashGuideApp() {
+  const { theme, isDark } = useSoraTheme();
   const {
     events,
     upcomingEvents,
@@ -74,6 +65,7 @@ function FlashGuideApp() {
     clearSampleData,
     restoreSampleData,
     loadReal2026Data,
+    loadScenario,
     importEvents,
     replaceAllEvents,
   } = useEvents();
@@ -83,6 +75,7 @@ function FlashGuideApp() {
   const browserReqIdRef = useRef(0);
   const editorCloseRef = useRef<(() => boolean) | null>(null);
   const detailCloseRef = useRef<(() => boolean) | null>(null);
+  const utilityCloseRef = useRef<(() => boolean) | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabKey>('plan');
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -120,7 +113,6 @@ function FlashGuideApp() {
     null
   );
 
-  const [statusPopover, setStatusPopover] = useState<PopoverState | null>(null);
   const [toastPayload, setToastPayload] = useState<ToastPayload | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -207,14 +199,6 @@ function FlashGuideApp() {
     [events, checkInEventId]
   );
 
-  const popoverEvent = useMemo(
-    () =>
-      statusPopover
-        ? events.find((e) => e.id === statusPopover.eventId) ?? null
-        : null,
-    [events, statusPopover]
-  );
-
   const eventDates = useMemo(
     () => new Set(upcomingEvents.map((e) => e.date)),
     [upcomingEvents]
@@ -243,7 +227,6 @@ function FlashGuideApp() {
         showToast('无效链接');
         return;
       }
-      setStatusPopover(null);
       browserReqIdRef.current += 1;
       setBrowserTarget({
         ...target,
@@ -297,10 +280,6 @@ function FlashGuideApp() {
       if (browserTarget && browserCloseRef.current) {
         return browserCloseRef.current();
       }
-      if (statusPopover) {
-        setStatusPopover(null);
-        return true;
-      }
       if (checkInEventId) {
         const returnId = returnToDetailId;
         setCheckInEventId(null);
@@ -328,6 +307,9 @@ function FlashGuideApp() {
         return true;
       }
       if (utilityOpen) {
+        if (utilityCloseRef.current) {
+          return utilityCloseRef.current();
+        }
         setUtilityOpen(false);
         return true;
       }
@@ -352,12 +334,10 @@ function FlashGuideApp() {
     returnToDetailId,
     reviewOpen,
     selectedEventId,
-    statusPopover,
     utilityOpen,
   ]);
 
   const handleOpenCreate = () => {
-    setStatusPopover(null);
     setReturnToDetailId(null);
     setEditingEventId(null);
     setEditorPrefill(null);
@@ -368,7 +348,6 @@ function FlashGuideApp() {
   };
 
   const handleOpenQuickPaste = () => {
-    setStatusPopover(null);
     setReturnToDetailId(null);
     setEditingEventId(null);
     setEditorPrefill(null);
@@ -379,7 +358,6 @@ function FlashGuideApp() {
   };
 
   const handleOpenEdit = (event: EventItem) => {
-    setStatusPopover(null);
     setSelectedEventId(null);
     setDetailFocusSeat(false);
     setEditorPrefill(null);
@@ -392,7 +370,6 @@ function FlashGuideApp() {
   };
 
   const handleDeepEdit = (event: EventItem, dial: ActiveDial) => {
-    setStatusPopover(null);
     setSelectedEventId(null);
     setDetailFocusSeat(false);
     setEditorPrefill(null);
@@ -418,7 +395,6 @@ function FlashGuideApp() {
       seatInfo: '',
       note: '',
     };
-    setStatusPopover(null);
     setSelectedEventId(null);
     setDetailFocusSeat(false);
     setReturnToDetailId(null);
@@ -430,69 +406,7 @@ function FlashGuideApp() {
     setEditorOpen(true);
   };
 
-  const handleOpenStatusPopover = useCallback(
-    (event: EventItem, rect: StatusDiscRect) => {
-      const node = appFrameRef.current;
-      if (node && typeof node.measureInWindow === 'function') {
-        node.measureInWindow((fx, fy, fw, fh) => {
-          setStatusPopover({
-            eventId: event.id,
-            anchorRect: rect,
-            frameRect: { x: fx, y: fy, width: fw, height: fh },
-          });
-        });
-      } else {
-        setStatusPopover({
-          eventId: event.id,
-          anchorRect: rect,
-          frameRect: { x: 0, y: 0, width: 390, height: 844 },
-        });
-      }
-    },
-    []
-  );
-
-  const handleSelectStatusFromPopover = (nextStatus: TicketStatus) => {
-    if (!popoverEvent) {
-      setStatusPopover(null);
-      return;
-    }
-    const target = popoverEvent;
-    const prevStatus = target.ticketStatus;
-    setStatusPopover(null);
-    if (prevStatus === nextStatus) return;
-
-    updateEvent(target.id, { ticketStatus: nextStatus });
-    const label = TICKET_STATUS_META[nextStatus].label;
-
-    if (nextStatus === 'issued' && !target.seatInfo) {
-      showToast({
-        message: `已切换 · ${label}`,
-        actionLabel: '填座位',
-        onAction: () => {
-          setSelectedEventId(target.id);
-          setDetailFocusSeat(true);
-        },
-        secondaryLabel: '撤销',
-        onSecondary: () => {
-          haptics.selection();
-          updateEvent(target.id, { ticketStatus: prevStatus });
-        },
-      });
-    } else {
-      showToast({
-        message: `已切换 · ${label}`,
-        secondaryLabel: '撤销',
-        onSecondary: () => {
-          haptics.selection();
-          updateEvent(target.id, { ticketStatus: prevStatus });
-        },
-      });
-    }
-  };
-
   const handleOpenCheckIn = (event: EventItem) => {
-    setStatusPopover(null);
     setSelectedEventId(null);
     setDetailFocusSeat(false);
     setReturnToDetailId(null);
@@ -501,7 +415,6 @@ function FlashGuideApp() {
   };
 
   const handleOpenEditMemory = (event: EventItem) => {
-    setStatusPopover(null);
     setSelectedEventId(null);
     setDetailFocusSeat(false);
     setReturnToDetailId(event.id);
@@ -624,9 +537,26 @@ function FlashGuideApp() {
   };
 
   return (
-    <View style={styles.outerShell}>
-      <StatusBar style="dark" />
-      <View ref={appFrameRef} collapsable={false} style={styles.appFrame}>
+    <View
+      style={[
+        styles.outerShell,
+        {
+          backgroundColor:
+            Platform.OS === 'web'
+              ? theme.color.bg.layer.recessed
+              : theme.color.bg.surface.base,
+        },
+      ]}
+    >
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <View
+        ref={appFrameRef}
+        collapsable={false}
+        style={[
+          styles.appFrame,
+          { backgroundColor: theme.color.bg.surface.base },
+        ]}
+      >
         <View
           style={styles.content}
           pointerEvents={anySheetOpen ? 'none' : 'auto'}
@@ -647,16 +577,12 @@ function FlashGuideApp() {
               attendedCount={attendedEvents.length}
               loading={loading}
               onSelectEvent={(e) => {
-                setStatusPopover(null);
                 setDetailFocusSeat(false);
                 setSelectedEventId(e.id);
               }}
               onCheckInEvent={handleOpenCheckIn}
-              onOpenStatusPopover={handleOpenStatusPopover}
-              onDismissStatusPopover={() => setStatusPopover(null)}
               onAddPress={handleOpenCreate}
               onAddFlightPress={(suggestedDate, suggestedCity) => {
-                setStatusPopover(null);
                 setEditingEventId(null);
                 setEditorOpenPaste(false);
                 setEditorInitialDial(null);
@@ -664,19 +590,18 @@ function FlashGuideApp() {
                 setEditorPrefill({
                   category: 'flight',
                   date: suggestedDate || addDaysToDate(new Date().toISOString().slice(0, 10), 1),
-                  city: suggestedCity || '东京',
+                  city: suggestedCity || '',
                   ticketStatus: 'none',
                 });
                 setEditorOpen(true);
               }}
               onUpdateCover={(id, photoUri) => {
-                updateEvent(id, { photoUri });
-                showToast('已更新封面');
+                updateEvent(id, { photoUri: photoUri || undefined });
+                showToast(photoUri ? '已更新封面' : '已移除封面');
               }}
               onQuickPastePress={handleOpenQuickPaste}
               onOpenUtility={() => setUtilityOpen(true)}
               onOpenMap={() => {
-                setStatusPopover(null);
                 setMapYearFilter(null);
                 setMapFromReview(false);
                 setMapInitialTripId(null);
@@ -684,7 +609,6 @@ function FlashGuideApp() {
                 setMapOpen(true);
               }}
               onOpenTripOnMap={(tripId) => {
-                setStatusPopover(null);
                 setMapYearFilter(null);
                 setMapFromReview(false);
                 setMapInitialFilter('upcoming');
@@ -693,7 +617,6 @@ function FlashGuideApp() {
               }}
               onGoToMemories={() => setActiveTab('memories')}
               onOpenYearReview={() => {
-                setStatusPopover(null);
                 setReviewInitialScope(2026);
                 setReviewOpen(true);
               }}
@@ -711,12 +634,10 @@ function FlashGuideApp() {
               events={attendedEvents}
               loading={loading}
               onSelectEvent={(e) => {
-                setStatusPopover(null);
                 setDetailFocusSeat(false);
                 setSelectedEventId(e.id);
               }}
               onOpenMap={() => {
-                setStatusPopover(null);
                 setMapYearFilter(null);
                 setMapFromReview(false);
                 setMapInitialTripId(null);
@@ -724,7 +645,6 @@ function FlashGuideApp() {
                 setMapOpen(true);
               }}
               onOpenYearReview={(scope) => {
-                setStatusPopover(null);
                 setReviewInitialScope(scope);
                 setReviewOpen(true);
               }}
@@ -740,23 +660,12 @@ function FlashGuideApp() {
           <TabBar
             activeTab={activeTab}
             onSelectTab={(tab) => {
-              setStatusPopover(null);
               setActiveTab(tab);
             }}
             onAddPress={handleOpenCreate}
             blurDisabled={anySheetOpen}
           />
         </View>
-
-        {/* Root-mounted StatusPopover (zIndex: 35, above TabBar 20, below Sheets 40) */}
-        <StatusPopover
-          visible={Boolean(popoverEvent && statusPopover)}
-          currentStatus={popoverEvent?.ticketStatus ?? 'lottery'}
-          anchorRect={statusPopover?.anchorRect ?? null}
-          frameRect={statusPopover?.frameRect ?? null}
-          onSelect={handleSelectStatusFromPopover}
-          onClose={() => setStatusPopover(null)}
-        />
 
         <EventDetailModal
           visible={Boolean(selectedEvent)}
@@ -775,7 +684,7 @@ function FlashGuideApp() {
           onRestoreToUpcoming={handleRestoreToUpcoming}
           onUpdateTicketStatus={(id, ticketStatus) => {
             updateEvent(id, { ticketStatus });
-            showToast(`已切换 · ${TICKET_STATUS_META[ticketStatus].label}`, 1200);
+            showToast('已更新状态', 1200);
           }}
           onInlineUpdate={(id, patch, toastMsg) => {
             updateEvent(id, patch);
@@ -885,7 +794,6 @@ function FlashGuideApp() {
             setActiveTab('plan');
           }}
           onCreateMemory={() => {
-            setStatusPopover(null);
             setReturnToDetailId(null);
             setEditingEventId(null);
             setEditorPrefill(null);
@@ -901,6 +809,7 @@ function FlashGuideApp() {
           visible={utilityOpen}
           events={events}
           hasSampleData={hasSampleData}
+          closeRequestRef={utilityCloseRef}
           onClose={() => setUtilityOpen(false)}
           onOpenBulkImport={() => {
             setBulkInitialItems(null);
@@ -910,6 +819,13 @@ function FlashGuideApp() {
             loadReal2026Data();
             setActiveTab('memories');
           }}
+          onLoadScenario={(id) => {
+            loadScenario(id);
+            setActiveTab(id === 'multi-year-gap' || id === 'pan-asia-stress' ? 'memories' : 'plan');
+          }}
+          onOpenUrl={(url, title) =>
+            openInAppBrowser({ url, title, kind: 'link' })
+          }
           onClearSamples={clearSampleData}
           onRestoreSamples={restoreSampleData}
           onReplaceAllEvents={replaceAllEvents}
@@ -956,12 +872,12 @@ function FlashGuideApp() {
 export default function App() {
   const [fontsLoaded] = useFonts({
     Sora_300Light,
+    Sora_400Regular,
     Sora_600SemiBold,
     Manrope_400Regular,
-    Manrope_500Medium,
     Manrope_600SemiBold,
     IBMPlexMono_400Regular,
-    IBMPlexMono_500Medium,
+    IBMPlexMono_600SemiBold,
   });
 
   useEffect(() => {
@@ -971,7 +887,7 @@ export default function App() {
       link.id = 'soraori-zen-kaku';
       link.rel = 'stylesheet';
       link.href =
-        'https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap';
+        'https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;400&display=swap';
       document.head.appendChild(link);
     }
   }, []);
@@ -982,9 +898,11 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <EventsProvider>
-        <FlashGuideApp />
-      </EventsProvider>
+      <SoraThemeProvider>
+        <EventsProvider>
+          <FlashGuideApp />
+        </EventsProvider>
+      </SoraThemeProvider>
     </SafeAreaProvider>
   );
 }
@@ -992,15 +910,12 @@ export default function App() {
 const styles = StyleSheet.create({
   outerShell: {
     flex: 1,
-    backgroundColor:
-      Platform.OS === 'web' ? mineralCanvas.webShell : mineralCanvas.canvas,
     alignItems: 'center',
   },
   appFrame: {
     flex: 1,
     width: '100%',
     maxWidth: Platform.OS === 'web' ? 480 : undefined,
-    backgroundColor: mineralCanvas.canvas,
     overflow: (Platform.OS === 'web' ? 'clip' : 'hidden') as 'hidden',
     position: 'relative',
   },

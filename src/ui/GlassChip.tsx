@@ -2,7 +2,8 @@ import React from 'react';
 import { StyleProp, StyleSheet, Text, ViewStyle } from 'react-native';
 import { AppIcon, AppIconName } from './AppIcon';
 import { LuminousPressable } from './LuminousPressable';
-import { mineralCanvas, mineralGlaze, mineralInk, radii } from './tokens';
+import { soraFonts, soraRadius } from '../theme/v8/tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
 import { motion } from '../theme/motion';
 
 interface GlassChipProps {
@@ -30,9 +31,11 @@ export function GlassChip({
   style,
   accessibilityLabel,
 }: GlassChipProps) {
-  const height = size === 'sm' ? 30 : 34;
-  const px = size === 'sm' ? 11 : 13;
-  const fontSize = size === 'sm' ? 12 : 12.5;
+  const { theme } = useSoraTheme();
+  const c = theme.color;
+
+  const height = size === 'sm' ? 32 : 36;
+  const px = size === 'sm' ? 12 : 14;
   const iconSize = size === 'sm' ? 13 : 14;
 
   const hasCustomAccent = Boolean(active && accentColor && accentWash);
@@ -40,18 +43,16 @@ export function GlassChip({
   const textColor = active
     ? hasCustomAccent
       ? accentColor!
-      : mineralInk.onDarkPrimary
-    : mineralInk.secondary;
+      : c.text.onPrimary
+    : c.text.secondary;
 
   const surfaceStyle: ViewStyle = active
     ? hasCustomAccent
       ? { backgroundColor: accentWash! }
-      : { backgroundColor: mineralGlaze.obsidianAction }
+      : { backgroundColor: c.bg.action.strong }
     : {
         backgroundColor:
-          tone === 'tonal'
-            ? mineralCanvas.recessedOnSheet
-            : mineralCanvas.surfacePure,
+          tone === 'tonal' ? c.bg.layer.raisedSolid : c.bg.surface.elevated,
       };
 
   return (
@@ -61,7 +62,13 @@ export function GlassChip({
       accessibilityState={{ selected: active }}
       onPress={onPress}
       scaleTo={motion.pressScale.chip}
-      sheenTone={active && !hasCustomAccent ? 'dark' : 'light'}
+      sheenTone={
+        active && !hasCustomAccent
+          ? theme.isDark
+            ? 'light'
+            : 'dark'
+          : 'light'
+      }
       haptic="selection"
       style={style}
       contentStyle={[
@@ -69,9 +76,10 @@ export function GlassChip({
         {
           height,
           paddingHorizontal: px,
-          borderRadius: radii.pill,
+          borderRadius: soraRadius.full,
         },
         surfaceStyle,
+        theme.shadow.none,
       ]}
     >
       {icon ? (
@@ -88,9 +96,8 @@ export function GlassChip({
         style={[
           styles.label,
           {
-            fontSize,
             color: textColor,
-            fontWeight: active ? '600' : '500',
+            fontFamily: active ? soraFonts.uiSemiBold : soraFonts.uiRegular,
           },
         ]}
       >
@@ -110,6 +117,8 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   label: {
+    fontSize: 12,
+    lineHeight: 16,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
   },

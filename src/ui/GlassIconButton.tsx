@@ -2,12 +2,8 @@ import React from 'react';
 import { StyleProp, StyleSheet, ViewStyle } from 'react-native';
 import { AppIcon, AppIconName } from './AppIcon';
 import { LuminousPressable } from './LuminousPressable';
-import {
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
-  shadows,
-} from './tokens';
+import { soraFixedStage } from '../theme/v8/tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
 import { motion } from '../theme/motion';
 
 export type GlassIconButtonVariant = 'light' | 'dark' | 'obsidian' | 'tonal';
@@ -26,7 +22,9 @@ interface GlassIconButtonProps {
 }
 
 /**
- * Zero-border circular icon orb built on tonal luminance separation & cool contact shadows.
+ * Soraori v8.1.0 zero-border circular icon orb.
+ * - 'tonal' stays shadow.none (safe inside Z3 frosted sheets)
+ * - 'light' / 'obsidian' use subtle Z2 shadow.drop.sm
  */
 export function GlassIconButton({
   icon,
@@ -40,48 +38,50 @@ export function GlassIconButton({
   hitSlop = 5,
   style,
 }: GlassIconButtonProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const resolvedIconSize = iconSize ?? Math.round(size * 0.48);
 
-  const isDarkSurface =
+  const isStrongFill =
     variant === 'obsidian' ||
-    (variant === 'dark' && !active) ||
     ((variant === 'light' || variant === 'tonal') && active);
 
   const resolvedIconColor =
     iconColor ??
     (variant === 'obsidian'
-      ? mineralInk.onDarkPrimary
+      ? c.text.onPrimary
       : variant === 'dark'
         ? active
-          ? mineralInk.primary
-          : mineralInk.onDarkPrimary
+          ? c.text.primary
+          : soraFixedStage.inkPrimary
         : active
-          ? mineralInk.onDarkPrimary
-          : mineralInk.primary);
+          ? c.text.onPrimary
+          : c.text.primary);
 
   const containerStyle: ViewStyle =
     variant === 'obsidian'
       ? {
-          backgroundColor: mineralGlaze.obsidianAction,
-          ...shadows.obsidianOrb,
+          backgroundColor: c.bg.action.strong,
+          ...theme.shadow.drop.sm,
         }
       : variant === 'dark'
         ? {
             backgroundColor: active
-              ? mineralCanvas.surfacePure
-              : mineralGlaze.mediaSmoked,
+              ? c.bg.surface.elevated
+              : soraFixedStage.overlayBtn,
           }
         : variant === 'tonal'
           ? {
               backgroundColor: active
-                ? mineralGlaze.obsidianAction
-                : mineralCanvas.recessedOnSheet,
+                ? c.bg.action.strong
+                : c.bg.layer.raisedSolid,
+              ...theme.shadow.none,
             }
           : {
               backgroundColor: active
-                ? mineralGlaze.obsidianAction
-                : mineralCanvas.surfacePure,
-              ...shadows.floatingOrb,
+                ? c.bg.action.strong
+                : c.bg.surface.elevated,
+              ...theme.shadow.drop.sm,
             };
 
   return (
@@ -91,7 +91,15 @@ export function GlassIconButton({
       hitSlop={hitSlop}
       onPress={onPress}
       scaleTo={motion.pressScale.orb}
-      sheenTone={isDarkSurface ? 'dark' : 'light'}
+      sheenTone={
+        isStrongFill
+          ? theme.isDark
+            ? 'light'
+            : 'dark'
+          : variant === 'dark' && !active
+            ? 'dark'
+            : 'light'
+      }
       haptic={variant === 'obsidian' ? 'light' : 'selection'}
       style={style}
       contentStyle={[

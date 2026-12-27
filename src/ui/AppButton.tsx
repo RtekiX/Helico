@@ -2,13 +2,8 @@ import React from 'react';
 import { StyleProp, StyleSheet, Text, ViewStyle } from 'react-native';
 import { AppIcon, AppIconName } from './AppIcon';
 import { LuminousPressable } from './LuminousPressable';
-import {
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
-  radii,
-  shadows,
-} from './tokens';
+import { soraFixedStage, soraFonts, soraRadius } from '../theme/v8/tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
 import { motion } from '../theme/motion';
 
 export type AppButtonVariant =
@@ -39,9 +34,9 @@ const SIZE_MAP: Record<
   AppButtonSize,
   { height: number; px: number; fontSize: number; iconSize: number; gap: number }
 > = {
-  sm: { height: 36, px: 14, fontSize: 12.5, iconSize: 14, gap: 5 },
-  md: { height: 40, px: 16, fontSize: 13.5, iconSize: 15, gap: 6 },
-  lg: { height: 46, px: 18, fontSize: 14.5, iconSize: 16, gap: 7 },
+  sm: { height: 36, px: 14, fontSize: 12, iconSize: 14, gap: 6 },
+  md: { height: 42, px: 16, fontSize: 14, iconSize: 15, gap: 6 },
+  lg: { height: 48, px: 20, fontSize: 14, iconSize: 16, gap: 8 },
 };
 
 export function AppButton({
@@ -57,45 +52,35 @@ export function AppButton({
   contentStyle,
   accessibilityLabel,
 }: AppButtonProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const s = SIZE_MAP[size];
 
   const isDisabledPrimary = disabled && variant === 'primary';
 
   const textColor = isDisabledPrimary
-    ? mineralInk.placeholder
-    : variant === 'primary' || variant === 'glassDark'
-      ? mineralInk.onDarkPrimary
-      : variant === 'danger'
-        ? mineralGlaze.cinnabar
-        : mineralInk.primary;
+    ? c.text.tertiary
+    : variant === 'primary'
+      ? c.text.onPrimary
+      : variant === 'glassDark'
+        ? soraFixedStage.inkPrimary
+        : variant === 'danger'
+          ? c.semantic.danger
+          : c.text.primary;
 
   const bgStyle: ViewStyle = isDisabledPrimary
-    ? { backgroundColor: mineralCanvas.recessedOnSheet }
+    ? { backgroundColor: c.bg.layer.raisedSolid }
     : variant === 'primary'
-      ? {
-          backgroundColor: mineralGlaze.obsidianAction,
-          ...shadows.floatingOrb,
-        }
+      ? { backgroundColor: c.bg.action.strong }
       : variant === 'glass'
-        ? {
-            backgroundColor: mineralCanvas.surfacePure,
-            ...shadows.floatingOrb,
-          }
+        ? { backgroundColor: c.bg.surface.elevated }
         : variant === 'glassDark'
-          ? {
-              backgroundColor: mineralGlaze.mediaSmoked,
-            }
+          ? { backgroundColor: soraFixedStage.overlayBtn }
           : variant === 'tonal'
-            ? {
-                backgroundColor: mineralCanvas.recessedOnSheet,
-              }
+            ? { backgroundColor: c.bg.action.subtle }
             : variant === 'danger'
-              ? {
-                  backgroundColor: mineralGlaze.cinnabarWash,
-                }
-              : {
-                  backgroundColor: 'transparent',
-                };
+              ? { backgroundColor: theme.semanticSoft.danger }
+              : { backgroundColor: 'transparent' };
 
   const iconEl = icon ? (
     <AppIcon
@@ -117,7 +102,9 @@ export function AppButton({
         isDisabledPrimary
           ? 'none'
           : variant === 'primary' || variant === 'glassDark'
-            ? 'dark'
+            ? theme.isDark && variant === 'primary'
+              ? 'light'
+              : 'dark'
             : 'light'
       }
       haptic={variant === 'primary' ? 'light' : 'selection'}
@@ -128,10 +115,10 @@ export function AppButton({
           height: s.height,
           paddingHorizontal: s.px,
           gap: s.gap,
-          borderRadius: radii.pill,
-          opacity: disabled && !isDisabledPrimary ? 0.45 : 1,
+          borderRadius: soraRadius.full,
         },
         bgStyle,
+        theme.shadow.none,
         contentStyle,
       ]}
     >
@@ -142,7 +129,7 @@ export function AppButton({
           styles.label,
           {
             fontSize: s.fontSize,
-            color: textColor,
+            color: disabled && !isDisabledPrimary ? c.text.disabled : textColor,
           },
         ]}
       >
@@ -165,8 +152,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   label: {
-    fontWeight: '600',
-    letterSpacing: -0.1,
+    fontFamily: soraFonts.uiSemiBold,
     includeFontPadding: false,
   },
 });

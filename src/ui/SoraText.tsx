@@ -1,52 +1,81 @@
 import React from 'react';
 import { Text, TextProps, TextStyle } from 'react-native';
 import {
+  TypeLeading,
+  TypeNumeral,
+  TypeStep,
+  TypeVoice,
+  TypeWeight,
   cleanDisplayCopy,
   hasLeadingBracket,
-  soraInk,
-  soraType,
-} from '../theme/soraori';
+  resolveTypeStyle,
+  soraFixedStage,
+} from '../theme/v8/tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
 
-export type SoraTextVariant =
-  | 'displayHero'
-  | 'displayYear'
-  | 'poeticHeadline'
-  | 'stageTitle'
-  | 'eventTitle'
-  | 'eventSubtitle'
-  | 'prose'
-  | 'meta'
-  | 'mono'
-  | 'monoMicro';
+export type SoraTextTone =
+  | 'primary'
+  | 'secondary'
+  | 'tertiary'
+  | 'onPrimary'
+  | 'disabled'
+  | 'ghost'
+  | 'link'
+  | 'accent'
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'stage'
+  | 'stageSub'
+  | 'stageTertiary';
 
 interface SoraTextProps extends TextProps {
-  variant?: SoraTextVariant;
-  tone?: 'primary' | 'slate' | 'mist' | 'stage' | 'stageSub' | 'iris';
-  /** Automatically cleans double spaces & applies optical left-hang for leading 「 / 『 */
+  step?: TypeStep;
+  voice?: TypeVoice;
+  weight?: TypeWeight;
+  numeral?: TypeNumeral;
+  leading?: TypeLeading;
+  tone?: SoraTextTone;
+  /** Collapses duplicate Japanese spaces & optically hangs leading 「 / 『 */
   editorialClean?: boolean;
 }
 
-const TONE_MAP: Record<NonNullable<SoraTextProps['tone']>, string> = {
-  primary: soraInk.cedarInk,
-  slate: soraInk.cedarSlate,
-  mist: soraInk.cedarMist,
-  stage: soraInk.stageIvory,
-  stageSub: soraInk.stageSecondary,
-  iris: '#5F4E94',
-};
-
 /**
- * Closed-world typography primitive enforcing 3-voice Sora / Manrope / IBM Plex Mono,
- * auto-collapsing duplicate Japanese punctuation spaces, and optically left-hanging 「 / 『.
+ * Content-agnostic Soraori v8.1.0 typography primitive.
+ * Enforces the closed 8-step abstract scale x 4 orthogonal modifiers.
  */
 export function SoraText({
-  variant = 'eventTitle',
-  tone,
+  step = 'body.md',
+  voice,
+  weight,
+  numeral,
+  leading,
+  tone = 'primary',
   editorialClean = true,
   style,
   children,
   ...rest
 }: SoraTextProps) {
+  const { theme, isDark } = useSoraTheme();
+  const c = theme.color;
+
+  const toneColor: Record<SoraTextTone, string> = {
+    primary: c.text.primary,
+    secondary: c.text.secondary,
+    tertiary: c.text.tertiary,
+    onPrimary: c.text.onPrimary,
+    disabled: c.text.disabled,
+    ghost: c.text.ghost,
+    link: c.text.link,
+    accent: c.semantic.accent,
+    success: c.semantic.success,
+    warning: c.semantic.warning,
+    danger: c.semantic.danger,
+    stage: soraFixedStage.inkPrimary,
+    stageSub: soraFixedStage.inkSecondary,
+    stageTertiary: soraFixedStage.inkTertiary,
+  };
+
   let content = children;
   let opticalMargin: TextStyle | undefined;
 
@@ -61,8 +90,8 @@ export function SoraText({
   return (
     <Text
       style={[
-        soraType[variant],
-        tone ? { color: TONE_MAP[tone] } : undefined,
+        resolveTypeStyle(step, { voice, weight, numeral, leading, isDark }),
+        { color: toneColor[tone] },
         opticalMargin,
         style,
       ]}

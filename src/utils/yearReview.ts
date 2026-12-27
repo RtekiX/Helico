@@ -19,14 +19,7 @@ export type EventLedgerRole = 'core' | 'transit' | 'sightseeing';
 
 export function resolveEventLedgerRole(event: EventItem): EventLedgerRole {
   if (event.category === 'flight') return 'transit';
-  if (
-    event.category === 'pilgrimage' &&
-    /(?:観光|观光|东大寺|兴福寺|東大寺|興福寺)/i.test(
-      `${event.title} ${event.venue ?? ''}`
-    )
-  ) {
-    return 'sightseeing';
-  }
+  if (event.category === 'pilgrimage') return 'sightseeing';
   return 'core';
 }
 

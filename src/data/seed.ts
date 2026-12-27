@@ -5,8 +5,31 @@ import {
   MoodTag,
   TicketStatus,
 } from '../types/event';
-import { colors } from '../theme/tokens';
 import { addDaysToDate, getJapanTodayString } from '../utils/date';
+
+const SEED_COLORS = {
+  catLive: '#5B429B',
+  catLiveSoft: 'rgba(91, 66, 155, 0.10)',
+  catExpo: '#3869AB',
+  catExpoSoft: 'rgba(56, 105, 171, 0.10)',
+  catExhibition: '#246153',
+  catExhibitionSoft: 'rgba(36, 97, 83, 0.10)',
+  catPilgrimage: '#246153',
+  catPilgrimageSoft: 'rgba(36, 97, 83, 0.10)',
+  catCafe: '#944816',
+  catCafeSoft: 'rgba(148, 72, 22, 0.10)',
+  catOther: '#464E5C',
+  catOtherSoft: '#ECEEF1',
+  statusLottery: '#944816',
+  statusLotterySoft: 'rgba(148, 72, 22, 0.10)',
+  statusWon: '#5B429B',
+  statusWonSoft: 'rgba(91, 66, 155, 0.10)',
+  statusIssued: '#246153',
+  statusIssuedSoft: 'rgba(36, 97, 83, 0.10)',
+  statusNone: '#5C6573',
+  statusNoneSoft: '#ECEEF1',
+  inkSecondary: '#464E5C',
+} as const;
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -17,32 +40,32 @@ export const CATEGORY_META: Record<
   live: {
     label: 'Live',
     icon: 'musical-notes-outline',
-    color: colors.catLive,
-    softBg: colors.catLiveSoft,
+    color: SEED_COLORS.catLive,
+    softBg: SEED_COLORS.catLiveSoft,
   },
   expo: {
     label: '展会',
     icon: 'grid-outline',
-    color: colors.catExpo,
-    softBg: colors.catExpoSoft,
+    color: SEED_COLORS.catExpo,
+    softBg: SEED_COLORS.catExpoSoft,
   },
   exhibition: {
     label: '展览',
     icon: 'color-palette-outline',
-    color: colors.catExhibition,
-    softBg: colors.catExhibitionSoft,
+    color: SEED_COLORS.catExhibition,
+    softBg: SEED_COLORS.catExhibitionSoft,
   },
   pilgrimage: {
     label: '巡礼',
     icon: 'compass-outline',
-    color: colors.catPilgrimage,
-    softBg: colors.catPilgrimageSoft,
+    color: SEED_COLORS.catPilgrimage,
+    softBg: SEED_COLORS.catPilgrimageSoft,
   },
   cafe: {
     label: '联动',
     icon: 'cafe-outline',
-    color: colors.catCafe,
-    softBg: colors.catCafeSoft,
+    color: SEED_COLORS.catCafe,
+    softBg: SEED_COLORS.catCafeSoft,
   },
   flight: {
     label: '航班',
@@ -53,8 +76,8 @@ export const CATEGORY_META: Record<
   other: {
     label: '其他',
     icon: 'bookmark-outline',
-    color: colors.catOther,
-    softBg: colors.catOtherSoft,
+    color: SEED_COLORS.catOther,
+    softBg: SEED_COLORS.catOtherSoft,
   },
 };
 
@@ -74,27 +97,27 @@ export const TICKET_STATUS_META: Record<
 > = {
   lottery: {
     label: '待抽选',
-    dotColor: colors.statusLottery,
-    softBg: colors.statusLotterySoft,
-    textColor: colors.statusLottery,
+    dotColor: SEED_COLORS.statusLottery,
+    softBg: SEED_COLORS.statusLotterySoft,
+    textColor: SEED_COLORS.statusLottery,
   },
   won: {
     label: '已中选',
-    dotColor: colors.statusWon,
-    softBg: colors.statusWonSoft,
-    textColor: colors.statusWon,
+    dotColor: SEED_COLORS.statusWon,
+    softBg: SEED_COLORS.statusWonSoft,
+    textColor: SEED_COLORS.statusWon,
   },
   issued: {
     label: '已出票',
-    dotColor: colors.statusIssued,
-    softBg: colors.statusIssuedSoft,
-    textColor: colors.statusIssued,
+    dotColor: SEED_COLORS.statusIssued,
+    softBg: SEED_COLORS.statusIssuedSoft,
+    textColor: SEED_COLORS.statusIssued,
   },
   none: {
     label: '免票',
-    dotColor: colors.statusNone,
-    softBg: colors.statusNoneSoft,
-    textColor: colors.inkSecondary,
+    dotColor: SEED_COLORS.statusNone,
+    softBg: SEED_COLORS.statusNoneSoft,
+    textColor: SEED_COLORS.inkSecondary,
   },
 };
 

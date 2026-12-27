@@ -8,30 +8,33 @@ import {
   ViewStyle,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import {
-  GlassLevelVariant,
-  mineralCanvas,
-  mineralGlaze,
-  radii,
-  shadows,
-  webGlassFloating,
-} from './tokens';
+import { soraFixedStage, soraRadius } from '../theme/v8/tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
+
+export type GlassSurfaceVariant =
+  | 'recessed'
+  | 'card'
+  | 'floating'
+  | 'darkGlass';
 
 interface GlassSurfaceProps extends ViewProps {
-  variant?: GlassLevelVariant;
+  variant?: GlassSurfaceVariant;
   radius?: number;
-  /** @deprecated kept optional for transitional compatibility */
-  prismRim?: boolean;
   blurIntensity?: number;
-  /** Pauses Web backdropFilter when a frosted sheet covers the viewport (keeps single active blur layer) */
   disableBlur?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
 }
 
+/**
+ * Soraori v8.1.0 Material Glass host:
+ * - 'floating' uses material.glass.dense (alpha + blur + specularTopStrong + shadow.drop.sm)
+ * - Tier B fallback (disableBlur) switches to denseSolid + blur.none
+ * - 'card' / 'recessed' stay strictly shadow.none & blur.none
+ */
 export function GlassSurface({
   variant = 'card',
-  radius = radii.lg,
+  radius = soraRadius.lg,
   blurIntensity,
   disableBlur = false,
   style,
@@ -39,32 +42,30 @@ export function GlassSurface({
   children,
   ...rest
 }: GlassSurfaceProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const isFloating = variant === 'floating';
-  const useNativeBlur =
-    !disableBlur &&
-    Platform.OS === 'ios' &&
-    Boolean(blurIntensity) &&
-    isFloating;
+  const denseBlur = theme.blur.glass.dense;
+
+  const useNativeBlur = !disableBlur && Platform.OS === 'ios' && isFloating;
+  const webBlurStyle: ViewStyle | undefined =
+    isFloating && !disableBlur && Platform.OS === 'web'
+      ? ({
+          backdropFilter: denseBlur.css,
+          WebkitBackdropFilter: denseBlur.css,
+        } as unknown as ViewStyle)
+      : undefined;
 
   const surfaceColor =
     variant === 'recessed'
-      ? mineralCanvas.recessedOnWhite
+      ? c.bg.layer.recessed
       : variant === 'darkGlass'
-        ? mineralGlaze.mediaSmoked
+        ? soraFixedStage.scrimLow
         : isFloating
           ? Platform.OS === 'android' || disableBlur
-            ? mineralCanvas.dockGlassAndroid
-            : mineralCanvas.dockGlass
-          : mineralCanvas.surfacePure;
-
-  const shadowStyle = isFloating
-    ? shadows.floatingDock
-    : variant === 'card'
-      ? shadows.surfaceCard
-      : undefined;
-
-  const webBlur =
-    isFloating && !disableBlur ? webGlassFloating : undefined;
+            ? c.bg.glass.denseSolid
+            : c.bg.glass.denseAlpha
+          : c.bg.surface.elevated;
 
   return (
     <View
@@ -75,16 +76,21 @@ export function GlassSurface({
           borderRadius: radius,
           backgroundColor: surfaceColor,
         },
-        isFloating ? styles.floatingTopCatch : null,
-        shadowStyle,
-        webBlur,
+        isFloating
+          ? {
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: c.border.edge.specularTopStrong,
+              ...theme.shadow.drop.sm,
+            }
+          : theme.shadow.none,
+        webBlurStyle,
         style,
       ]}
     >
       {useNativeBlur ? (
         <BlurView
-          intensity={blurIntensity}
-          tint="systemChromeMaterialLight"
+          intensity={blurIntensity ?? denseBlur.intensity}
+          tint={denseBlur.tint}
           style={StyleSheet.absoluteFill}
         />
       ) : null}
@@ -98,9 +104,5 @@ const styles = StyleSheet.create({
   outer: {
     overflow: 'hidden',
     position: 'relative',
-  },
-  floatingTopCatch: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255, 255, 255, 0.78)',
   },
 });

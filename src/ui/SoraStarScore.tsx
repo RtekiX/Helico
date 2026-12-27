@@ -1,30 +1,20 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import {
-  soraAccent,
-  soraCanvas,
-  soraFonts,
-  soraInk,
-  soraSemantics,
-} from '../theme/soraori';
+import { soraFixedStage, soraFonts } from '../theme/v8/tokens';
+import { useSoraTheme } from '../theme/v8/ThemeContext';
 
 interface SoraStarScoreProps {
-  /** 12-length array of show counts for months 01..12 */
   monthlyCounts: number[];
-  /** 1-indexed months that contain a consecutive run (<= 3 days) */
   runMonths?: number[];
-  /** 1-indexed peak month(s) */
   peakMonths?: number[];
-  /** Optional whisper badge rendered beside the tallest peak star (e.g. `×3`) */
   peakBadge?: string;
   dark?: boolean;
   compact?: boolean;
 }
 
 /**
- * 「星譜 · Star-Score」
- * Universal 12-month geometric constellation rhythm strip.
- * Zero prose, instant cross-lingual legibility across Yearbook & Poster.
+ * 12-month geometric constellation rhythm strip.
+ * Uses label.sm (11pt) pure-digit axis labels and APCA-safe tertiary ink.
  */
 export function SoraStarScore({
   monthlyCounts,
@@ -34,24 +24,30 @@ export function SoraStarScore({
   dark = false,
   compact = false,
 }: SoraStarScoreProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
+
   const runSet = new Set(runMonths);
   const peakSet = new Set(peakMonths);
   const maxDots = Math.min(5, Math.max(3, ...monthlyCounts, 1));
   const dotSize = compact ? 5 : 6;
   const stepGap = compact ? 4 : 5;
-  const trackHeight = maxDots * dotSize + (maxDots - 1) * stepGap + 14;
+  const trackHeight = maxDots * dotSize + (maxDots - 1) * stepGap + 18;
 
-  const accent = dark ? soraAccent.irisLuminous : soraAccent.irisPrimary;
-  const activeDot = dark ? 'rgba(232, 241, 252, 0.86)' : soraInk.cedarSlate;
-  const restDot = dark ? 'rgba(206, 222, 245, 0.14)' : soraCanvas.silverHairline;
-  const axisMuted = dark ? 'rgba(196, 214, 236, 0.48)' : soraInk.cedarMist;
-  const axisActive = dark ? soraInk.stageSecondary : soraInk.cedarInk;
+  const accent = dark ? soraFixedStage.accentLuminous : c.semantic.accent;
+  const peakColor = accent;
+  const activeDot = dark ? soraFixedStage.inkSecondary : c.text.secondary;
+  const restDot = dark
+    ? 'rgba(218, 235, 255, 0.16)'
+    : c.divider.hairline.strong;
+  const axisMuted = dark ? soraFixedStage.inkTertiary : c.text.tertiary;
+  const axisActive = dark ? soraFixedStage.inkPrimary : c.text.primary;
   const baselineColor = dark
-    ? 'rgba(206, 222, 245, 0.14)'
-    : soraCanvas.silverHairline;
+    ? soraFixedStage.hairline
+    : c.divider.hairline.subtle;
   const threadColor = dark
-    ? 'rgba(158, 143, 255, 0.54)'
-    : 'rgba(95, 78, 148, 0.42)';
+    ? 'rgba(214, 198, 254, 0.48)'
+    : 'rgba(91, 66, 155, 0.42)';
 
   return (
     <View style={styles.wrap}>
@@ -67,20 +63,14 @@ export function SoraStarScore({
           return (
             <View key={monthNum} style={styles.col}>
               {count === 0 ? (
-                <View
-                  style={[
-                    styles.restTick,
-                    { backgroundColor: restDot },
-                  ]}
-                />
+                <View style={[styles.restTick, { backgroundColor: restDot }]} />
               ) : (
                 <View style={styles.stackWrap}>
                   {isPeak && peakBadge ? (
                     <Text
                       style={[
                         styles.peakBadge,
-                        { color: soraInk.cedarMist },
-                        dark && { color: soraInk.stageTertiary },
+                        { color: dark ? soraFixedStage.inkTertiary : c.text.tertiary },
                       ]}
                     >
                       {peakBadge}
@@ -110,9 +100,7 @@ export function SoraStarScore({
                                 height: dotSize,
                                 borderRadius: 1.5,
                                 transform: [{ rotate: '45deg' }],
-                                backgroundColor: isTopPeak
-                                  ? soraSemantics.amber.dot
-                                  : dotColor,
+                                backgroundColor: isTopPeak ? peakColor : dotColor,
                               }
                             : {
                                 width: dotSize,
@@ -143,13 +131,10 @@ export function SoraStarScore({
             <Text
               key={monthNum}
               style={[
-                compact ? styles.axisLabelCompact : styles.axisLabel,
+                styles.axisLabel,
                 {
-                  color: isAccent
-                    ? accent
-                    : count > 0
-                      ? axisActive
-                      : axisMuted,
+                  color: isAccent ? accent : count > 0 ? axisActive : axisMuted,
+                  fontFamily: isAccent ? soraFonts.monoSemiBold : soraFonts.monoRegular,
                 },
               ]}
             >
@@ -184,12 +169,12 @@ const styles = StyleSheet.create({
   },
   peakBadge: {
     position: 'absolute',
-    top: -13,
-    left: -10,
-    right: -10,
+    top: -16,
+    left: -12,
+    right: -12,
     textAlign: 'center',
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 9.5,
+    fontFamily: soraFonts.monoSemiBold,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
   thread: {
@@ -213,20 +198,12 @@ const styles = StyleSheet.create({
   axisRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 5,
+    marginTop: 6,
   },
   axisLabel: {
     flex: 1,
     textAlign: 'center',
-    fontFamily: soraFonts.monoMedium,
-    fontSize: 10,
-    fontVariant: ['tabular-nums'],
-  },
-  axisLabelCompact: {
-    flex: 1,
-    textAlign: 'center',
-    fontFamily: soraFonts.monoRegular,
-    fontSize: 9,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
 });

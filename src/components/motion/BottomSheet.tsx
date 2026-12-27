@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Animated,
   DimensionValue,
@@ -6,22 +14,126 @@ import {
   Easing,
   Keyboard,
   LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   PanResponder,
+  PanResponderInstance,
   Platform,
   Pressable,
+  ScrollView,
+  ScrollViewProps,
+  StyleProp,
   StyleSheet,
   View,
   ViewStyle,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { mineralCanvas } from '../../ui';
+import { soraRadius, useSoraTheme } from '../../ui';
 import { USE_NATIVE_DRIVER, motion, useReducedMotion } from '../../theme/motion';
 
 const DISMISS_DISTANCE = 76;
 const DISMISS_VELOCITY = 0.6;
 const SKIRT_HEIGHT = 420;
 const IOS_KEYBOARD_EASING = Easing.bezier(0.38, 0.7, 0.125, 1);
+
+interface BottomSheetGestureCtxValue {
+  setScrollOffsetY: (y: number) => void;
+  headerPanResponder: PanResponderInstance;
+}
+
+const BottomSheetScrollContext = createContext<BottomSheetGestureCtxValue | null>(
+  null
+);
+
+/**
+ * Coordinates an inner ScrollView with BottomSheet pull-down dismissal.
+ * Writes contentOffset.y purely to a ref via callback (zero re-renders during scrolling).
+ */
+export function useBottomSheetScroll() {
+  const ctx = useContext(BottomSheetScrollContext);
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      ctx?.setScrollOffsetY(e.nativeEvent.contentOffset.y);
+    },
+    [ctx]
+  );
+
+  const webScrollStyle: ViewStyle | undefined =
+    Platform.OS === 'web'
+      ? ({ overscrollBehaviorY: 'contain' } as unknown as ViewStyle)
+      : undefined;
+
+  return {
+    onScroll,
+    scrollProps: {
+      onScroll,
+      scrollEventThrottle: 16 as const,
+      bounces: false,
+      overScrollMode: 'never' as const,
+      style: webScrollStyle,
+    },
+  };
+}
+
+/**
+ * Wraps a sheet's fixed top header bar so dragging down anywhere across the header
+ * dismisses the sheet immediately (without blocking taps on child buttons).
+ */
+export function BottomSheetDragHeader({
+  style,
+  children,
+}: {
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  const ctx = useContext(BottomSheetScrollContext);
+  return (
+    <View
+      style={style}
+      {...(ctx ? ctx.headerPanResponder.panHandlers : undefined)}
+    >
+      {children}
+    </View>
+  );
+}
+
+/**
+ * Drop-in ScrollView that sits inside <BottomSheet> and automatically reports
+ * its scroll offset to the parent sheet for seamless pull-down dismissal.
+ */
+export function BottomSheetScrollView({
+  onScroll,
+  style,
+  scrollEventThrottle = 16,
+  bounces = false,
+  overScrollMode = 'never',
+  ...rest
+}: ScrollViewProps) {
+  const ctx = useContext(BottomSheetScrollContext);
+  const handleScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      ctx?.setScrollOffsetY(e.nativeEvent.contentOffset.y);
+      onScroll?.(e);
+    },
+    [ctx, onScroll]
+  );
+  const webScrollStyle: ViewStyle | undefined =
+    Platform.OS === 'web'
+      ? ({ overscrollBehaviorY: 'contain' } as unknown as ViewStyle)
+      : undefined;
+
+  return (
+    <ScrollView
+      {...rest}
+      onScroll={handleScroll}
+      scrollEventThrottle={scrollEventThrottle}
+      bounces={bounces}
+      overScrollMode={overScrollMode}
+      style={[webScrollStyle, style]}
+    />
+  );
+}
 
 interface BottomSheetProps {
   visible: boolean;
@@ -59,10 +171,13 @@ export function BottomSheet({
   zIndex = 40,
   children,
 }: BottomSheetProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
 
   const [mounted, setMounted] = useState(visible);
+  const [keyboardFrozen, setKeyboardFrozen] = useState(false);
   const backdropOpacity = useRef(new Animated.Value(0)).current;
   const enterY = useRef(new Animated.Value(300)).current;
   const enterOpacity = useRef(new Animated.Value(0)).current;
@@ -70,6 +185,7 @@ export function BottomSheet({
   const combinedTranslateY = useRef(Animated.add(enterY, keyboardLiftY)).current;
 
   const sheetHeightRef = useRef(300);
+  const scrollOffsetYRef = useRef(0);
   const windowHeightRef = useRef(Dimensions.get('window').height);
   const baseWindowHeightRef = useRef(Dimensions.get('window').height);
   const activeKbRawRef = useRef(0);
@@ -131,7 +247,11 @@ export function BottomSheet({
       immediate = false
     ) => {
       activeKbRawRef.current = rawKbHeight;
-      isKeyboardOpenRef.current = rawKbHeight > 0;
+      const nowOpen = rawKbHeight > 0;
+      if (isKeyboardOpenRef.current !== nowOpen) {
+        setKeyboardFrozen(nowOpen);
+      }
+      isKeyboardOpenRef.current = nowOpen;
       const target = computeClampedTarget(rawKbHeight);
       keyboardLiftY.stopAnimation();
       if (immediate || reducedRef.current || durationMs <= 0) {
@@ -157,6 +277,8 @@ export function BottomSheet({
       keyboardLiftY.stopAnimation();
       activeKbRawRef.current = 0;
       isKeyboardOpenRef.current = false;
+      scrollOffsetYRef.current = 0;
+      setKeyboardFrozen(false);
       const kbAlreadyOpen =
         typeof Keyboard.isVisible === 'function' ? Keyboard.isVisible() : false;
       if (!kbAlreadyOpen && windowHeightRef.current >= baseWindowHeightRef.current - 80) {
@@ -204,6 +326,7 @@ export function BottomSheet({
         if (!finished) return;
         activeKbRawRef.current = 0;
         isKeyboardOpenRef.current = false;
+        setKeyboardFrozen(false);
         keyboardLiftY.setValue(0);
         setMounted(false);
       };
@@ -304,49 +427,101 @@ export function BottomSheet({
     };
   }, [applyLift, keyboardAware, mounted]);
 
+  const panHandlersImpl = useMemo(() => {
+    const onMove = (_: unknown, gesture: { dy: number }) => {
+      const nextY = gesture.dy > 0 ? gesture.dy : gesture.dy * 0.14;
+      enterY.setValue(nextY);
+      if (gesture.dy > 0) {
+        const fade = Math.max(0.2, 1 - gesture.dy / 320);
+        backdropOpacity.setValue(fade);
+      }
+    };
+    const settle = (_: unknown, gesture: { dy: number; vy: number }) => {
+      if (gesture.dy > DISMISS_DISTANCE || gesture.vy > DISMISS_VELOCITY) {
+        onCloseRef.current();
+      } else {
+        Animated.parallel([
+          Animated.spring(enterY, {
+            toValue: 0,
+            ...motion.springSheet,
+          }),
+          Animated.timing(backdropOpacity, {
+            toValue: 1,
+            ...motion.timingMicro,
+          }),
+        ]).start();
+      }
+    };
+    const reset = () => {
+      Animated.parallel([
+        Animated.spring(enterY, {
+          toValue: 0,
+          ...motion.springSheet,
+        }),
+        Animated.timing(backdropOpacity, {
+          toValue: 1,
+          ...motion.timingMicro,
+        }),
+      ]).start();
+    };
+    return { onMove, settle, reset };
+  }, [backdropOpacity, enterY]);
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 4,
-        onPanResponderMove: (_, gesture) => {
-          const nextY = gesture.dy > 0 ? gesture.dy : gesture.dy * 0.14;
-          enterY.setValue(nextY);
-          if (gesture.dy > 0) {
-            const fade = Math.max(0.2, 1 - gesture.dy / 320);
-            backdropOpacity.setValue(fade);
-          }
-        },
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > DISMISS_DISTANCE || gesture.vy > DISMISS_VELOCITY) {
-            onCloseRef.current();
-          } else {
-            Animated.parallel([
-              Animated.spring(enterY, {
-                toValue: 0,
-                ...motion.springSheet,
-              }),
-              Animated.timing(backdropOpacity, {
-                toValue: 1,
-                ...motion.timingMicro,
-              }),
-            ]).start();
-          }
-        },
-        onPanResponderTerminate: () => {
-          Animated.parallel([
-            Animated.spring(enterY, {
-              toValue: 0,
-              ...motion.springSheet,
-            }),
-            Animated.timing(backdropOpacity, {
-              toValue: 1,
-              ...motion.timingMicro,
-            }),
-          ]).start();
-        },
+        onPanResponderMove: panHandlersImpl.onMove,
+        onPanResponderRelease: panHandlersImpl.settle,
+        onPanResponderTerminate: panHandlersImpl.reset,
       }),
-    [backdropOpacity, enterY]
+    [panHandlersImpl]
+  );
+
+  // Header zone: taps pass through to child buttons; any downward drag captures unconditionally
+  const headerPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          gesture.dy > 6 && gesture.dy > Math.abs(gesture.dx) * 1.4,
+        onPanResponderGrant: () => {
+          Keyboard.dismiss();
+        },
+        onPanResponderMove: panHandlersImpl.onMove,
+        onPanResponderRelease: panHandlersImpl.settle,
+        onPanResponderTerminate: panHandlersImpl.reset,
+      }),
+    [panHandlersImpl]
+  );
+
+  // Full-surface sheet coordinator: captures downward drags on blank space or when inner ScrollView is at top
+  const sheetPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          gesture.dy > 10 &&
+          gesture.dy > Math.abs(gesture.dx) * 1.5 &&
+          scrollOffsetYRef.current <= 1,
+        onPanResponderGrant: () => {
+          Keyboard.dismiss();
+        },
+        onPanResponderMove: panHandlersImpl.onMove,
+        onPanResponderRelease: panHandlersImpl.settle,
+        onPanResponderTerminate: panHandlersImpl.reset,
+      }),
+    [panHandlersImpl]
+  );
+
+  const setScrollOffsetY = useCallback((y: number) => {
+    scrollOffsetYRef.current = y;
+  }, []);
+
+  const gestureCtxValue = useMemo<BottomSheetGestureCtxValue>(
+    () => ({ setScrollOffsetY, headerPanResponder }),
+    [headerPanResponder, setScrollOffsetY]
   );
 
   const handleSheetLayout = useCallback(
@@ -363,18 +538,26 @@ export function BottomSheet({
   if (!mounted) return null;
 
   const isFrosted = surface === 'frosted';
+  const broadBlur = theme.blur.glass.broad;
+  const freezeToTierB = keyboardAware && keyboardFrozen;
   const webFrostStyle: ViewStyle | null =
-    isFrosted && Platform.OS === 'web'
+    isFrosted && !freezeToTierB && Platform.OS === 'web'
       ? ({
-          backdropFilter: 'blur(14px) saturate(135%)',
-          WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-          willChange: 'transform',
+          backdropFilter: broadBlur.css,
+          WebkitBackdropFilter: broadBlur.css,
         } as unknown as ViewStyle)
       : null;
 
-  // Solid opaque Soraori sheet surface — ZERO ghost text bleed behind modal headers
-  const bgColor = isFrosted ? mineralCanvas.sheetBase : mineralCanvas.surfacePure;
-  const skirtColor = bgColor;
+  // Soraori v8.1.0 material.glass.broad: high-opacity porcelain + real blur at rest, Tier B solid during keyboard motion
+  const bgColor = isFrosted
+    ? freezeToTierB || Platform.OS === 'android'
+      ? c.bg.glass.broadSolid
+      : c.bg.glass.broadAlpha
+    : c.bg.surface.elevated;
+  const skirtColor = isFrosted ? c.bg.glass.broadSolid : c.bg.surface.elevated;
+  const useNativeBlur = isFrosted && !freezeToTierB && Platform.OS === 'ios';
+  const effectiveMaxHeight: DimensionValue =
+    keyboardAware && keyboardFrozen ? '94%' : maxHeight;
 
   return (
     <View
@@ -385,7 +568,7 @@ export function BottomSheet({
       <Animated.View
         style={[
           styles.backdrop,
-          { opacity: backdropOpacity },
+          { backgroundColor: c.bg.scrim.flat, opacity: backdropOpacity },
         ]}
       >
         <Pressable
@@ -402,12 +585,11 @@ export function BottomSheet({
       <Animated.View
         style={[
           styles.sheetCarrier,
-          { maxHeight },
+          { maxHeight: effectiveMaxHeight },
           height !== undefined ? { height } : null,
           {
-            // Keep keyboardLiftY active even when Reduce Motion is enabled
+            // Slide purely on translateY (no opacity on carrier so Web backdrop-filter actually blurs behind sheet!)
             transform: [{ translateY: reduced ? keyboardLiftY : combinedTranslateY }],
-            opacity: reduced ? backdropOpacity : enterOpacity,
           },
         ]}
       >
@@ -419,33 +601,47 @@ export function BottomSheet({
 
         <View
           onLayout={handleSheetLayout}
+          {...sheetPanResponder.panHandlers}
           style={[
             styles.sheet,
             {
               backgroundColor: bgColor,
+              borderTopLeftRadius: soraRadius.xl,
+              borderTopRightRadius: soraRadius.xl,
             },
-            isFrosted ? styles.frostedTopCatch : null,
+            isFrosted
+              ? {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: c.border.edge.specularTopStrong,
+                  ...theme.shadow.rise.md,
+                }
+              : theme.shadow.rise.md,
             webFrostStyle,
             height !== undefined ? styles.sheetFillHeight : null,
           ]}
         >
-          {/* Pure solid Soraori sheet — avoids ghost bleed & Android blur jitter */}
-
-          {isFrosted && Platform.OS === 'android' ? (
-            <LinearGradient
-              colors={['rgba(255, 255, 255, 0.28)', 'rgba(255, 255, 255, 0)']}
-              style={styles.androidTopMist}
-              pointerEvents="none"
+          {useNativeBlur ? (
+            <BlurView
+              intensity={broadBlur.intensity}
+              tint={broadBlur.tint}
+              style={StyleSheet.absoluteFill}
             />
           ) : null}
 
           {showHandle && !overlayHandle ? (
             <View style={styles.handleZone} {...panResponder.panHandlers}>
-              <View style={styles.handleBar} />
+              <View
+                style={[
+                  styles.handleBar,
+                  { backgroundColor: c.divider.hairline.strong },
+                ]}
+              />
             </View>
           ) : null}
 
-          {children}
+          <BottomSheetScrollContext.Provider value={gestureCtxValue}>
+            {children}
+          </BottomSheetScrollContext.Provider>
 
           {showHandle && overlayHandle ? (
             <View style={styles.overlayHandleZone} {...panResponder.panHandlers}>
@@ -465,7 +661,6 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: mineralCanvas.backdrop,
   },
   sheetCarrier: {
     width: '100%',
@@ -514,7 +709,6 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: mineralCanvas.handleBar,
   },
   overlayHandleZone: {
     position: 'absolute',

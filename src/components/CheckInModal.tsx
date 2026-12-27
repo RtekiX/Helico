@@ -6,7 +6,6 @@ import {
   Keyboard,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -21,19 +20,19 @@ import {
   AppIcon,
   GlassChip,
   GlassIconButton,
-  LuminousPressable,
-  mineralCanvas,
-  mineralGlaze,
-  mineralInk,
-  radii,
-  shadows,
-  spacing,
-  typeScale,
+  soraFixedStage,
+  soraFonts,
+  soraRadius,
+  useSoraTheme,
   webInputReset,
 } from '../ui';
 import { motion, useReducedMotion } from '../theme/motion';
 import * as haptics from '../utils/haptics';
-import { BottomSheet } from './motion/BottomSheet';
+import {
+  BottomSheet,
+  BottomSheetDragHeader,
+  BottomSheetScrollView,
+} from './motion/BottomSheet';
 
 interface CheckInModalProps {
   visible: boolean;
@@ -50,6 +49,8 @@ export function CheckInModal({
   onClose,
   onConfirm,
 }: CheckInModalProps) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const [displayEvent, setDisplayEvent] = useState<EventItem | null>(event);
@@ -69,9 +70,7 @@ export function CheckInModal({
   const isEditMode = mode === 'edit';
 
   useEffect(() => {
-    if (event) {
-      setDisplayEvent(event);
-    }
+    if (event) setDisplayEvent(event);
   }, [event]);
 
   useEffect(() => {
@@ -127,18 +126,12 @@ export function CheckInModal({
 
   const handlePressIn = () => {
     if (stamped || reduced) return;
-    Animated.spring(stampScale, {
-      toValue: 0.88,
-      ...motion.springSnappy,
-    }).start();
+    Animated.spring(stampScale, { toValue: 0.88, ...motion.springSnappy }).start();
   };
 
   const handlePressOut = () => {
     if (stamped || reduced) return;
-    Animated.spring(stampScale, {
-      toValue: 1,
-      ...motion.springSnappy,
-    }).start();
+    Animated.spring(stampScale, { toValue: 1, ...motion.springSnappy }).start();
   };
 
   const handleSaveEdit = () => {
@@ -147,11 +140,7 @@ export function CheckInModal({
     Keyboard.dismiss();
     onConfirm(
       activeEvent.id,
-      {
-        photoUri,
-        mood,
-        memoryLine: memoryLine.trim() || undefined,
-      },
+      { photoUri, mood, memoryLine: memoryLine.trim() || undefined },
       true
     );
     onClose();
@@ -178,15 +167,9 @@ export function CheckInModal({
             mass: 0.7,
             useNativeDriver: motion.springStamp.useNativeDriver,
           }),
-          Animated.spring(stampScale, {
-            toValue: 1,
-            ...motion.springStamp,
-          }),
+          Animated.spring(stampScale, { toValue: 1, ...motion.springStamp }),
         ]),
-        Animated.spring(stampRotate, {
-          toValue: 1,
-          ...motion.springStamp,
-        }),
+        Animated.spring(stampRotate, { toValue: 1, ...motion.springStamp }),
         Animated.parallel([
           Animated.timing(ripple1Scale, {
             toValue: 2.15,
@@ -235,6 +218,8 @@ export function CheckInModal({
     outputRange: ['0deg', '-8deg'],
   });
 
+  const sealColor = c.semantic.danger;
+
   return (
     <BottomSheet
       visible={visible}
@@ -244,61 +229,62 @@ export function CheckInModal({
       maxHeight="88%"
       zIndex={48}
     >
-      <View style={styles.topBar}>
-        <View style={styles.titleWrap}>
-          {isEditMode ? (
-            <Text style={styles.eyebrowLabel}>编辑足迹</Text>
-          ) : null}
-          <Text style={styles.title} numberOfLines={1}>
-            {activeEvent?.title}
-          </Text>
-        </View>
+      <BottomSheetDragHeader style={styles.topBar}>
+        <Text
+          style={[styles.title, { color: c.text.primary }]}
+          numberOfLines={1}
+        >
+          {activeEvent?.title}
+        </Text>
         <GlassIconButton
           variant="tonal"
           size={34}
           iconSize={16}
           icon="close"
-          iconColor={mineralInk.secondary}
+          iconColor={c.text.secondary}
           accessibilityLabel="取消"
           onPress={onClose}
         />
-      </View>
+      </BottomSheetDragHeader>
 
-      <ScrollView
+      <BottomSheetScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 22) + 8 },
+          { paddingBottom: Math.max(insets.bottom, 20) + 10 },
         ]}
       >
         {photoUri ? (
-          <View style={styles.photoPreviewWrap}>
+          <View style={[styles.photoPreviewWrap, { backgroundColor: c.bg.layer.recessed }]}>
             <Image source={{ uri: photoUri }} style={styles.photoPreview} />
             <View style={styles.photoActions}>
-              <Pressable onPress={handlePickPhoto} style={styles.photoChip}>
-                <AppIcon name="refresh" size={13} color={mineralInk.primary} />
-                <Text style={styles.photoChipText}>更换</Text>
+              <Pressable
+                onPress={handlePickPhoto}
+                style={[styles.photoChip, { backgroundColor: soraFixedStage.scrimLow }]}
+              >
+                <AppIcon name="refresh" size={14} color={soraFixedStage.inkPrimary} />
               </Pressable>
               <Pressable
                 onPress={() => setPhotoUri(undefined)}
-                style={styles.photoChip}
+                style={[styles.photoChip, { backgroundColor: soraFixedStage.scrimLow }]}
               >
-                <AppIcon name="close" size={13} color={mineralInk.primary} />
-                <Text style={styles.photoChipText}>移除</Text>
+                <AppIcon name="close" size={14} color={soraFixedStage.inkPrimary} />
               </Pressable>
             </View>
           </View>
         ) : (
-          <LuminousPressable
-            scaleTo={0.98}
-            sheenTone="light"
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="添加照片"
             onPress={handlePickPhoto}
-            contentStyle={styles.photoPicker}
+            style={[
+              styles.photoPicker,
+              { backgroundColor: c.bg.surface.elevated },
+            ]}
           >
-            <AppIcon name="camera" size={24} color={mineralInk.tertiary} />
-            <Text style={styles.photoPickerText}>现场照 / 票根（可选）</Text>
-          </LuminousPressable>
+            <AppIcon name="photo-plus" size={24} color={c.semantic.accent} />
+          </Pressable>
         )}
 
         <View style={styles.moodRow}>
@@ -309,7 +295,7 @@ export function CheckInModal({
               <GlassChip
                 key={key}
                 size="sm"
-                tone="glass"
+                tone="tonal"
                 label={`${item.symbol} ${item.label}`}
                 active={active}
                 onPress={() => setMood(active ? undefined : key)}
@@ -321,11 +307,16 @@ export function CheckInModal({
         <TextInput
           value={memoryLine}
           onChangeText={setMemoryLine}
-          placeholder="记下一句此刻…"
-          placeholderTextColor={mineralInk.placeholder}
+          placeholder="此刻"
+          placeholderTextColor={c.text.disabled}
           multiline
           textAlignVertical="top"
-          style={[styles.input, styles.memoryInput]}
+          style={[
+            styles.input,
+            styles.memoryInput,
+            { backgroundColor: c.bg.surface.elevated, color: c.text.primary },
+            webInputReset,
+          ]}
           maxLength={140}
           returnKeyType="done"
           blurOnSubmit
@@ -338,7 +329,7 @@ export function CheckInModal({
               variant="primary"
               size="lg"
               icon="check"
-              label="保存修改"
+              label="保存"
               onPress={handleSaveEdit}
             />
           </View>
@@ -350,6 +341,7 @@ export function CheckInModal({
                 style={[
                   styles.rippleRing,
                   {
+                    borderColor: sealColor,
                     opacity: ripple1Opacity,
                     transform: [{ scale: ripple1Scale }],
                   },
@@ -360,6 +352,7 @@ export function CheckInModal({
                 style={[
                   styles.rippleRing,
                   {
+                    borderColor: sealColor,
                     opacity: ripple2Opacity,
                     transform: [{ scale: ripple2Scale }],
                   },
@@ -367,7 +360,7 @@ export function CheckInModal({
               />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="落印打卡"
+                accessibilityLabel={stamped ? '已落印' : '落印打卡'}
                 onPressIn={handlePressIn}
                 onPressOut={handlePressOut}
                 onPress={handleSubmitCheckIn}
@@ -375,6 +368,8 @@ export function CheckInModal({
                 <Animated.View
                   style={[
                     styles.physicalSeal,
+                    { backgroundColor: sealColor },
+                    theme.shadow.drop.md,
                     {
                       transform: reduced
                         ? []
@@ -383,18 +378,14 @@ export function CheckInModal({
                   ]}
                 >
                   <View style={styles.sealInnerRing}>
-                    <Text style={styles.sealText}>済</Text>
+                    <Text style={[styles.sealText, { color: c.text.onPrimary }]}>済</Text>
                   </View>
                 </Animated.View>
               </Pressable>
             </View>
-
-            <Text style={styles.stampCaption}>
-              {stamped ? '已落印' : '轻点落印'}
-            </Text>
           </View>
         )}
-      </ScrollView>
+      </BottomSheetScrollView>
     </BottomSheet>
   );
 }
@@ -404,53 +395,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.page,
-    paddingTop: 2,
-    paddingBottom: spacing.sm,
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 12,
     gap: 12,
   },
-  titleWrap: {
-    flex: 1,
-    gap: 1,
-  },
-  eyebrowLabel: {
-    ...typeScale.telemetry,
-    fontSize: 10.5,
-    color: mineralInk.tertiary,
-  },
   title: {
+    flex: 1,
+    fontFamily: soraFonts.uiSemiBold,
     fontSize: 17,
-    fontWeight: '700',
-    color: mineralInk.primary,
-    letterSpacing: -0.25,
+    lineHeight: 23,
   },
   scrollContent: {
-    paddingHorizontal: spacing.page,
+    paddingHorizontal: 20,
     paddingTop: 4,
     gap: 16,
   },
   photoPicker: {
-    backgroundColor: mineralCanvas.surfacePure,
-    borderRadius: 20,
-    paddingVertical: 28,
+    borderRadius: soraRadius.md,
+    height: 92,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    overflow: 'hidden',
-    ...shadows.surfaceCard,
-  },
-  photoPickerText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: mineralInk.secondary,
   },
   photoPreviewWrap: {
     position: 'relative',
-    borderRadius: 20,
+    borderRadius: soraRadius.md,
     overflow: 'hidden',
     aspectRatio: 4 / 3,
     maxHeight: 210,
-    backgroundColor: mineralCanvas.recessedOnSheet,
   },
   photoPreview: {
     width: '100%',
@@ -461,40 +433,30 @@ const styles = StyleSheet.create({
     right: 10,
     bottom: 10,
     flexDirection: 'row',
-    gap: 6,
+    gap: 10,
   },
   photoChip: {
-    flexDirection: 'row',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radii.pill,
-  },
-  photoChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: mineralInk.primary,
+    justifyContent: 'center',
   },
   moodRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   input: {
-    backgroundColor: mineralCanvas.surfacePure,
-    borderRadius: radii.md,
+    borderRadius: soraRadius.md,
     paddingHorizontal: 14,
-    paddingVertical: 13,
-    fontSize: 14.5,
-    color: mineralInk.primary,
-    ...shadows.floatingOrb,
-    ...webInputReset,
+    paddingVertical: 12,
+    fontFamily: soraFonts.uiRegular,
+    fontSize: 14,
   },
   memoryInput: {
-    minHeight: 74,
-    maxHeight: 130,
+    minHeight: 76,
+    maxHeight: 132,
     lineHeight: 20,
   },
   saveStage: {
@@ -503,9 +465,8 @@ const styles = StyleSheet.create({
   stampStage: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: 10,
-    paddingBottom: 6,
-    gap: 10,
+    paddingTop: 12,
+    paddingBottom: 10,
   },
   stampAnchor: {
     width: 84,
@@ -520,18 +481,14 @@ const styles = StyleSheet.create({
     height: 68,
     borderRadius: 34,
     borderWidth: 2,
-    borderColor: mineralGlaze.cinnabar,
   },
   physicalSeal: {
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: mineralGlaze.cinnabar,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    position: 'relative',
-    ...shadows.cinnabarSeal,
   },
   sealInnerRing: {
     width: 56,
@@ -543,15 +500,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sealText: {
-    ...typeScale.sealGlyph,
+    fontFamily: soraFonts.displaySemiBold,
     fontSize: 28,
-    color: mineralInk.onDarkPrimary,
+    lineHeight: 31,
     includeFontPadding: false,
-  },
-  stampCaption: {
-    ...typeScale.telemetry,
-    fontSize: 11.5,
-    letterSpacing: 0.8,
-    color: mineralInk.tertiary,
   },
 });

@@ -3,12 +3,10 @@ import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import {
   AppIcon,
   MorphIcon,
-  soraAccent,
-  soraCanvas,
+  SoraCard,
   soraFonts,
-  soraInk,
-  soraSemantics,
-  soraShadows,
+  soraRadius,
+  useSoraTheme,
 } from '../ui';
 import {
   extractBareHostname,
@@ -28,6 +26,8 @@ export const InAppBrowserFrame = forwardRef<
   { target, onProgress, onLoadEnd, onOpenExternal, onCopyUrl, copied },
   ref
 ) {
+  const { theme } = useSoraTheme();
+  const c = theme.color;
   const [reloadKey, setReloadKey] = useState(0);
   const safeUrl = sanitizeSafeWebUrl(target.url);
   const canEmbed = Boolean(target.embedUrl && isWebEmbeddableUrl(target.embedUrl));
@@ -61,12 +61,12 @@ export const InAppBrowserFrame = forwardRef<
   }, [canEmbed, onLoadEnd, onProgress, reloadKey, target.embedUrl]);
 
   if (!safeUrl) {
-    return <View style={styles.bridgeBg} />;
+    return <View style={[styles.bridgeBg, { backgroundColor: c.bg.surface.base }]} />;
   }
 
   if (canEmbed && target.embedUrl) {
     return (
-      <View style={styles.iframeWrap}>
+      <View style={[styles.iframeWrap, { backgroundColor: c.bg.surface.base }]}>
         <iframe
           key={`${target.embedUrl}-${reloadKey}`}
           src={target.embedUrl}
@@ -81,7 +81,7 @@ export const InAppBrowserFrame = forwardRef<
             width: '100%',
             height: '100%',
             border: 0,
-            backgroundColor: '#EDF3FA',
+            backgroundColor: c.bg.surface.base,
           }}
         />
       </View>
@@ -91,21 +91,20 @@ export const InAppBrowserFrame = forwardRef<
   const host = extractBareHostname(safeUrl);
   const label = inferLinkTitle(safeUrl, target.title);
 
-  // Serene Soraori external bridge canvas (zero technical X-Frame-Options jargon!)
   return (
-    <View style={styles.bridgeBg}>
-      <View style={styles.bridgeCard}>
-        <View style={styles.bridgeIconOrb}>
+    <View style={[styles.bridgeBg, { backgroundColor: c.bg.surface.base }]}>
+      <SoraCard material="elevated" radius={soraRadius.lg} padding={28} style={styles.bridgeCard}>
+        <View style={[styles.bridgeIconOrb, { backgroundColor: theme.semanticSoft.accent }]}>
           <AppIcon
             name={target.kind === 'map' ? 'map' : 'globe'}
             size={22}
-            color={soraAccent.irisPrimary}
+            color={c.semantic.accent}
           />
         </View>
-        <Text style={styles.bridgeTitle} numberOfLines={2}>
+        <Text style={[styles.bridgeTitle, { color: c.text.primary }]} numberOfLines={2}>
           {label}
         </Text>
-        <Text style={styles.bridgeHost} numberOfLines={1}>
+        <Text style={[styles.bridgeHost, { color: c.text.secondary }]} numberOfLines={1}>
           {host}
         </Text>
 
@@ -116,6 +115,7 @@ export const InAppBrowserFrame = forwardRef<
             onPress={onCopyUrl}
             style={({ pressed }) => [
               styles.bridgeCopyOrb,
+              { backgroundColor: c.bg.layer.raisedSolid },
               pressed && styles.pressed,
             ]}
           >
@@ -124,8 +124,8 @@ export const InAppBrowserFrame = forwardRef<
               to="check"
               morphed={copied}
               size={18}
-              fromColor={soraInk.cedarSlate}
-              toColor={soraSemantics.pine.dot}
+              fromColor={c.text.secondary}
+              toColor={c.semantic.success}
             />
           </Pressable>
 
@@ -135,32 +135,27 @@ export const InAppBrowserFrame = forwardRef<
             onPress={onOpenExternal}
             style={({ pressed }) => [
               styles.bridgeOpenBtn,
+              { backgroundColor: c.bg.action.strong },
               pressed && styles.pressed,
             ]}
           >
-            <AppIcon
-              name="external-link"
-              size={18}
-              color={soraInk.stageIvory}
-            />
+            <AppIcon name="external-link" size={18} color={c.text.onPrimary} />
           </Pressable>
         </View>
-      </View>
+      </SoraCard>
     </View>
   );
 });
 
-const noOutline = { outlineStyle: 'none', cursor: 'pointer' } as unknown as ViewStyle;
+const webBtn = { outlineStyle: 'none', cursor: 'pointer' } as unknown as ViewStyle;
 
 const styles = StyleSheet.create({
   iframeWrap: {
     flex: 1,
-    backgroundColor: '#EDF3FA',
     overflow: 'hidden',
   },
   bridgeBg: {
     flex: 1,
-    backgroundColor: soraCanvas.skyCanvas,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 28,
@@ -169,34 +164,27 @@ const styles = StyleSheet.create({
   bridgeCard: {
     width: '100%',
     maxWidth: 320,
-    borderRadius: 24,
-    backgroundColor: soraCanvas.readingPaper,
-    paddingVertical: 34,
-    paddingHorizontal: 24,
     alignItems: 'center',
-    gap: 8,
-    ...soraShadows.veilCard,
+    gap: 10,
   },
   bridgeIconOrb: {
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: soraAccent.irisWash,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   bridgeTitle: {
     fontFamily: soraFonts.uiSemiBold,
     fontSize: 17,
-    color: soraInk.cedarInk,
+    lineHeight: 23,
     textAlign: 'center',
   },
   bridgeHost: {
     fontFamily: soraFonts.monoRegular,
     fontSize: 12,
-    color: soraInk.cedarMist,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   bridgeActions: {
     flexDirection: 'row',
@@ -207,20 +195,18 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: soraCanvas.veilRecessed,
     alignItems: 'center',
     justifyContent: 'center',
-    ...noOutline,
+    ...webBtn,
   },
   bridgeOpenBtn: {
     minWidth: 104,
     height: 46,
     borderRadius: 23,
-    backgroundColor: soraAccent.cedarAction,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    ...noOutline,
+    ...webBtn,
   },
   pressed: {
     opacity: 0.82,
