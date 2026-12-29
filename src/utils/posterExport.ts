@@ -763,7 +763,7 @@ async function renderPosterCanvas(
     ctx.textAlign = 'left';
     ctx.font = `400 22px ${fontMono}`;
     ctx.fillStyle = muted;
-    ctx.fillText('FLASHGUIDE', padX, footY + 74);
+    ctx.fillText('HELICO', padX, footY + 74);
 
     const yy = summary.scope === 'all' ? 'ALL' : String(summary.scope).slice(-2);
     drawColophonStamp(
@@ -792,7 +792,7 @@ function triggerCanvasDownload(
   const dataUrl = canvas.toDataURL('image/png');
   const a = document.createElement('a');
   a.href = dataUrl;
-  a.download = `flashguide-${scope === 'all' ? 'all' : scope}-${suffix}.png`;
+  a.download = `helico-${scope === 'all' ? 'all' : scope}-${suffix}.png`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -982,7 +982,7 @@ function drawDeckFooter(
   ctx.stroke();
 
   const brandStr =
-    page.overflowCount > 0 ? `FLASHGUIDE · +${page.overflowCount}` : 'FLASHGUIDE';
+    page.overflowCount > 0 ? `HELICO · +${page.overflowCount}` : 'HELICO';
   ctx.textAlign = 'left';
   ctx.font = `400 22px ${fontMono}`;
   ctx.fillStyle = muted;

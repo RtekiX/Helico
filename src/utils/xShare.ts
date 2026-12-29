@@ -53,7 +53,7 @@ export function buildEventXShareText(event: EventItem): string {
     event.status === 'attended' && event.memoryLine?.trim()
       ? `「${event.memoryLine.trim()}」`
       : '';
-  const tagLine = '#FlashGuide';
+  const tagLine = '#Helico';
 
   // Ensure hashtag line always survives truncation
   const fixedWeight = xWeightedLength(`\n${tagLine}`);
@@ -81,8 +81,8 @@ export function buildYearReviewXShareText(summary: YearReviewSummary): string {
   const venueLine = topV && topV.count >= 3 ? `${topV.venue} ×${topV.count}` : '';
   const tagLine =
     summary.scope === 'all'
-      ? '#ライブ振り返り #FlashGuide'
-      : `#${summary.scope}ライブ振り返り #FlashGuide`;
+      ? '#ライブ振り返り #Helico'
+      : `#${summary.scope}ライブ振り返り #Helico`;
 
   const fixedWeight = xWeightedLength(`\n${tagLine}`);
   const bodyBudget = Math.max(24, X_MAX_WEIGHT - fixedWeight);

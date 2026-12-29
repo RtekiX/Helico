@@ -569,7 +569,7 @@ export async function searchNominatimVenues(
   const fetchInit: RequestInit = {
     signal: options?.signal,
     ...(Platform.OS !== 'web'
-      ? { headers: { 'User-Agent': 'FlashGuide/5.1 (event-companion)' } }
+      ? { headers: { 'User-Agent': 'Helico/1.4 (event-companion)' } }
       : {}),
   };
 

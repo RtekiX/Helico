@@ -997,8 +997,8 @@ export function buildYearReview(
 export function formatYearReviewShareText(summary: YearReviewSummary): string {
   const title =
     summary.scope === 'all'
-      ? 'FlashGuide · 日本巡礼总录'
-      : `FlashGuide · ${summary.scope} 日本巡礼年鉴`;
+      ? 'Helico · 日本巡礼总录'
+      : `Helico · ${summary.scope} 日本巡礼年鉴`;
 
   if (summary.totalEvents === 0) {
     return `${title}\n这一页还未落印，下一场现场见。`;

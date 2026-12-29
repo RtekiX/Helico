@@ -1,8 +1,10 @@
-# FlashGuide
+# Helico（ヘリコ / へりこ）
 
-跨端演出、展会与圣地巡礼行程伴侣（基于 **Expo / React Native / TypeScript** 构建，Android 优先，同时适配 iOS 与 Web）。
+跨端演出、展会与圣地巡礼活动足迹伴侣（原名 FlashGuide，基于 **Expo / React Native / TypeScript** 构建，Android 优先，同时适配 iOS 与 Web）。
 
 数据完全本地存储（`AsyncStorage`），无后端服务器、无账号体系、无遥测上报。
+
+> **升级兼容**：Android/iOS 包名保持为 `com.flashguide.app`，旧版用户可无缝覆盖升级并完整保留本地数据。
 
 ---
 
@@ -57,7 +59,7 @@ npm run release:check    # 发布预检（含 Android JS Bundle 导出）
 项目采用 **Expo CNG（Continuous Native Generation）**，仓库不包含 `android/` 与 `ios/` 原生目录：
 
 - **EAS Build（推荐云端构建）**：配置 `eas.json` 后运行 `npx eas-cli@latest build -p android --profile release-apk`（或 `production` 生成 Google Play AAB）。
-- **本地构建**：配置本机 OpenJDK 17/21、Android SDK 及 `~/.gradle/gradle.properties` 中的 `FLASHGUIDE_UPLOAD_*` 上传签名属性（切勿将密钥库或密码提交至版本库），然后执行 `npm run release:android:apk`。
+- **本地构建**：配置本机 OpenJDK 17/21、Android SDK 及 `~/.gradle/gradle.properties` 中的 `FLASHGUIDE_UPLOAD_*` 上传签名属性（切勿将密钥库或密码提交至版本库），然后执行 `npm run release:android:apk`，输出产物为 `releases/Helico-v<version>-b<versionCode>-android-release.apk`。
 
 ---
 

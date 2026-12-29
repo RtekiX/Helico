@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Reproducible Local Expo CNG Release APK Builder for FlashGuide (Windows).
+  Reproducible Local Expo CNG Release APK Builder for Helico (Windows).
 
 .DESCRIPTION
   1. Verifies JAVA_HOME, ANDROID_HOME, and release upload keystore config (~/.gradle/gradle.properties).
@@ -31,7 +31,7 @@ $Version = $AppJson.expo.version
 $VersionCode = $AppJson.expo.android.versionCode
 $PackageName = $AppJson.expo.android.package
 
-Write-Host "=== FlashGuide Local Android Release Build ===" -ForegroundColor Cyan
+Write-Host "=== Helico Local Android Release Build ===" -ForegroundColor Cyan
 Write-Host "Project : $ProjectRoot"
 Write-Host "App ID  : $PackageName (v$Version / versionCode $VersionCode)"
 
@@ -241,7 +241,7 @@ allprojects { proj ->
   # 10. Archive APK + SHA-256 checksum
   $ReleaseDir = Join-Path $ProjectRoot "releases"
   New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
-  $OutName = "FlashGuide-v$Version-b$VersionCode-android-release.apk"
+  $OutName = "Helico-v$Version-b$VersionCode-android-release.apk"
   $OutApk = Join-Path $ReleaseDir $OutName
   $OutSha = "$OutApk.sha256"
 

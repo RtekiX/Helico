@@ -518,7 +518,7 @@ export function UtilitySheet({
                     关于
                   </Text>
                   <Text style={[styles.rowCount, { color: c.text.tertiary }]}>
-                    1.1
+                    1.4
                   </Text>
                   <AppIcon name="chevron-right" size={14} color={c.icon.muted} />
                 </LuminousPressable>
@@ -535,10 +535,10 @@ export function UtilitySheet({
               {/* Identity Card */}
               <SoraCard material="opaqueReset" radius={soraRadius.md} padding={16}>
                 <Text style={[styles.aboutBrand, { color: c.text.primary }]}>
-                  FlashGuide
+                  Helico
                 </Text>
                 <Text style={[styles.aboutVer, { color: c.text.secondary }]}>
-                  版本 1.1.0
+                  版本 1.4.0
                 </Text>
               </SoraCard>
 

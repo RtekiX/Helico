@@ -1921,8 +1921,8 @@ export function YearReviewModal({
                             <View style={styles.deckFooter}>
                               <Text style={styles.deckFootBrand}>
                                 {page.overflowCount > 0
-                                  ? `FLASHGUIDE · +${page.overflowCount}`
-                                  : 'FLASHGUIDE'}
+                                  ? `HELICO · +${page.overflowCount}`
+                                  : 'HELICO'}
                               </Text>
                               {page.totalPages > 1 ? (
                                 <Text style={styles.deckFootPager}>
@@ -2405,7 +2405,7 @@ export function YearReviewModal({
                         { color: soraFixedStage.inkTertiary },
                       ]}
                     >
-                      FLASHGUIDE
+                      HELICO
                     </Text>
                     <SoraMedallion
                       year={scope === 'all' ? 'ALL' : scope}

@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "FlashGuide",
+    "name": "Helico",
     "slug": "flashguide",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,11 +15,11 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.flashguide.app",
-      "buildNumber": "4"
+      "buildNumber": "5"
     },
     "android": {
       "package": "com.flashguide.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#F4F7FB",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -39,7 +39,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "FlashGuide 需要访问相册以选择活动封面与回忆照片。",
+          "photosPermission": "Helico 需要访问相册以选择活动封面与回忆照片。",
           "cameraPermission": false,
           "microphonePermission": false
         }
@@ -47,7 +47,7 @@
       [
         "expo-media-library",
         {
-          "savePhotosPermission": "FlashGuide 需要将生成的年度海报保存至手机相册。",
+          "savePhotosPermission": "Helico 需要将生成的年度海报保存至手机相册。",
           "isAccessMediaLocationEnabled": false,
           "granularPermissions": ["photo"]
         }
