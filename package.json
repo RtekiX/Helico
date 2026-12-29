@@ -1,6 +1,6 @@
 {
   "name": "flashguide",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
@@ -42,7 +42,8 @@
     "lint": "expo lint",
     "audit:tokens": "node scripts/audit-tokens.mjs",
     "release:check": "node scripts/release-check.mjs",
-    "release:android:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1"
+    "release:android:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1",
+    "release": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1"
   },
   "private": true
 }

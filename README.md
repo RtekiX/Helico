@@ -60,6 +60,7 @@ npm run release:check    # 发布预检（含 Android JS Bundle 导出）
 
 - **EAS Build（推荐云端构建）**：配置 `eas.json` 后运行 `npx eas-cli@latest build -p android --profile release-apk`（或 `production` 生成 Google Play AAB）。
 - **本地构建**：配置本机 OpenJDK 17/21、Android SDK 及 `~/.gradle/gradle.properties` 中的 `FLASHGUIDE_UPLOAD_*` 上传签名属性（切勿将密钥库或密码提交至版本库），然后执行 `npm run release:android:apk`，输出产物为 `releases/Helico-v<version>-b<versionCode>-android-release.apk`。
+- **交互式发版助手（推荐）**：执行 `npm run release`（Windows PowerShell），交互选择版本号（Patch / Minor / Major / 自定义）、发布说明、提交打标、构建签名 APK + 二进制隐私审计、推送 `master` 与发布 GitHub Release（可加 `-DryRun` 仅预览）。
 
 ---
 
