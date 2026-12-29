@@ -22,7 +22,7 @@ import Svg,
   } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventItem } from '../types/event';
-import { CATEGORY_META } from '../data/seed';
+import { CATEGORY_META } from '../utils/eventMeta';
 import {
   CityPinAggregate,
   EAST_ASIA_PATHS,

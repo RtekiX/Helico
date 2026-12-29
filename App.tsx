@@ -63,8 +63,6 @@ function FlashGuideApp() {
     markAttended,
     restoreToUpcoming,
     clearSampleData,
-    restoreSampleData,
-    loadScenario,
     importEvents,
     replaceAllEvents,
   } = useEvents();
@@ -814,15 +812,10 @@ function FlashGuideApp() {
             setBulkInitialItems(null);
             setBulkImportOpen(true);
           }}
-          onLoadScenario={(id) => {
-            loadScenario(id);
-            setActiveTab(id === 'multi-year-gap' || id === 'pan-asia-stress' ? 'memories' : 'plan');
-          }}
           onOpenUrl={(url, title) =>
             openInAppBrowser({ url, title, kind: 'link' })
           }
           onClearSamples={clearSampleData}
-          onRestoreSamples={restoreSampleData}
           onReplaceAllEvents={replaceAllEvents}
           onShowToast={(msg) => showToast(msg)}
         />

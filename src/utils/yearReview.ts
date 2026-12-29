@@ -1,5 +1,5 @@
 import { EventCategory, EventItem, MoodTag } from '../types/event';
-import { CATEGORY_META, MOOD_META } from '../data/seed';
+import { CATEGORY_META, MOOD_META } from './eventMeta';
 import {
   DistanceScope,
   JAPAN_MACRO_REGION_META,

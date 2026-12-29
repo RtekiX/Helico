@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventItem,
   TicketStatus } from '../types/event';
 import { CATEGORY_META,
-  MOOD_META } from '../data/seed';
+  MOOD_META } from '../utils/eventMeta';
 import { resolveEventSurface } from '../assets/visuals';
 import {
   AppButton,

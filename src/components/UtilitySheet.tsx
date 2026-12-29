@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventItem } from '../types/event';
-import { TEST_SCENARIOS, TestScenarioId } from '../data/testScenarios';
 import {
   AppButton,
   AppIcon,
@@ -45,10 +44,8 @@ interface UtilitySheetProps {
   closeRequestRef?: React.MutableRefObject<(() => boolean) | null>;
   onClose: () => void;
   onOpenBulkImport?: () => void;
-  onLoadScenario?: (id: TestScenarioId) => void;
   onOpenUrl?: (url: string, title?: string) => void;
   onClearSamples: () => void;
-  onRestoreSamples: () => void;
   onReplaceAllEvents: (next: EventItem[]) => void;
   onShowToast: (msg: string) => void;
 }
@@ -89,10 +86,8 @@ export function UtilitySheet({
   closeRequestRef,
   onClose,
   onOpenBulkImport,
-  onLoadScenario,
   onOpenUrl,
   onClearSamples,
-  onRestoreSamples,
   onReplaceAllEvents,
   onShowToast,
 }: UtilitySheetProps) {
@@ -100,7 +95,6 @@ export function UtilitySheet({
   const c = theme.color;
   const insets = useSafeAreaInsets();
   const [subView, setSubView] = useState<'main' | 'about'>('main');
-  const [scenariosOpen, setScenariosOpen] = useState(false);
   const [exportPreview, setExportPreview] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
@@ -125,7 +119,6 @@ export function UtilitySheet({
   useEffect(() => {
     if (!visible) {
       setSubView('main');
-      setScenariosOpen(false);
       setExportPreview(null);
       setImportOpen(false);
       setImportText('');
@@ -202,13 +195,6 @@ export function UtilitySheet({
         onClose();
       },
     });
-  };
-
-  const handleRestoreSamples = () => {
-    haptics.selection();
-    onRestoreSamples();
-    onShowToast('已载入示例行程');
-    onClose();
   };
 
   const handleOpenOsm = () => {
@@ -491,19 +477,6 @@ export function UtilitySheet({
                     </Text>
                   </LuminousPressable>
                 </SoraCard>
-              ) : events.length === 0 ? (
-                <SoraCard material="opaqueReset" radius={soraRadius.md} padding={0}>
-                  <LuminousPressable
-                    scaleTo={0.985}
-                    onPress={handleRestoreSamples}
-                    contentStyle={styles.actionRow}
-                  >
-                    <AppIcon name="sparkle" size={18} color={c.semantic.accent} active />
-                    <Text style={[styles.rowTitle, { color: c.text.primary }]}>
-                      载入示例
-                    </Text>
-                  </LuminousPressable>
-                </SoraCard>
               ) : null}
 
               {/* Dedicated 关于 entry (replaces permanent copyright footer) */}
@@ -538,7 +511,7 @@ export function UtilitySheet({
                   Helico
                 </Text>
                 <Text style={[styles.aboutVer, { color: c.text.secondary }]}>
-                  版本 1.4.1
+                  版本 1.4.2
                 </Text>
               </SoraCard>
 
@@ -581,65 +554,6 @@ export function UtilitySheet({
                   <AppIcon name="chevron-right" size={14} color={c.icon.muted} />
                 </LuminousPressable>
               </SoraCard>
-
-              {/* Collapsible Multi-Scenario Test Presets (L0 inline inside 关于) */}
-              {onLoadScenario ? (
-                <SoraCard material="opaqueReset" radius={soraRadius.md} padding={0}>
-                  <LuminousPressable
-                    scaleTo={0.985}
-                    onPress={() => {
-                      haptics.selection();
-                      setScenariosOpen((prev) => !prev);
-                    }}
-                    contentStyle={styles.actionRow}
-                  >
-                    <AppIcon name="sparkle" size={16} color={c.semantic.accent} active />
-                    <Text style={[styles.rowTitle, styles.flex1, { color: c.text.primary }]}>
-                      示例场景预设
-                    </Text>
-                    <AppIcon
-                      name={scenariosOpen ? 'chevron-up' : 'chevron-down'}
-                      size={14}
-                      color={c.icon.muted}
-                    />
-                  </LuminousPressable>
-
-                  {scenariosOpen ? (
-                    <FadeSlideIn distance={4}>
-                      {TEST_SCENARIOS.map((sc) => (
-                        <View key={sc.id}>
-                          <View
-                            style={[
-                              styles.dividerPlain,
-                              { backgroundColor: c.divider.hairline.subtle },
-                            ]}
-                          />
-                          <LuminousPressable
-                            scaleTo={0.985}
-                            onPress={() => {
-                              haptics.notifySuccess();
-                              onLoadScenario(sc.id);
-                              onShowToast(`已切换：${sc.label}`);
-                              onClose();
-                            }}
-                            contentStyle={styles.scenarioRow}
-                          >
-                            <View style={styles.flex1}>
-                              <Text style={[styles.scenarioTitle, { color: c.text.primary }]}>
-                                {sc.label}
-                              </Text>
-                              <Text style={[styles.scenarioSub, { color: c.text.tertiary }]}>
-                                {sc.summary}
-                              </Text>
-                            </View>
-                            <AppIcon name="chevron-right" size={13} color={c.icon.muted} />
-                          </LuminousPressable>
-                        </View>
-                      ))}
-                    </FadeSlideIn>
-                  ) : null}
-                </SoraCard>
-              ) : null}
             </BottomSheetScrollView>
           )}
         </Animated.View>

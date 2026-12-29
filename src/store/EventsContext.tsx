@@ -13,8 +13,6 @@ import {
   EventInput,
   EventItem,
 } from '../types/event';
-import { createSeedEvents } from '../data/seed';
-import { TEST_SCENARIOS, TestScenarioId } from '../data/testScenarios';
 
 const STORAGE_EVENTS_KEY = '@flashguide_events_v3';
 const STORAGE_SEEDED_KEY = '@flashguide_seeded_v3';
@@ -69,8 +67,6 @@ interface EventsContextValue {
   markAttended: (id: string, payload?: CheckInPayload) => void;
   restoreToUpcoming: (id: string) => void;
   clearSampleData: () => void;
-  restoreSampleData: () => void;
-  loadScenario: (scenarioId: TestScenarioId) => void;
   importEvents: (inputs: EventInput[], mode?: 'append' | 'replace') => EventItem[];
   replaceAllEvents: (next: EventItem[]) => void;
 }
@@ -104,10 +100,20 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
           const safeList = Array.isArray(parsed)
             ? sanitizePersistedEvents(parsed)
             : [];
-          if (!seedVerFlag) {
-            await AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '6');
+          const onlySampleData =
+            safeList.length > 0 && safeList.every((item) => item.isSample === true);
+          if (onlySampleData) {
+            await Promise.all([
+              AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify([])),
+              AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '6'),
+            ]);
+            if (active) setEvents([]);
+          } else {
+            if (!seedVerFlag) {
+              await AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '6');
+            }
+            if (active) setEvents(safeList);
           }
-          if (active) setEvents(safeList);
         } else if (!seededFlag) {
           let userEvents: EventItem[] = [];
           try {
@@ -121,20 +127,18 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
           } catch {
             userEvents = [];
           }
-          const seeded =
-            userEvents.length > 0 ? userEvents : createSeedEvents();
           await Promise.all([
-            AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(seeded)),
+            AsyncStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(userEvents)),
             AsyncStorage.setItem(STORAGE_SEEDED_KEY, '1'),
             AsyncStorage.setItem(STORAGE_SEED_VER_KEY, '6'),
           ]);
           if (active) {
-            setEvents(seeded);
+            setEvents(userEvents);
           }
         }
       } catch {
         if (active) {
-          setEvents(createSeedEvents());
+          setEvents([]);
         }
       } finally {
         if (active) {
@@ -260,24 +264,6 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
     updateList((prev) => prev.filter((item) => !item.isSample));
   }, [updateList]);
 
-  const restoreSampleData = useCallback(() => {
-    updateList((prev) => {
-      const nonSample = prev.filter((item) => !item.isSample);
-      return [...nonSample, ...createSeedEvents()];
-    });
-  }, [updateList]);
-
-  const loadScenario = useCallback(
-    (scenarioId: TestScenarioId) => {
-      const target =
-        TEST_SCENARIOS.find((s) => s.id === scenarioId) ?? TEST_SCENARIOS[0];
-      const next = target.create();
-      setEvents(next);
-      void persist(next);
-    },
-    [persist]
-  );
-
   const importEvents = useCallback(
     (inputs: EventInput[], mode: 'append' | 'replace' = 'append'): EventItem[] => {
       const now = new Date().toISOString();
@@ -333,8 +319,6 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
       markAttended,
       restoreToUpcoming,
       clearSampleData,
-      restoreSampleData,
-      loadScenario,
       importEvents,
       replaceAllEvents,
     }),
@@ -351,8 +335,6 @@ export function EventsProvider({ children }: { children: React.ReactNode }) {
       markAttended,
       restoreToUpcoming,
       clearSampleData,
-      restoreSampleData,
-      loadScenario,
       importEvents,
       replaceAllEvents,
     ]

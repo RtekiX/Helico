@@ -14,7 +14,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckInPayload, EventItem, MoodTag } from '../types/event';
-import { MOOD_META, MOOD_ORDER } from '../data/seed';
+import { MOOD_META, MOOD_ORDER } from '../utils/eventMeta';
 import {
   AppButton,
   AppIcon,
