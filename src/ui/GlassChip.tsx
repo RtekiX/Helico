@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleProp, StyleSheet, Text, ViewStyle } from 'react-native';
 import { AppIcon, AppIconName } from './AppIcon';
-import { LuminousPressable } from './LuminousPressable';
+import { LuminousHaptic, LuminousPressable } from './LuminousPressable';
 import { soraFonts, soraRadius } from '../theme/v8/tokens';
 import { useSoraTheme } from '../theme/v8/ThemeContext';
 import { motion } from '../theme/motion';
@@ -17,6 +17,7 @@ interface GlassChipProps {
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  haptic?: LuminousHaptic;
 }
 
 export function GlassChip({
@@ -30,6 +31,7 @@ export function GlassChip({
   onPress,
   style,
   accessibilityLabel,
+  haptic = 'none',
 }: GlassChipProps) {
   const { theme } = useSoraTheme();
   const c = theme.color;
@@ -69,7 +71,7 @@ export function GlassChip({
             : 'dark'
           : 'light'
       }
-      haptic="selection"
+      haptic={haptic}
       style={style}
       contentStyle={[
         styles.chip,

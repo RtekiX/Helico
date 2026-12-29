@@ -11,10 +11,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, {
-  Circle,
   Defs,
-  G,
-  Path,
   RadialGradient,
   Rect,
   Stop,
@@ -34,7 +31,7 @@ import {
   soraRadius,
   useSoraTheme,
 } from '../ui';
-import { JAPAN_ISLAND_PATHS, aggregateMapData } from '../data/japanGeo';
+import { HelicoEmptyBackdrop } from '../components/HelicoEmptyBackdrop';
 import {
   formatCountdownParts,
   formatDotDateJp,
@@ -63,53 +60,7 @@ interface PlanScreenProps {
   onGoToMemories?: () => void;
   onOpenYearReview?: () => void;
   onShowToast?: (msg: string) => void;
-}
-
-function ArchipelagoBackdrop({ attendedEvents }: { attendedEvents: EventItem[] }) {
-  const { theme } = useSoraTheme();
-  const geo = theme.extensions.geoMap;
-  const mapData = useMemo(
-    () => aggregateMapData(attendedEvents, 'attended'),
-    [attendedEvents]
-  );
-
-  return (
-    <Svg
-      width={260}
-      height={272}
-      viewBox="48 16 250 268"
-      fill="none"
-      pointerEvents="none"
-    >
-      <Path d={JAPAN_ISLAND_PATHS.hokkaido} fill={geo.land} stroke={geo.coastline} strokeWidth={1.1} />
-      <Path d={JAPAN_ISLAND_PATHS.honshu} fill={geo.land} stroke={geo.coastline} strokeWidth={1.1} />
-      <Path d={JAPAN_ISLAND_PATHS.shikoku} fill={geo.land} stroke={geo.coastline} strokeWidth={1.1} />
-      <Path d={JAPAN_ISLAND_PATHS.kyushu} fill={geo.land} stroke={geo.coastline} strokeWidth={1.1} />
-      {mapData.tripArcs.map((arc) => (
-        <Path
-          key={arc.id}
-          d={arc.pathD}
-          stroke={geo.routeArc}
-          strokeWidth={1.1}
-          strokeDasharray="3.5 3.5"
-          fill="none"
-        />
-      ))}
-      {mapData.mappedPins.map((pin) => {
-        const g = pin.geo!;
-        const r = Math.min(5.6, 3.6 + (pin.totalCount - 1) * 0.45);
-        return (
-          <G key={pin.key}>
-            <Circle cx={g.x} cy={g.y} r={r * 2.1} fill={geo.dotRing} />
-            <Path
-              d={`M${g.x} ${g.y - r * 1.15} L${g.x + r * 0.35} ${g.y - r * 0.35} L${g.x + r * 1.15} ${g.y} L${g.x + r * 0.35} ${g.y + r * 0.35} L${g.x} ${g.y + r * 1.15} L${g.x - r * 0.35} ${g.y + r * 0.35} L${g.x - r * 1.15} ${g.y} L${g.x - r * 0.35} ${g.y - r * 0.35} Z`}
-              fill={geo.dotVisited}
-            />
-          </G>
-        );
-      })}
-    </Svg>
-  );
+  embeddedCanvas?: boolean;
 }
 
 export function PlanScreen({
@@ -127,11 +78,12 @@ export function PlanScreen({
   onGoToMemories,
   onOpenYearReview,
   onShowToast,
+  embeddedCanvas = false,
 }: PlanScreenProps) {
   const { theme, isDark } = useSoraTheme();
   const c = theme.color;
   const insets = useSafeAreaInsets();
-  const { height: winH } = useWindowDimensions();
+  const { width: winW, height: winH } = useWindowDimensions();
   const todayStr = getJapanTodayString();
   const todayParts = parseDateParts(todayStr) ?? { year: 2026, month: 12, day: 26 };
   const [heroCoverFailed, setHeroCoverFailed] = useState(false);
@@ -207,7 +159,6 @@ export function PlanScreen({
 
   const handlePickHeroCover = async () => {
     if (!heroEvent || !onUpdateCover) return;
-    haptics.selection();
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -224,106 +175,105 @@ export function PlanScreen({
     }
   };
 
+  const wrapCanvas = (mode: 'crown' | 'full', content: React.ReactNode) =>
+    embeddedCanvas ? (
+      <View style={styles.flex1}>{content}</View>
+    ) : (
+      <SoraSkyCanvas mode={mode}>{content}</SoraSkyCanvas>
+    );
+
   if (loading) {
-    return (
-      <SoraSkyCanvas mode="full">
-        <View style={styles.centerState}>
-          <ActivityIndicator color={c.semantic.accent} />
-        </View>
-      </SoraSkyCanvas>
+    return wrapCanvas(
+      'full',
+      <View style={styles.centerState}>
+        <ActivityIndicator color={c.semantic.accent} />
+      </View>
     );
   }
 
-  // State 0: Clear-sky atmospheric art canvas (zero modal card, zero duplicate FAB)
+  // State 0: Clear-sky Helico atmospheric art canvas (zero ghost year, zero clipped map)
   if (!heroEvent) {
-    return (
-      <SoraSkyCanvas mode="full">
-        <View
-          style={[
-            styles.state0Wrap,
-            {
-              paddingTop: Math.max(insets.top, 14) + 10,
-              paddingBottom: 96 + Math.max(insets.bottom, 12),
-            },
-          ]}
-        >
-          <View style={styles.topBar}>
-            <View />
+    const emptyStageH = Math.max(
+      160,
+      effectiveH - (Math.max(insets.top, 14) + 56) - (96 + Math.max(insets.bottom, 12) + 72)
+    );
+    return wrapCanvas(
+      'full',
+      <View
+        style={[
+          styles.state0Wrap,
+          {
+            paddingTop: Math.max(insets.top, 14) + 10,
+            paddingBottom: 96 + Math.max(insets.bottom, 12),
+          },
+        ]}
+      >
+        <View style={styles.topBar}>
+          <View />
+          <GlassIconButton
+            variant="light"
+            size={34}
+            iconSize={16}
+            icon="more"
+            iconColor={c.text.secondary}
+            accessibilityLabel="更多"
+            onPress={onOpenUtility}
+          />
+        </View>
+
+        <View style={styles.state0ArtField}>
+          <HelicoEmptyBackdrop
+            maxWidth={Math.min(340, winW - 32)}
+            maxHeight={Math.min(264, Math.round(emptyStageH * 0.68))}
+          />
+        </View>
+
+        <View style={styles.state0Anchor}>
+          {archiveSummary.shows > 0 && onGoToMemories ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="查看历史足迹"
+              onPress={onGoToMemories}
+              style={({ pressed }) => [styles.state0ArchiveTouch, pressed && styles.rowPressed]}
+            >
+              <SoraCard
+                material="elevated"
+                radius={soraRadius.md}
+                padding={0}
+                style={styles.state0ArchivePill}
+              >
+                <Text style={[styles.state0YearNum, { color: c.text.primary }]}>
+                  {archiveSummary.year}
+                </Text>
+                <View style={styles.state0StatPair}>
+                  <AppIcon name="ticket" size={14} color={c.semantic.accent} />
+                  <Text style={[styles.state0StatNum, { color: c.text.secondary }]}>
+                    {archiveSummary.shows}
+                  </Text>
+                </View>
+                <View style={styles.state0StatPair}>
+                  <AppIcon name="location" size={14} color={c.semantic.accent} />
+                  <Text style={[styles.state0StatNum, { color: c.text.secondary }]}>
+                    {archiveSummary.cities}
+                  </Text>
+                </View>
+                <View style={styles.flex1} />
+                <AppIcon name="chevron-right" size={14} color={c.icon.muted} />
+              </SoraCard>
+            </Pressable>
+          ) : (
             <GlassIconButton
               variant="light"
-              size={34}
+              size={44}
               iconSize={16}
-              icon="more"
-              iconColor={c.text.secondary}
-              accessibilityLabel="更多"
-              onPress={onOpenUtility}
+              icon="paste"
+              iconColor={c.semantic.accent}
+              accessibilityLabel="粘贴日程"
+              onPress={onQuickPastePress}
             />
-          </View>
-
-          <View style={styles.state0ArtField}>
-            <Text
-              style={[
-                styles.state0WatermarkYear,
-                {
-                  color: c.text.ghost,
-                  fontFamily: isDark ? soraFonts.displayLight : soraFonts.displayRegular,
-                },
-              ]}
-            >
-              {archiveSummary.year}
-            </Text>
-            <View style={styles.state0MapWrap}>
-              <ArchipelagoBackdrop attendedEvents={attendedEvents} />
-            </View>
-          </View>
-
-          <View style={styles.state0Anchor}>
-            {archiveSummary.shows > 0 && onGoToMemories ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="查看历史足迹"
-                onPress={onGoToMemories}
-                style={({ pressed }) => [styles.state0ArchiveTouch, pressed && styles.rowPressed]}
-              >
-                <SoraCard
-                  material="elevated"
-                  radius={soraRadius.md}
-                  padding={0}
-                  style={styles.state0ArchivePill}
-                >
-                  <Text style={[styles.state0YearNum, { color: c.text.primary }]}>
-                    {archiveSummary.year}
-                  </Text>
-                  <View style={styles.state0StatPair}>
-                    <AppIcon name="ticket" size={14} color={c.semantic.accent} />
-                    <Text style={[styles.state0StatNum, { color: c.text.secondary }]}>
-                      {archiveSummary.shows}
-                    </Text>
-                  </View>
-                  <View style={styles.state0StatPair}>
-                    <AppIcon name="location" size={14} color={c.semantic.accent} />
-                    <Text style={[styles.state0StatNum, { color: c.text.secondary }]}>
-                      {archiveSummary.cities}
-                    </Text>
-                  </View>
-                  <View style={styles.flex1} />
-                  <AppIcon name="chevron-right" size={14} color={c.icon.muted} />
-                </SoraCard>
-              </Pressable>
-            ) : (
-              <GlassIconButton
-                variant="light"
-                size={44}
-                iconSize={16}
-                icon="paste"
-                iconColor={c.semantic.accent}
-                accessibilityLabel="粘贴日程"
-                onPress={onQuickPastePress}
-              />
-            )}
-          </View>
+          )}
         </View>
-      </SoraSkyCanvas>
+      </View>
     );
   }
 
@@ -453,10 +403,10 @@ export function PlanScreen({
     </>
   );
 
-  return (
-    <SoraSkyCanvas mode="crown">
-      <View
-        style={styles.flex1}
+  return wrapCanvas(
+    'crown',
+    <View
+      style={styles.flex1}
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
           if (h > 0 && Math.abs(h - measuredH) > 2) setMeasuredH(h);
@@ -493,7 +443,6 @@ export function PlanScreen({
                 accessibilityRole="button"
                 accessibilityLabel="回到顶部"
                 onPress={() => {
-                  haptics.selection();
                   scrollViewRef.current?.scrollTo({ y: 0, animated: true });
                 }}
                 style={[
@@ -640,7 +589,6 @@ export function PlanScreen({
                   accessibilityRole="button"
                   onPress={() => {
                     setCoverMenuOpen(false);
-                    haptics.selection();
                     onUpdateCover?.(heroEvent.id, '');
                   }}
                   style={styles.coverPopoverItem}
@@ -660,7 +608,6 @@ export function PlanScreen({
               accessibilityRole="button"
               accessibilityLabel={`打开地图 ${venueUtilityLabel}`}
               onPress={() => {
-                haptics.selection();
                 if (onOpenVenueMap) {
                   onOpenVenueMap(heroEvent.venue, heroEvent.city, heroEvent.lat, heroEvent.lon);
                 } else {
@@ -687,7 +634,6 @@ export function PlanScreen({
               accessibilityRole="button"
               accessibilityLabel={linkedFlight ? '查看航班' : '添加航班'}
               onPress={() => {
-                haptics.selection();
                 if (linkedFlight) {
                   onSelectEvent(linkedFlight);
                 } else {
@@ -891,7 +837,6 @@ export function PlanScreen({
           ) : null}
         </ScrollView>
       </View>
-    </SoraSkyCanvas>
   );
 }
 
@@ -929,19 +874,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
-  },
-  state0WatermarkYear: {
-    position: 'absolute',
-    fontSize: 64,
-    lineHeight: 64,
-    letterSpacing: -2,
-    fontVariant: ['tabular-nums'],
-    top: '16%',
-  },
-  state0MapWrap: {
-    marginTop: 20,
-    opacity: 0.96,
+    paddingBottom: 16,
   },
   state0Anchor: {
     paddingHorizontal: 20,

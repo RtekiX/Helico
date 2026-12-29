@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleProp, StyleSheet, Text, ViewStyle } from 'react-native';
 import { AppIcon, AppIconName } from './AppIcon';
-import { LuminousPressable } from './LuminousPressable';
+import { LuminousHaptic, LuminousPressable } from './LuminousPressable';
 import { soraFixedStage, soraFonts, soraRadius } from '../theme/v8/tokens';
 import { useSoraTheme } from '../theme/v8/ThemeContext';
 import { motion } from '../theme/motion';
@@ -28,6 +28,7 @@ interface AppButtonProps {
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  haptic?: LuminousHaptic;
 }
 
 const SIZE_MAP: Record<
@@ -51,6 +52,7 @@ export function AppButton({
   style,
   contentStyle,
   accessibilityLabel,
+  haptic = 'none',
 }: AppButtonProps) {
   const { theme } = useSoraTheme();
   const c = theme.color;
@@ -107,7 +109,7 @@ export function AppButton({
               : 'dark'
             : 'light'
       }
-      haptic={variant === 'primary' ? 'light' : 'selection'}
+      haptic={haptic}
       style={[fullWidth ? styles.fullWidth : null, style]}
       contentStyle={[
         styles.base,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleProp, StyleSheet, ViewStyle } from 'react-native';
 import { AppIcon, AppIconName } from './AppIcon';
-import { LuminousPressable } from './LuminousPressable';
+import { LuminousHaptic, LuminousPressable } from './LuminousPressable';
 import { soraFixedStage } from '../theme/v8/tokens';
 import { useSoraTheme } from '../theme/v8/ThemeContext';
 import { motion } from '../theme/motion';
@@ -19,6 +19,7 @@ interface GlassIconButtonProps {
   accessibilityLabel: string;
   hitSlop?: number;
   style?: StyleProp<ViewStyle>;
+  haptic?: LuminousHaptic;
 }
 
 /**
@@ -37,6 +38,7 @@ export function GlassIconButton({
   accessibilityLabel,
   hitSlop = 5,
   style,
+  haptic = 'none',
 }: GlassIconButtonProps) {
   const { theme } = useSoraTheme();
   const c = theme.color;
@@ -100,7 +102,7 @@ export function GlassIconButton({
             ? 'dark'
             : 'light'
       }
-      haptic={variant === 'obsidian' ? 'light' : 'selection'}
+      haptic={haptic}
       style={style}
       contentStyle={[
         styles.orb,

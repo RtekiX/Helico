@@ -51,7 +51,6 @@ import {
 import { openVenueInMaps } from '../utils/maps';
 import { parseDisplayTitle } from '../utils/titleFormat';
 import { formatVenueWithSmartCity } from '../utils/venueNormalize';
-import * as haptics from '../utils/haptics';
 import { FullScreenModalHost } from './motion/FullScreenModalHost';
 
 const SCOPE_OPTIONS: {
@@ -297,7 +296,6 @@ export function JapanMapModal({
   }, [allGeoPins, clusterRegions, region, selectedTrip]);
 
   const handleSelectTrip = (trip: MapTripLensItem) => {
-    haptics.selection();
     if (selectedTripId === trip.id) {
       setSelectedTripId(null);
       setRegion('all');
@@ -309,7 +307,6 @@ export function JapanMapModal({
   };
 
   const handleSelectCity = (key: string | null, fromMap = false) => {
-    haptics.selection();
     setSelectedTripId(null);
     setSelectedCityKey((prev) => (prev === key && !fromMap ? null : key));
     if (key) {
@@ -364,7 +361,6 @@ export function JapanMapModal({
   }, [activeArcSet, mapData.allTripArcs, mapData.tripArcs, selectedTrip]);
 
   const handleNavigate = async (event: EventItem) => {
-    haptics.selection();
     if (onOpenVenueMap) {
       onOpenVenueMap(event.venue, event.city, event.lat, event.lon);
       return;
@@ -422,7 +418,6 @@ export function JapanMapModal({
                 accessibilityRole="button"
                 accessibilityLabel="清除年份筛选"
                 onPress={() => {
-                  haptics.selection();
                   onClearYearFilter();
                 }}
                 style={styles.headerPill}
@@ -473,7 +468,6 @@ export function JapanMapModal({
                   accessibilityLabel={opt.a11y}
                   accessibilityState={{ selected: active }}
                   onPress={() => {
-                    haptics.selection();
                     setFilter(opt.key);
                   }}
                   style={styles.scopeIconBtn}
@@ -520,7 +514,6 @@ export function JapanMapModal({
                 accessibilityRole="button"
                 accessibilityLabel="返回全览"
                 onPress={() => {
-                  haptics.selection();
                   setRegion('all');
                 }}
                 style={styles.mapZoomResetOrb}
@@ -912,7 +905,6 @@ export function JapanMapModal({
                         accessibilityRole="button"
                         accessibilityLabel={`展开${cluster.label} ${cluster.totalEvents}场`}
                         onPress={() => {
-                          haptics.selection();
                           setRegion(cluster.region);
                         }}
                         style={[
@@ -1116,7 +1108,6 @@ export function JapanMapModal({
                       <Pressable
                         accessibilityRole="button"
                         onPress={() => {
-                          haptics.selection();
                           onSelectEvent(event);
                         }}
                         style={styles.eventMain}

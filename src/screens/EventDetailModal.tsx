@@ -196,7 +196,6 @@ export function EventDetailModal({
 
   const handleOpenExternalUrl = async () => {
     if (!activeEvent.externalUrl) return;
-    haptics.selection();
     if (onOpenUrl) {
       onOpenUrl(activeEvent.externalUrl, activeEvent.flightNo || activeEvent.title);
       return;
@@ -211,7 +210,6 @@ export function EventDetailModal({
 
   const handleShareEventToX = async () => {
     if (activeEvent.category === 'flight') return;
-    haptics.selection();
     const text = buildEventXShareText(activeEvent);
     const opened = openXIntentSync(text);
     if (!opened) {
@@ -235,7 +233,7 @@ export function EventDetailModal({
         trimmed ? '已保存备注' : '已清空备注'
       );
     }
-    haptics.notifySuccess();
+    haptics.impactLight();
     Keyboard.dismiss();
     setInlineField(null);
   };
@@ -244,7 +242,7 @@ export function EventDetailModal({
     const copyVal = activeEvent.venue || activeEvent.city;
     if (!copyVal) return;
     await copyText(copyVal);
-    haptics.selection();
+    haptics.impactLight();
     setVenueCopied(true);
     if (venueCopyTimer.current) clearTimeout(venueCopyTimer.current);
     venueCopyTimer.current = setTimeout(() => {
@@ -258,7 +256,7 @@ export function EventDetailModal({
     const seat = activeEvent.seatInfo;
     if (!seat) return;
     await copyText(seat);
-    haptics.selection();
+    haptics.impactLight();
     setSeatCopied(true);
     if (seatCopyTimer.current) clearTimeout(seatCopyTimer.current);
     seatCopyTimer.current = setTimeout(() => {
@@ -277,7 +275,6 @@ export function EventDetailModal({
         quality: 0.8,
       });
       if (!result.canceled && result.assets[0]?.uri) {
-        haptics.selection();
         onUpdateCover(activeEvent.id, { photoUri: result.assets[0].uri });
         onShowToast('已更新封面');
       }
@@ -489,7 +486,6 @@ export function EventDetailModal({
                   iconColor={theme.color.semantic.accent}
                   accessibilityLabel="地图导航"
                   onPress={() => {
-                    haptics.impactLight();
                     if (onOpenVenueMap) {
                       onOpenVenueMap(
                         activeEvent.venue,
@@ -630,7 +626,6 @@ export function EventDetailModal({
                 </Pressable>
                 <Pressable
                   onPress={() => {
-                    haptics.selection();
                     setInlineDraft(activeEvent.seatInfo ?? '');
                     setInlineField('seat');
                   }}
@@ -644,7 +639,6 @@ export function EventDetailModal({
             ) : !isAttended && !isFlight ? (
               <Pressable
                 onPress={() => {
-                  haptics.selection();
                   setInlineDraft('');
                   setInlineField('seat');
                 }}
@@ -705,7 +699,6 @@ export function EventDetailModal({
             ) : activeEvent.note ? (
               <Pressable
                 onPress={() => {
-                  haptics.selection();
                   setInlineDraft(activeEvent.note ?? '');
                   setInlineField('note');
                 }}
@@ -725,7 +718,6 @@ export function EventDetailModal({
             ) : !isAttended ? (
               <Pressable
                 onPress={() => {
-                  haptics.selection();
                   setInlineDraft('');
                   setInlineField('note');
                 }}

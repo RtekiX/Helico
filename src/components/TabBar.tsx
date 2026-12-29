@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Animated,
   LayoutChangeEvent,
   Platform,
   Pressable,
@@ -17,7 +18,6 @@ import {
   soraRadius,
   useSoraTheme,
 } from '../ui';
-import * as haptics from '../utils/haptics';
 
 export type TabKey = 'plan' | 'memories';
 
@@ -26,6 +26,7 @@ interface TabBarProps {
   onSelectTab: (tab: TabKey) => void;
   onAddPress: () => void;
   blurDisabled?: boolean;
+  tabProgress?: Animated.Value;
 }
 
 const ISLAND_PAD = 5;
@@ -43,6 +44,7 @@ export function TabBar({
   onSelectTab,
   onAddPress,
   blurDisabled = false,
+  tabProgress,
 }: TabBarProps) {
   const { theme } = useSoraTheme();
   const c = theme.color;
@@ -91,6 +93,7 @@ export function TabBar({
             padding={ISLAND_PAD}
             radius={soraRadius.full}
             variant="dock"
+            progress={tabProgress}
           />
 
           <Pressable
@@ -99,7 +102,6 @@ export function TabBar({
             accessibilityState={{ selected: activeTab === 'plan' }}
             onPress={() => {
               if (activeTab !== 'plan') {
-                haptics.selection();
                 onSelectTab('plan');
               }
             }}
@@ -122,7 +124,6 @@ export function TabBar({
             accessibilityState={{ selected: activeTab === 'memories' }}
             onPress={() => {
               if (activeTab !== 'memories') {
-                haptics.selection();
                 onSelectTab('memories');
               }
             }}

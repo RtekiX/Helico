@@ -397,15 +397,7 @@ export function EventEditorModal({
   const hasDropdownItems =
     venueDropdownGroups.history.length > 0 || venueDropdownGroups.live.length > 0;
 
-  const handleCloseAttempt = useCallback((): boolean => {
-    if (pasteOpen) {
-      setPasteOpen(false);
-      return true;
-    }
-    if (activeSection !== null) {
-      setActiveSection(null);
-      return true;
-    }
+  const handleDismissSheet = useCallback((): void => {
     if (isCreateMode && dirty && (title.trim() || venue.trim())) {
       stashedCreateDraft = {
         title,
@@ -429,11 +421,11 @@ export function EventEditorModal({
     } else if (isCreateMode && !dirty) {
       stashedCreateDraft = null;
     }
+    setPasteOpen(false);
+    setActiveSection(null);
     Keyboard.dismiss();
     onClose();
-    return true;
   }, [
-    activeSection,
     arrival,
     category,
     city,
@@ -449,7 +441,6 @@ export function EventEditorModal({
     note,
     onClose,
     openTime,
-    pasteOpen,
     photoUri,
     seatInfo,
     startTime,
@@ -457,14 +448,27 @@ export function EventEditorModal({
     venue,
   ]);
 
+  const handleHardwareBack = useCallback((): boolean => {
+    if (pasteOpen && !initialOpenPaste) {
+      setPasteOpen(false);
+      return true;
+    }
+    if (activeSection !== null) {
+      setActiveSection(null);
+      return true;
+    }
+    handleDismissSheet();
+    return true;
+  }, [activeSection, handleDismissSheet, initialOpenPaste, pasteOpen]);
+
   useEffect(() => {
     if (!closeRequestRef) return;
     if (visible) {
-      closeRequestRef.current = handleCloseAttempt;
-    } else if (closeRequestRef.current === handleCloseAttempt) {
+      closeRequestRef.current = handleHardwareBack;
+    } else if (closeRequestRef.current === handleHardwareBack) {
       closeRequestRef.current = null;
     }
-  }, [closeRequestRef, handleCloseAttempt, visible]);
+  }, [closeRequestRef, handleHardwareBack, visible]);
 
   const applyParsedText = useCallback(
     (raw: string): boolean => {
@@ -527,7 +531,6 @@ export function EventEditorModal({
       setPasteOpen(false);
       setPasteText('');
       Keyboard.dismiss();
-      haptics.notifySuccess();
       onShowToast?.('已识别填入');
       return true;
     },
@@ -535,7 +538,6 @@ export function EventEditorModal({
   );
 
   const handleHeaderPaste = async () => {
-    haptics.selection();
     const clip = await readClipboardText();
     if (clip && clip.trim().length > 6 && applyParsedText(clip)) {
       return;
@@ -545,7 +547,6 @@ export function EventEditorModal({
   };
 
   const handlePickPhoto = async () => {
-    haptics.selection();
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -563,7 +564,6 @@ export function EventEditorModal({
   };
 
   const handleSelectVenue = (item: VenueSuggestion) => {
-    haptics.selection();
     if (blurTimerRef.current) {
       clearTimeout(blurTimerRef.current);
       blurTimerRef.current = null;
@@ -676,7 +676,7 @@ export function EventEditorModal({
   return (
     <BottomSheet
       visible={visible}
-      onClose={handleCloseAttempt}
+      onClose={handleDismissSheet}
       surface="frosted"
       keyboardAware
       maxHeight="92%"
@@ -691,7 +691,7 @@ export function EventEditorModal({
           icon="close"
           iconColor={theme.color.text.secondary}
           accessibilityLabel="取消"
-          onPress={handleCloseAttempt}
+          onPress={handleDismissSheet}
         />
 
         <View style={styles.modeSeg}>
@@ -709,7 +709,6 @@ export function EventEditorModal({
                 accessibilityLabel={m.a11y}
                 accessibilityState={{ selected: active }}
                 onPress={() => {
-                  haptics.selection();
                   setDirty(true);
                   if (m.key === 'live') {
                     setCategory((prev) =>
@@ -799,7 +798,6 @@ export function EventEditorModal({
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
-                    haptics.selection();
                     setDirty(true);
                     setPhotoUri(undefined);
                   }}
@@ -874,7 +872,6 @@ export function EventEditorModal({
               accessibilityRole="button"
               accessibilityLabel="选择日期"
               onPress={() => {
-                haptics.selection();
                 setActiveSection((prev) => (prev === 'date' ? null : 'date'));
               }}
               style={styles.dateRowMain}
@@ -894,7 +891,6 @@ export function EventEditorModal({
               accessibilityLabel="选择时间"
               hitSlop={6}
               onPress={() => {
-                haptics.selection();
                 setActiveSection((prev) => (prev === 'time' ? null : 'time'));
               }}
               style={[
@@ -1104,7 +1100,6 @@ export function EventEditorModal({
                   accessibilityLabel="清空地点"
                   hitSlop={6}
                   onPress={() => {
-                    haptics.selection();
                     setDirty(true);
                     setVenue('');
                     setLat(undefined);
@@ -1123,7 +1118,6 @@ export function EventEditorModal({
                 accessibilityLabel={city ? `修改城市 ${city}` : '填写城市'}
                 hitSlop={6}
                 onPress={() => {
-                  haptics.selection();
                   if (blurTimerRef.current) {
                     clearTimeout(blurTimerRef.current);
                     blurTimerRef.current = null;
@@ -1207,7 +1201,6 @@ export function EventEditorModal({
                     accessibilityLabel="清空城市"
                     hitSlop={6}
                     onPress={() => {
-                      haptics.selection();
                       setCity('');
                       setLat(undefined);
                       setLon(undefined);
@@ -1223,7 +1216,6 @@ export function EventEditorModal({
                   accessibilityLabel="确认城市"
                   hitSlop={6}
                   onPress={() => {
-                    haptics.selection();
                     setCityEditOpen(false);
                     Keyboard.dismiss();
                   }}
@@ -1369,7 +1361,6 @@ export function EventEditorModal({
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              haptics.selection();
               setActiveSection((prev) => (prev === 'note' ? null : 'note'));
             }}
             style={styles.hairlineRow}

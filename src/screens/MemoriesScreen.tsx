@@ -35,8 +35,8 @@ import {
 import { parseDisplayTitle } from '../utils/titleFormat';
 import { formatVenueWithSmartCity } from '../utils/venueNormalize';
 import type { ReviewScope } from '../utils/yearReview';
-import * as haptics from '../utils/haptics';
 import { FadeSlideIn } from '../components/motion/FadeSlideIn';
+import { HelicoMemoriesEmpty } from '../components/HelicoEmptyBackdrop';
 
 interface MemoriesScreenProps {
   events: EventItem[];
@@ -45,6 +45,8 @@ interface MemoriesScreenProps {
   onOpenMap?: () => void;
   onOpenYearReview?: (scope: ReviewScope) => void;
   onShowToast?: (msg: string) => void;
+  embeddedCanvas?: boolean;
+  onYearPickerOpenChange?: (open: boolean) => void;
 }
 
 interface MonthBlock {
@@ -92,6 +94,8 @@ export function MemoriesScreen({
   onSelectEvent,
   onOpenMap,
   onOpenYearReview,
+  embeddedCanvas = false,
+  onYearPickerOpenChange,
 }: MemoriesScreenProps) {
   const { theme } = useSoraTheme();
   const c = theme.color;
@@ -262,12 +266,16 @@ export function MemoriesScreen({
     return set;
   }, [filteredEvents]);
 
+  useEffect(() => {
+    onYearPickerOpenChange?.(yearPickerOpen);
+  }, [onYearPickerOpenChange, yearPickerOpen]);
+
   const canPickYear = availableYears.length >= 2;
   const isFiltered = Boolean(normalizedQuery) || selectedYear !== 'all';
   const isYearLocked = canPickYear && selectedYear !== 'all';
 
-  return (
-    <SoraSkyCanvas mode="crown">
+  const body = (
+    <>
       <View
         style={[
           styles.header,
@@ -283,7 +291,6 @@ export function MemoriesScreen({
             accessibilityRole="button"
             accessibilityLabel="筛选年份"
             onPress={() => {
-              haptics.selection();
               setYearPickerOpen((prev) => !prev);
             }}
             style={[
@@ -339,7 +346,6 @@ export function MemoriesScreen({
               accessibilityRole="button"
               accessibilityLabel="打开年度年鉴"
               onPress={() => {
-                haptics.selection();
                 onOpenYearReview(
                   selectedYear !== 'all'
                     ? selectedYear
@@ -457,12 +463,16 @@ export function MemoriesScreen({
         </View>
       ) : filteredEvents.length === 0 ? (
         <View style={styles.centerState}>
-          <SoraStarMark
-            size={28}
-            color={c.icon.ornament}
-            centerColor={c.semantic.warning}
-            strokeOnly
-          />
+          {isFiltered ? (
+            <SoraStarMark
+              size={28}
+              color={c.icon.ornament}
+              centerColor={c.semantic.warning}
+              strokeOnly
+            />
+          ) : (
+            <HelicoMemoriesEmpty />
+          )}
           <Text style={[styles.emptyTitle, { color: c.text.secondary }]}>
             {isFiltered ? '没有匹配的足迹' : '第一枚星印，留给下一场现场'}
           </Text>
@@ -794,11 +804,18 @@ export function MemoriesScreen({
           ))}
         </ScrollView>
       )}
-    </SoraSkyCanvas>
+    </>
+  );
+
+  return embeddedCanvas ? (
+    <View style={styles.root}>{body}</View>
+  ) : (
+    <SoraSkyCanvas mode="crown">{body}</SoraSkyCanvas>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   flexShrink1: { flexShrink: 1 },
   header: {
     flexDirection: 'row',

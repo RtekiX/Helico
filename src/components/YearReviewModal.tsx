@@ -482,7 +482,6 @@ export function YearReviewModal({
   }, [attendedEvents, mapScopedEvents]);
 
   const handlePickPosterPhoto = async () => {
-    haptics.selection();
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -611,7 +610,6 @@ export function YearReviewModal({
   };
 
   const handleSharePosterToX = () => {
-    haptics.selection();
     const shareText = buildYearReviewXShareText(summary);
 
     const reportOutcome = (opened: boolean, imgState: string, count: number) => {
@@ -731,7 +729,6 @@ export function YearReviewModal({
                 accessibilityRole="button"
                 accessibilityLabel="返回年鉴"
                 onPress={() => {
-                  haptics.selection();
                   setMode('chronicle');
                 }}
                 style={styles.backOrb}
@@ -751,7 +748,6 @@ export function YearReviewModal({
               accessibilityLabel="切换年份"
               onPress={() => {
                 if (!hasMultipleYears) return;
-                haptics.selection();
                 setYearPickerOpen((prev) => !prev);
               }}
               style={styles.yearTrigger}
@@ -775,7 +771,6 @@ export function YearReviewModal({
                   accessibilityLabel="套卡模式"
                   accessibilityState={{ selected: posterFormat === 'deck' }}
                   onPress={() => {
-                    haptics.selection();
                     setPosterFormat('deck');
                   }}
                   style={[
@@ -799,7 +794,6 @@ export function YearReviewModal({
                   accessibilityLabel="长图模式"
                   accessibilityState={{ selected: posterFormat === 'long' }}
                   onPress={() => {
-                    haptics.selection();
                     setPosterFormat('long');
                   }}
                   style={[
@@ -829,7 +823,6 @@ export function YearReviewModal({
                 iconColor={theme.color.text.primary}
                 accessibilityLabel="打开海报预览"
                 onPress={() => {
-                  haptics.selection();
                   setMode('poster');
                 }}
               />
@@ -840,7 +833,6 @@ export function YearReviewModal({
                 accessibilityLabel="关闭"
                 hitSlop={6}
                 onPress={() => {
-                  haptics.selection();
                   onClose();
                 }}
                 style={styles.closeOrb}
@@ -956,7 +948,6 @@ export function YearReviewModal({
                     accessibilityRole="button"
                     accessibilityLabel="展开地图"
                     onPress={() => {
-                      haptics.selection();
                       onOpenMapForYear(scope === 'all' ? null : scope);
                     }}
                     style={styles.mapExpandOrb}
@@ -1059,7 +1050,6 @@ export function YearReviewModal({
                 accessibilityRole="button"
                 accessibilityLabel="打开完整海报"
                 onPress={() => {
-                  haptics.selection();
                   setMode('poster');
                 }}
                 style={({ pressed }) => [
@@ -1585,7 +1575,6 @@ export function YearReviewModal({
                                             <Pressable
                                               key={it.event.id}
                                               onPress={() => {
-                                                haptics.selection();
                                                 onSelectEvent(it.event);
                                               }}
                                               style={styles.deckRowCompact}
@@ -1776,7 +1765,6 @@ export function YearReviewModal({
                                             <Pressable
                                               key={it.event.id}
                                               onPress={() => {
-                                                haptics.selection();
                                                 onSelectEvent(it.event);
                                               }}
                                               style={[
@@ -1953,7 +1941,6 @@ export function YearReviewModal({
                               accessibilityLabel={`跳转至第 ${idx + 1} 页`}
                               hitSlop={8}
                               onPress={() => {
-                                haptics.selection();
                                 setActiveDeckPage(idx);
                                 deckScrollRef.current?.scrollTo({
                                   x: idx * deckSnapInterval,
@@ -2261,7 +2248,6 @@ export function YearReviewModal({
                                 <Pressable
                                   key={it.event.id}
                                   onPress={() => {
-                                    haptics.selection();
                                     onSelectEvent(it.event);
                                   }}
                                   style={[
@@ -2435,7 +2421,6 @@ export function YearReviewModal({
                       accessibilityRole="button"
                       accessibilityLabel="纯星夜星轨"
                       onPress={() => {
-                        haptics.selection();
                         setSelectedPhotoUri(null);
                       }}
                       style={[
@@ -2456,7 +2441,6 @@ export function YearReviewModal({
                         accessibilityRole="button"
                         accessibilityLabel="已选相册照片"
                         onPress={() => {
-                          haptics.selection();
                           setSelectedPhotoUri(customPhotoUri);
                         }}
                         style={[
@@ -2480,7 +2464,6 @@ export function YearReviewModal({
                           accessibilityRole="button"
                           accessibilityLabel={`使用封面 ${cov.title}`}
                           onPress={() => {
-                            haptics.selection();
                             setSelectedPhotoUri(cov.uri);
                           }}
                           style={[
@@ -2524,7 +2507,6 @@ export function YearReviewModal({
                   accessibilityLabel="设置海报头图"
                   accessibilityState={{ expanded: photoStripOpen }}
                   onPress={() => {
-                    haptics.selection();
                     setPhotoStripOpen((prev) => !prev);
                   }}
                   style={[

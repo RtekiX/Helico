@@ -85,14 +85,12 @@ export function BulkImportModal({
   }, [initialItems, visible]);
 
   const handleParse = () => {
-    haptics.selection();
     const results = parseBulkJapanEvents(rawText);
     setParsedList(results);
     setSelectedSet(new Set(results.map((_, idx) => idx)));
   };
 
   const toggleIndex = (idx: number) => {
-    haptics.selection();
     setSelectedSet((prev) => {
       const next = new Set(prev);
       if (next.has(idx)) next.delete(idx);
@@ -102,7 +100,6 @@ export function BulkImportModal({
   };
 
   const toggleAll = () => {
-    haptics.selection();
     if (selectedSet.size === parsedList.length) {
       setSelectedSet(new Set());
     } else {

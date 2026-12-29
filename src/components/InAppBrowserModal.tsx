@@ -26,7 +26,6 @@ import {
   isWebEmbeddableUrl,
   sanitizeSafeWebUrl,
 } from '../utils/webLinks';
-import * as haptics from '../utils/haptics';
 import { InAppBrowserFrame } from './InAppBrowserFrame';
 import { FullScreenModalHost } from './motion/FullScreenModalHost';
 import type {
@@ -135,7 +134,6 @@ export function InAppBrowserModal({
     if (!safeUrl) return;
     const ok = await copyText(safeUrl);
     if (!ok) return;
-    haptics.selection();
     setCopied(true);
     onShowToast?.('已复制链接');
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -147,7 +145,6 @@ export function InAppBrowserModal({
 
   const handleOpenExternal = useCallback(async () => {
     if (!safeUrl) return;
-    haptics.selection();
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.open(safeUrl, '_blank', 'noopener,noreferrer');
       return;
@@ -202,7 +199,6 @@ export function InAppBrowserModal({
             iconColor={theme.color.text.primary}
             accessibilityLabel="关闭浏览"
             onPress={() => {
-              haptics.selection();
               onClose();
             }}
           />
@@ -263,7 +259,6 @@ export function InAppBrowserModal({
               iconColor={theme.color.text.secondary}
               accessibilityLabel="刷新"
               onPress={() => {
-                haptics.selection();
                 setLoading(true);
                 setProgress(0.25);
                 frameRef.current?.reload();
@@ -326,7 +321,6 @@ export function InAppBrowserModal({
             accessibilityLabel="后退"
             disabled={!navState.canGoBack}
             onPress={() => {
-              haptics.selection();
               frameRef.current?.goBack();
             }}
             style={[styles.navOrb, !navState.canGoBack && styles.navDisabled]}
@@ -344,7 +338,6 @@ export function InAppBrowserModal({
             accessibilityLabel="前进"
             disabled={!navState.canGoForward}
             onPress={() => {
-              haptics.selection();
               frameRef.current?.goForward();
             }}
             style={[styles.navOrb, !navState.canGoForward && styles.navDisabled]}

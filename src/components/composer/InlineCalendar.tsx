@@ -19,7 +19,6 @@ import {
   datePartsToString,
   parseDateParts,
 } from '../../utils/date';
-import * as haptics from '../../utils/haptics';
 
 const WEEKDAY_HEADERS = ['月', '火', '水', '木', '金', '土', '日'];
 const SWIPE_THRESHOLD = 42;
@@ -65,7 +64,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
   );
 
   const shiftMonth = (delta: number) => {
-    haptics.selection();
     setViewMonth((prevM) => {
       const next = prevM + delta;
       if (next < 1) {
@@ -100,7 +98,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
   );
 
   const handlePickMonth = (y: number, m: number) => {
-    haptics.selection();
     setViewYear(y);
     setViewMonth(m);
     setYmPickerOpen(false);
@@ -126,7 +123,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
             accessibilityRole="button"
             accessibilityLabel="快速选择年月"
             onPress={() => {
-              haptics.selection();
               setYmYearFilter(viewYear);
               setYmPickerOpen((prev) => !prev);
             }}
@@ -167,7 +163,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
                 <Pressable
                   key={yr}
                   onPress={() => {
-                    haptics.selection();
                     setYmYearFilter(yr);
                   }}
                   style={[
@@ -264,7 +259,6 @@ export const InlineCalendar = React.memo(function InlineCalendar({
                   accessibilityLabel={dateStr}
                   accessibilityState={{ selected: isSelected }}
                   onPress={() => {
-                    haptics.selection();
                     onSelect(dateStr);
                   }}
                   style={styles.cell}

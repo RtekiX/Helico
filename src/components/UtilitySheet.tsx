@@ -105,7 +105,6 @@ export function UtilitySheet({
   const subAnim = useRef(new Animated.Value(0)).current;
 
   const switchSubView = (next: 'main' | 'about') => {
-    haptics.selection();
     setSubView(next);
     subAnim.setValue(next === 'about' ? 18 : -18);
     Animated.timing(subAnim, {
@@ -151,7 +150,7 @@ export function UtilitySheet({
     const json = JSON.stringify(events, null, 2);
     setExportPreview(json);
     const copied = await copyText(json);
-    haptics.notifySuccess();
+    if (copied) haptics.impactLight();
     setExportCopied(true);
     setTimeout(() => setExportCopied(false), 1600);
     onShowToast(copied ? '已复制备份数据' : '已生成备份文本');
@@ -189,7 +188,7 @@ export function UtilitySheet({
       confirmLabel: '清空',
       destructive: true,
       onConfirm: () => {
-        haptics.selection();
+        haptics.impactLight();
         onClearSamples();
         onShowToast('已清空示例数据');
         onClose();
@@ -198,7 +197,6 @@ export function UtilitySheet({
   };
 
   const handleOpenOsm = () => {
-    haptics.selection();
     if (onOpenUrl) {
       onOpenUrl(OSM_COPYRIGHT_URL, 'OpenStreetMap');
     } else {
@@ -282,7 +280,6 @@ export function UtilitySheet({
                           accessibilityRole="button"
                           accessibilityState={{ selected: active }}
                           onPress={() => {
-                            haptics.selection();
                             setPreference(opt.key);
                           }}
                           style={[
@@ -317,7 +314,6 @@ export function UtilitySheet({
                   <>
                     <LuminousPressable
                       scaleTo={0.985}
-                      haptic="selection"
                       onPress={() => {
                         onClose();
                         onOpenBulkImport();
@@ -380,7 +376,6 @@ export function UtilitySheet({
 
                 <LuminousPressable
                   scaleTo={0.985}
-                  haptic="selection"
                   onPress={() => {
                     setImportOpen((prev) => !prev);
                     setImportError('');
@@ -491,7 +486,7 @@ export function UtilitySheet({
                     关于
                   </Text>
                   <Text style={[styles.rowCount, { color: c.text.tertiary }]}>
-                    1.4
+                    1.5
                   </Text>
                   <AppIcon name="chevron-right" size={14} color={c.icon.muted} />
                 </LuminousPressable>
@@ -511,7 +506,7 @@ export function UtilitySheet({
                   Helico
                 </Text>
                 <Text style={[styles.aboutVer, { color: c.text.secondary }]}>
-                  版本 1.4.2
+                  版本 1.5.0
                 </Text>
               </SoraCard>
 
@@ -540,7 +535,6 @@ export function UtilitySheet({
                 <LuminousPressable
                   scaleTo={0.985}
                   onPress={() => {
-                    haptics.selection();
                     setSpecimenOpen(true);
                   }}
                   contentStyle={styles.actionRow}

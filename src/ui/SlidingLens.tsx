@@ -10,6 +10,7 @@ interface SlidingLensProps {
   padding?: number;
   radius?: number;
   variant?: 'dock' | 'segment';
+  progress?: Animated.Value;
 }
 
 export function SlidingLens({
@@ -19,6 +20,7 @@ export function SlidingLens({
   padding = 5,
   radius = 24,
   variant = 'segment',
+  progress,
 }: SlidingLensProps) {
   const { theme } = useSoraTheme();
   const reduced = useReducedMotion();
@@ -30,7 +32,7 @@ export function SlidingLens({
   const prevIndexRef = useRef(selectedIndex);
 
   useEffect(() => {
-    if (lensWidth <= 0) return;
+    if (progress || lensWidth <= 0) return;
     const target = selectedIndex * lensWidth;
     const indexChanged = prevIndexRef.current !== selectedIndex;
     prevIndexRef.current = selectedIndex;
@@ -46,9 +48,18 @@ export function SlidingLens({
       toValue: target,
       ...motion.springSnappy,
     }).start();
-  }, [lensWidth, reduced, selectedIndex, translateX]);
+  }, [lensWidth, progress, reduced, selectedIndex, translateX]);
 
   if (lensWidth <= 0) return null;
+
+  const maxSpan = Math.max(1, count - 1);
+  const animatedTranslateX = progress
+    ? progress.interpolate({
+        inputRange: [0, maxSpan],
+        outputRange: [0, maxSpan * lensWidth],
+        extrapolate: 'clamp',
+      })
+    : translateX;
 
   return (
     <Animated.View
@@ -65,7 +76,7 @@ export function SlidingLens({
             variant === 'dock'
               ? theme.color.bg.layer.raisedAlpha
               : theme.color.bg.surface.elevated,
-          transform: [{ translateX }],
+          transform: [{ translateX: animatedTranslateX }],
         },
         variant === 'segment' ? theme.shadow.none : null,
       ]}

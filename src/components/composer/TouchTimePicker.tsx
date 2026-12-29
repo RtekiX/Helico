@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppIcon, noOutline, soraFonts, soraRadius, useSoraTheme } from '../../ui';
 import { EventCategory } from '../../types/event';
 import { getTimeRoleLabels } from '../../utils/date';
-import * as haptics from '../../utils/haptics';
 
 type TimeRole = 'open' | 'start';
 
@@ -54,19 +53,16 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
   const setActiveVal = role === 'open' ? onChangeOpen : onChangeStart;
 
   const handleSelectHour = (h: number) => {
-    haptics.selection();
     const m = activeParsed ? activeParsed.m : 0;
     setActiveVal(`${pad2(h)}:${pad2(m)}`);
   };
 
   const handleSelectMinute = (m: number) => {
-    haptics.selection();
     const h = activeParsed ? activeParsed.h : role === 'open' ? 17 : 18;
     setActiveVal(`${pad2(h)}:${pad2(m)}`);
   };
 
   const handleStep = (delta: number) => {
-    haptics.selection();
     setActiveVal(shiftMinutes(activeVal || (role === 'open' ? '17:00' : '18:00'), delta));
   };
 
@@ -81,7 +77,6 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
         <Pressable
           accessibilityRole="button"
           onPress={() => {
-            haptics.selection();
             setRole('open');
           }}
           style={[
@@ -123,7 +118,6 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
               accessibilityLabel={`清除${openLabel}时间`}
               onPress={(e) => {
                 e.stopPropagation();
-                haptics.selection();
                 onChangeOpen('');
               }}
               style={styles.clearBtn}
@@ -140,7 +134,6 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
         <Pressable
           accessibilityRole="button"
           onPress={() => {
-            haptics.selection();
             setRole('start');
           }}
           style={[
@@ -182,7 +175,6 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
               accessibilityLabel={`清除${startLabel}时间`}
               onPress={(e) => {
                 e.stopPropagation();
-                haptics.selection();
                 onChangeStart('');
               }}
               style={styles.clearBtn}
@@ -202,7 +194,6 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              haptics.selection();
               onChangeOpen(openMinus60);
             }}
             style={[styles.pairChip, { backgroundColor: theme.semanticSoft.accent }]}
@@ -214,7 +205,6 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              haptics.selection();
               onChangeOpen(openMinus30);
             }}
             style={[styles.pairChip, { backgroundColor: theme.semanticSoft.accent }]}
@@ -231,7 +221,6 @@ export const TouchTimePicker = React.memo(function TouchTimePicker({
           </Text>
           <Pressable
             onPress={() => {
-              haptics.selection();
               onChangeOpen(startTime);
               onChangeStart(openTime);
             }}
