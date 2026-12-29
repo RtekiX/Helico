@@ -88,7 +88,7 @@ function dayDiffUtc(a: string, b: string): number {
  * - Co-primary Flight Transit Thread (time + route primary, achromatic flightNo right rail)
  * - Zero mid-dot concatenation (12pt void gutters) & APCA >= 63 Lc inks
  */
-export function MemoriesScreen({
+export const MemoriesScreen = React.memo(function MemoriesScreen({
   events,
   loading,
   onSelectEvent,
@@ -409,6 +409,7 @@ export function MemoriesScreen({
         <FadeSlideIn distance={4} style={styles.chipWrap}>
           <ScrollView
             horizontal
+            nestedScrollEnabled
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipRow}
           >
@@ -812,7 +813,7 @@ export function MemoriesScreen({
   ) : (
     <SoraSkyCanvas mode="crown">{body}</SoraSkyCanvas>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: { flex: 1 },

@@ -2,9 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   BackHandler,
-  Easing,
-  PanResponder,
   Platform,
+  ScrollView,
   StyleSheet,
   View,
   ViewStyle,
@@ -25,7 +24,7 @@ import {
   IBMPlexMono_400Regular,
   IBMPlexMono_600SemiBold,
 } from '@expo-google-fonts/ibm-plex-mono';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   CheckInPayload,
   EventInput,
@@ -61,7 +60,6 @@ import { ActiveDial, EventEditorModal } from './src/screens/EventEditorModal';
 
 function FlashGuideApp() {
   const { theme, isDark } = useSoraTheme();
-  const insets = useSafeAreaInsets();
   const { width: winW } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const {
@@ -96,14 +94,11 @@ function FlashGuideApp() {
       : Platform.OS === 'web'
         ? Math.min(winW, 480)
         : winW;
-  const tabProgress = useRef(new Animated.Value(0)).current;
+  const pagerScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const scrollX = useRef(new Animated.Value(0)).current;
   const activeTabRef = useRef<TabKey>('plan');
   const frameWidthRef = useRef(frameWidth);
-  const anySheetOpenRef = useRef(false);
   const reducedMotionRef = useRef(reducedMotion);
-  const memoriesYearPickerOpenRef = useRef(false);
-  const dragStartProgressRef = useRef(0);
-  const topGuardYRef = useRef(insets.top + 132);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -114,131 +109,55 @@ function FlashGuideApp() {
   useEffect(() => {
     reducedMotionRef.current = reducedMotion;
   }, [reducedMotion]);
+
   useEffect(() => {
-    topGuardYRef.current = Math.max(insets.top, 14) + 124;
-  }, [insets.top]);
+    if (frameWidth > 0 && activeTabRef.current === 'memories') {
+      pagerScrollRef.current?.scrollTo({ x: frameWidth, animated: false });
+      scrollX.setValue(frameWidth);
+    }
+  }, [frameWidth, scrollX]);
 
-  const selectTab = useCallback(
-    (next: TabKey) => {
-      const targetIdx = next === 'memories' ? 1 : 0;
-      activeTabRef.current = next;
-      setActiveTab(next);
-      tabProgress.stopAnimation();
-      Animated.timing(tabProgress, {
-        toValue: targetIdx,
-        duration: reducedMotionRef.current ? 100 : 240,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }).start();
-    },
-    [tabProgress]
-  );
-
-  const tabPanHandlersRef = useRef({
-    onMoveShouldSet: (_: unknown, g: { x0: number; y0: number; dx: number; dy: number }) => {
-      if (anySheetOpenRef.current || frameWidthRef.current <= 0) return false;
-      if (Platform.OS === 'android' && g.x0 < 18) return false;
-      if (
-        activeTabRef.current === 'memories' &&
-        memoriesYearPickerOpenRef.current &&
-        g.y0 < topGuardYRef.current
-      ) {
-        return false;
-      }
-      if (Math.abs(g.dy) > 10 && Math.abs(g.dy) >= Math.abs(g.dx)) {
-        return false;
-      }
-      return Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6;
-    },
-    onGrant: () => {
-      tabProgress.stopAnimation();
-      dragStartProgressRef.current =
-        activeTabRef.current === 'memories' ? 1 : 0;
-    },
-    onMove: (_: unknown, g: { dx: number }) => {
-      const w = frameWidthRef.current;
-      if (w <= 0) return;
-      const raw = dragStartProgressRef.current - g.dx / w;
-      const maxOvershoot = 28 / w;
-      let clamped = raw;
-      if (raw < 0) {
-        clamped = -Math.min(maxOvershoot, Math.abs(raw) * 0.18);
-      } else if (raw > 1) {
-        clamped = 1 + Math.min(maxOvershoot, (raw - 1) * 0.18);
-      }
-      tabProgress.setValue(clamped);
-    },
-    onRelease: (_: unknown, g: { dx: number; vx: number }) => {
-      const w = frameWidthRef.current;
-      const startIdx = dragStartProgressRef.current;
-      let targetIdx = startIdx;
-      if (
-        startIdx === 0 &&
-        (g.dx <= -w * 0.28 || (g.vx <= -0.45 && g.dx < -20))
-      ) {
-        targetIdx = 1;
-      } else if (
-        startIdx === 1 &&
-        (g.dx >= w * 0.28 || (g.vx >= 0.45 && g.dx > 20))
-      ) {
-        targetIdx = 0;
-      }
-      const nextTab: TabKey = targetIdx === 1 ? 'memories' : 'plan';
-      if (nextTab !== activeTabRef.current) {
-        activeTabRef.current = nextTab;
-        setActiveTab(nextTab);
-      }
-      Animated.spring(tabProgress, {
-        toValue: targetIdx,
-        stiffness: 460,
-        damping: 36,
-        mass: 0.72,
-        velocity: w > 0 ? -g.vx / w : 0,
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }).start();
-    },
-    onTerminate: () => {
-      const startIdx = dragStartProgressRef.current;
-      Animated.spring(tabProgress, {
-        toValue: startIdx,
-        stiffness: 460,
-        damping: 36,
-        mass: 0.72,
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }).start();
-    },
-  });
-
-  const tabPanResponder = useMemo(
+  const tabProgress = useMemo(
     () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (e, g) =>
-          tabPanHandlersRef.current.onMoveShouldSet(e, g),
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => tabPanHandlersRef.current.onGrant(),
-        onPanResponderMove: (e, g) => tabPanHandlersRef.current.onMove(e, g),
-        onPanResponderRelease: (e, g) =>
-          tabPanHandlersRef.current.onRelease(e, g),
-        onPanResponderTerminate: () => tabPanHandlersRef.current.onTerminate(),
+      scrollX.interpolate({
+        inputRange: [0, Math.max(1, frameWidth)],
+        outputRange: [0, 1],
+        extrapolate: 'clamp',
       }),
-    []
+    [frameWidth, scrollX]
   );
 
-  const trackTranslateX = useMemo(
+  const onPagerScroll = useMemo(
     () =>
-      tabProgress.interpolate({
-        inputRange: [-0.2, 0, 1, 1.2],
-        outputRange: [
-          frameWidth * 0.2,
-          0,
-          -frameWidth,
-          -frameWidth * 1.2,
-        ],
-      }),
-    [frameWidth, tabProgress]
+      Animated.event(
+        [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+        { useNativeDriver: USE_NATIVE_DRIVER }
+      ),
+    [scrollX]
   );
+
+  const syncTabFromOffset = useCallback((offsetX: number) => {
+    const w = frameWidthRef.current;
+    if (w <= 0) return;
+    const nextTab: TabKey = Math.round(offsetX / w) === 1 ? 'memories' : 'plan';
+    if (nextTab !== activeTabRef.current) {
+      activeTabRef.current = nextTab;
+      setActiveTab(nextTab);
+    }
+  }, []);
+
+  const selectTab = useCallback((next: TabKey) => {
+    const targetIdx = next === 'memories' ? 1 : 0;
+    const w = frameWidthRef.current;
+    activeTabRef.current = next;
+    setActiveTab(next);
+    if (w > 0) {
+      pagerScrollRef.current?.scrollTo({
+        x: targetIdx * w,
+        animated: !reducedMotionRef.current,
+      });
+    }
+  }, []);
 
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [detailFocusSeat, setDetailFocusSeat] = useState(false);
@@ -381,9 +300,6 @@ function FlashGuideApp() {
       reviewOpen ||
       browserTarget
   );
-  useEffect(() => {
-    anySheetOpenRef.current = anySheetOpen;
-  }, [anySheetOpen]);
 
   const openInAppBrowser = useCallback(
     (target: InAppBrowserTarget) => {
@@ -502,17 +418,17 @@ function FlashGuideApp() {
     utilityOpen,
   ]);
 
-  const handleOpenCreate = () => {
+  const handleOpenCreate = useCallback(() => {
     setReturnToDetailId(null);
     setEditingEventId(null);
     setEditorPrefill(null);
     setEditorOpenPaste(false);
     setEditorInitialDial(null);
-    setEditorInitialIntent(activeTab === 'memories' ? 'memory' : 'plan');
+    setEditorInitialIntent(activeTabRef.current === 'memories' ? 'memory' : 'plan');
     setEditorOpen(true);
-  };
+  }, []);
 
-  const handleOpenQuickPaste = () => {
+  const handleOpenQuickPaste = useCallback(() => {
     setReturnToDetailId(null);
     setEditingEventId(null);
     setEditorPrefill(null);
@@ -520,7 +436,7 @@ function FlashGuideApp() {
     setEditorInitialIntent('plan');
     setEditorOpenPaste(true);
     setEditorOpen(true);
-  };
+  }, []);
 
   const handleOpenEdit = (event: EventItem) => {
     setSelectedEventId(null);
@@ -571,13 +487,94 @@ function FlashGuideApp() {
     setEditorOpen(true);
   };
 
-  const handleOpenCheckIn = (event: EventItem) => {
+  const handleOpenCheckIn = useCallback((event: EventItem) => {
     setSelectedEventId(null);
     setDetailFocusSeat(false);
     setReturnToDetailId(null);
     setCheckInMode('checkin');
     setCheckInEventId(event.id);
-  };
+  }, []);
+
+  const handleSelectEvent = useCallback((event: EventItem) => {
+    setDetailFocusSeat(false);
+    setSelectedEventId(event.id);
+  }, []);
+
+  const handleAddFlightPress = useCallback(
+    (suggestedDate?: string, suggestedCity?: string) => {
+      setEditingEventId(null);
+      setEditorOpenPaste(false);
+      setEditorInitialDial(null);
+      setEditorInitialIntent('plan');
+      setEditorPrefill({
+        category: 'flight',
+        date:
+          suggestedDate ||
+          addDaysToDate(new Date().toISOString().slice(0, 10), 1),
+        city: suggestedCity || '',
+        ticketStatus: 'none',
+      });
+      setEditorOpen(true);
+    },
+    []
+  );
+
+  const handleUpdateCover = useCallback(
+    (id: string, photoUri: string) => {
+      updateEvent(id, { photoUri: photoUri || undefined });
+      showToast(photoUri ? '已更新封面' : '已移除封面');
+    },
+    [showToast, updateEvent]
+  );
+
+  const handleOpenUtility = useCallback(() => {
+    setUtilityOpen(true);
+  }, []);
+
+  const handleOpenPlanMap = useCallback(() => {
+    setMapYearFilter(null);
+    setMapFromReview(false);
+    setMapInitialTripId(null);
+    setMapInitialFilter('upcoming');
+    setMapOpen(true);
+  }, []);
+
+  const handleOpenMemoriesMap = useCallback(() => {
+    setMapYearFilter(null);
+    setMapFromReview(false);
+    setMapInitialTripId(null);
+    setMapInitialFilter('attended');
+    setMapOpen(true);
+  }, []);
+
+  const handleOpenTripOnMap = useCallback((tripId: string) => {
+    setMapYearFilter(null);
+    setMapFromReview(false);
+    setMapInitialFilter('upcoming');
+    setMapInitialTripId(tripId);
+    setMapOpen(true);
+  }, []);
+
+  const handleGoToMemories = useCallback(() => {
+    selectTab('memories');
+  }, [selectTab]);
+
+  const handleOpenPlanYearReview = useCallback(() => {
+    setReviewInitialScope(2026);
+    setReviewOpen(true);
+  }, []);
+
+  const handleOpenMemoriesYearReview = useCallback((scope: ReviewScope) => {
+    setReviewInitialScope(scope);
+    setReviewOpen(true);
+  }, []);
+
+  const handleShowToastSimple = useCallback(
+    (msg: string) => {
+      showToast(msg);
+    },
+    [showToast]
+  );
 
   const handleOpenEditMemory = (event: EventItem) => {
     setSelectedEventId(null);
@@ -738,23 +735,34 @@ function FlashGuideApp() {
           importantForAccessibility={
             anySheetOpen ? 'no-hide-descendants' : 'auto'
           }
-          {...tabPanResponder.panHandlers}
         >
-          <SoraSkyCanvas
-            mode={
-              activeTab === 'plan' && upcomingEvents.length === 0
-                ? 'full'
-                : 'crown'
-            }
-          >
-            <Animated.View
-              style={[
-                styles.tabTrack,
-                {
-                  width: frameWidth * 2,
-                  transform: [{ translateX: trackTranslateX }],
-                },
-              ]}
+          <SoraSkyCanvas mode="crown">
+            <Animated.ScrollView
+              ref={pagerScrollRef}
+              horizontal
+              pagingEnabled
+              bounces={false}
+              overScrollMode="never"
+              showsHorizontalScrollIndicator={false}
+              directionalLockEnabled
+              nestedScrollEnabled
+              decelerationRate="fast"
+              scrollEventThrottle={16}
+              scrollEnabled={!anySheetOpen}
+              keyboardShouldPersistTaps="handled"
+              onScroll={onPagerScroll}
+              onMomentumScrollEnd={(e) =>
+                syncTabFromOffset(e.nativeEvent.contentOffset.x)
+              }
+              onScrollEndDrag={(e) => {
+                if (
+                  !e.nativeEvent.velocity ||
+                  Math.abs(e.nativeEvent.velocity.x) < 0.05
+                ) {
+                  syncTabFromOffset(e.nativeEvent.contentOffset.x);
+                }
+              }}
+              style={styles.pagerScroll}
             >
               <View style={[styles.tabPage, { width: frameWidth }]}>
                 <PlanScreen
@@ -763,52 +771,19 @@ function FlashGuideApp() {
                   attendedEvents={attendedEvents}
                   attendedCount={attendedEvents.length}
                   loading={loading}
-                  onSelectEvent={(e) => {
-                    setDetailFocusSeat(false);
-                    setSelectedEventId(e.id);
-                  }}
+                  onSelectEvent={handleSelectEvent}
                   onCheckInEvent={handleOpenCheckIn}
                   onAddPress={handleOpenCreate}
-                  onAddFlightPress={(suggestedDate, suggestedCity) => {
-                    setEditingEventId(null);
-                    setEditorOpenPaste(false);
-                    setEditorInitialDial(null);
-                    setEditorInitialIntent('plan');
-                    setEditorPrefill({
-                      category: 'flight',
-                      date: suggestedDate || addDaysToDate(new Date().toISOString().slice(0, 10), 1),
-                      city: suggestedCity || '',
-                      ticketStatus: 'none',
-                    });
-                    setEditorOpen(true);
-                  }}
-                  onUpdateCover={(id, photoUri) => {
-                    updateEvent(id, { photoUri: photoUri || undefined });
-                    showToast(photoUri ? '已更新封面' : '已移除封面');
-                  }}
+                  onAddFlightPress={handleAddFlightPress}
+                  onUpdateCover={handleUpdateCover}
                   onQuickPastePress={handleOpenQuickPaste}
-                  onOpenUtility={() => setUtilityOpen(true)}
-                  onOpenMap={() => {
-                    setMapYearFilter(null);
-                    setMapFromReview(false);
-                    setMapInitialTripId(null);
-                    setMapInitialFilter('upcoming');
-                    setMapOpen(true);
-                  }}
-                  onOpenTripOnMap={(tripId) => {
-                    setMapYearFilter(null);
-                    setMapFromReview(false);
-                    setMapInitialFilter('upcoming');
-                    setMapInitialTripId(tripId);
-                    setMapOpen(true);
-                  }}
-                  onGoToMemories={() => selectTab('memories')}
-                  onOpenYearReview={() => {
-                    setReviewInitialScope(2026);
-                    setReviewOpen(true);
-                  }}
+                  onOpenUtility={handleOpenUtility}
+                  onOpenMap={handleOpenPlanMap}
+                  onOpenTripOnMap={handleOpenTripOnMap}
+                  onGoToMemories={handleGoToMemories}
+                  onOpenYearReview={handleOpenPlanYearReview}
                   onOpenVenueMap={openVenueMapInBrowser}
-                  onShowToast={(msg) => showToast(msg)}
+                  onShowToast={handleShowToastSimple}
                 />
               </View>
               <View style={[styles.tabPage, { width: frameWidth }]}>
@@ -816,28 +791,13 @@ function FlashGuideApp() {
                   embeddedCanvas
                   events={attendedEvents}
                   loading={loading}
-                  onYearPickerOpenChange={(open) => {
-                    memoriesYearPickerOpenRef.current = open;
-                  }}
-                  onSelectEvent={(e) => {
-                    setDetailFocusSeat(false);
-                    setSelectedEventId(e.id);
-                  }}
-                  onOpenMap={() => {
-                    setMapYearFilter(null);
-                    setMapFromReview(false);
-                    setMapInitialTripId(null);
-                    setMapInitialFilter('attended');
-                    setMapOpen(true);
-                  }}
-                  onOpenYearReview={(scope) => {
-                    setReviewInitialScope(scope);
-                    setReviewOpen(true);
-                  }}
-                  onShowToast={(msg) => showToast(msg)}
+                  onSelectEvent={handleSelectEvent}
+                  onOpenMap={handleOpenMemoriesMap}
+                  onOpenYearReview={handleOpenMemoriesYearReview}
+                  onShowToast={handleShowToastSimple}
                 />
               </View>
-            </Animated.View>
+            </Animated.ScrollView>
           </SoraSkyCanvas>
         </View>
 
@@ -1030,8 +990,7 @@ function FlashGuideApp() {
             const created = importEvents(inputs, 'append');
             const createdIds = new Set(created.map((c) => c.id));
             const allAttended = created.every((c) => c.status === 'attended');
-            setActiveTab(allAttended ? 'memories' : 'plan');
-            tabProgress.setValue(allAttended ? 1 : 0);
+            selectTab(allAttended ? 'memories' : 'plan');
             showToast({
               message: `已导入 ${created.length} 条行程`,
               secondaryLabel: '撤销',
@@ -1110,10 +1069,8 @@ const styles = StyleSheet.create({
     zIndex: 1,
     overflow: (Platform.OS === 'web' ? 'clip' : 'hidden') as 'hidden',
   },
-  tabTrack: {
+  pagerScroll: {
     flex: 1,
-    flexDirection: 'row',
-    height: '100%',
   },
   tabPage: {
     height: '100%',

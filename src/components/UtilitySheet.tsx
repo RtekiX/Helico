@@ -506,7 +506,7 @@ export function UtilitySheet({
                   Helico
                 </Text>
                 <Text style={[styles.aboutVer, { color: c.text.secondary }]}>
-                  版本 1.5.0
+                  版本 1.5.1
                 </Text>
               </SoraCard>
 

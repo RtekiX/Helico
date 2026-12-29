@@ -26,7 +26,7 @@ interface TabBarProps {
   onSelectTab: (tab: TabKey) => void;
   onAddPress: () => void;
   blurDisabled?: boolean;
-  tabProgress?: Animated.Value;
+  tabProgress?: Animated.Value | Animated.AnimatedInterpolation<number>;
 }
 
 const ISLAND_PAD = 5;

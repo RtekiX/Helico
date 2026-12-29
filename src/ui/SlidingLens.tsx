@@ -10,7 +10,7 @@ interface SlidingLensProps {
   padding?: number;
   radius?: number;
   variant?: 'dock' | 'segment';
-  progress?: Animated.Value;
+  progress?: Animated.Value | Animated.AnimatedInterpolation<number>;
 }
 
 export function SlidingLens({
@@ -53,12 +53,15 @@ export function SlidingLens({
   if (lensWidth <= 0) return null;
 
   const maxSpan = Math.max(1, count - 1);
+  const interpConfig = {
+    inputRange: [0, maxSpan],
+    outputRange: [0, maxSpan * lensWidth],
+    extrapolate: 'clamp' as const,
+  };
   const animatedTranslateX = progress
-    ? progress.interpolate({
-        inputRange: [0, maxSpan],
-        outputRange: [0, maxSpan * lensWidth],
-        extrapolate: 'clamp',
-      })
+    ? progress instanceof Animated.Value
+      ? progress.interpolate(interpConfig)
+      : progress.interpolate(interpConfig)
     : translateX;
 
   return (

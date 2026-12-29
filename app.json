@@ -2,7 +2,7 @@
   "expo": {
     "name": "Helico",
     "slug": "flashguide",
-    "version": "1.5.0",
+    "version": "1.5.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,11 +15,11 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.flashguide.app",
-      "buildNumber": "8"
+      "buildNumber": "9"
     },
     "android": {
       "package": "com.flashguide.app",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#F4F7FB",
         "foregroundImage": "./assets/android-icon-foreground.png",

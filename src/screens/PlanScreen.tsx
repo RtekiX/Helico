@@ -63,7 +63,7 @@ interface PlanScreenProps {
   embeddedCanvas?: boolean;
 }
 
-export function PlanScreen({
+export const PlanScreen = React.memo(function PlanScreen({
   events,
   attendedEvents = [],
   attendedCount = 0,
@@ -838,7 +838,7 @@ export function PlanScreen({
         </ScrollView>
       </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
