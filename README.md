@@ -101,6 +101,7 @@ npm run release:check    # 发布预检（含 Android JS Bundle 导出）
 | `expo-media-library` | `~58.0.15` | MIT | https://github.com/expo/expo |
 | `expo-status-bar` | `~58.0.6` | MIT | https://github.com/expo/expo |
 | `expo-web-browser` | `~58.1.0` | MIT | https://github.com/expo/expo |
+| `react-native-pager-view` | `9.0.7` | MIT | https://github.com/callstack/react-native-pager-view |
 | `react-native-safe-area-context` | `~5.11.1` | MIT | https://github.com/AppAndFlow/react-native-safe-area-context |
 | `react-native-svg` | `15.16.0` | MIT | https://github.com/software-mansion/react-native-svg |
 | `react-native-view-shot` | `6.1.1` | MIT | https://github.com/gre/react-native-view-shot |

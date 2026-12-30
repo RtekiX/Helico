@@ -3,7 +3,6 @@ import {
   Animated,
   BackHandler,
   Platform,
-  ScrollView,
   StyleSheet,
   View,
   ViewStyle,
@@ -31,11 +30,12 @@ import {
   EventItem,
 } from './src/types/event';
 import { SoraSkyCanvas, SoraThemeProvider, useSoraTheme } from './src/ui';
-import { USE_NATIVE_DRIVER, useReducedMotion } from './src/theme/motion';
+import { useReducedMotion } from './src/theme/motion';
 import { addDaysToDate } from './src/utils/date';
 import * as haptics from './src/utils/haptics';
 import { EventsProvider, useEvents } from './src/store/EventsContext';
 import { TabBar, TabKey } from './src/components/TabBar';
+import { TabPager, TabPagerHandle } from './src/components/TabPager';
 import { CheckInModal } from './src/components/CheckInModal';
 import { UtilitySheet } from './src/components/UtilitySheet';
 import { JapanMapModal } from './src/components/JapanMapModal';
@@ -94,52 +94,26 @@ function FlashGuideApp() {
       : Platform.OS === 'web'
         ? Math.min(winW, 480)
         : winW;
-  const pagerScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
-  const scrollX = useRef(new Animated.Value(0)).current;
+  const pagerRef = useRef<TabPagerHandle | null>(null);
+  const pagerPosition = useRef(new Animated.Value(0)).current;
+  const pagerOffset = useRef(new Animated.Value(0)).current;
   const activeTabRef = useRef<TabKey>('plan');
-  const frameWidthRef = useRef(frameWidth);
   const reducedMotionRef = useRef(reducedMotion);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
   useEffect(() => {
-    frameWidthRef.current = frameWidth;
-  }, [frameWidth]);
-  useEffect(() => {
     reducedMotionRef.current = reducedMotion;
   }, [reducedMotion]);
 
-  useEffect(() => {
-    if (frameWidth > 0 && activeTabRef.current === 'memories') {
-      pagerScrollRef.current?.scrollTo({ x: frameWidth, animated: false });
-      scrollX.setValue(frameWidth);
-    }
-  }, [frameWidth, scrollX]);
-
   const tabProgress = useMemo(
-    () =>
-      scrollX.interpolate({
-        inputRange: [0, Math.max(1, frameWidth)],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-      }),
-    [frameWidth, scrollX]
+    () => Animated.add(pagerPosition, pagerOffset),
+    [pagerOffset, pagerPosition]
   );
 
-  const onPagerScroll = useMemo(
-    () =>
-      Animated.event(
-        [{ nativeEvent: { contentOffset: { x: scrollX } } }],
-        { useNativeDriver: USE_NATIVE_DRIVER }
-      ),
-    [scrollX]
-  );
-
-  const syncTabFromOffset = useCallback((offsetX: number) => {
-    const w = frameWidthRef.current;
-    if (w <= 0) return;
-    const nextTab: TabKey = Math.round(offsetX / w) === 1 ? 'memories' : 'plan';
+  const handlePageSelected = useCallback((index: number) => {
+    const nextTab: TabKey = index === 1 ? 'memories' : 'plan';
     if (nextTab !== activeTabRef.current) {
       activeTabRef.current = nextTab;
       setActiveTab(nextTab);
@@ -148,15 +122,9 @@ function FlashGuideApp() {
 
   const selectTab = useCallback((next: TabKey) => {
     const targetIdx = next === 'memories' ? 1 : 0;
-    const w = frameWidthRef.current;
     activeTabRef.current = next;
     setActiveTab(next);
-    if (w > 0) {
-      pagerScrollRef.current?.scrollTo({
-        x: targetIdx * w,
-        animated: !reducedMotionRef.current,
-      });
-    }
+    pagerRef.current?.setPage(targetIdx, !reducedMotionRef.current);
   }, []);
 
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -737,35 +705,17 @@ function FlashGuideApp() {
           }
         >
           <SoraSkyCanvas mode="crown">
-            <Animated.ScrollView
-              ref={pagerScrollRef}
-              horizontal
-              pagingEnabled
-              bounces={false}
-              overScrollMode="never"
-              showsHorizontalScrollIndicator={false}
-              directionalLockEnabled
-              nestedScrollEnabled
-              decelerationRate="fast"
-              scrollEventThrottle={16}
+            <TabPager
+              ref={pagerRef}
+              initialPage={0}
               scrollEnabled={!anySheetOpen}
-              keyboardShouldPersistTaps="handled"
-              onScroll={onPagerScroll}
-              onMomentumScrollEnd={(e) =>
-                syncTabFromOffset(e.nativeEvent.contentOffset.x)
-              }
-              onScrollEndDrag={(e) => {
-                if (
-                  !e.nativeEvent.velocity ||
-                  Math.abs(e.nativeEvent.velocity.x) < 0.05
-                ) {
-                  syncTabFromOffset(e.nativeEvent.contentOffset.x);
-                }
-              }}
-              style={styles.pagerScroll}
-            >
-              <View style={[styles.tabPage, { width: frameWidth }]}>
+              frameWidth={frameWidth}
+              pagerPosition={pagerPosition}
+              pagerOffset={pagerOffset}
+              onPageSelected={handlePageSelected}
+              pages={[
                 <PlanScreen
+                  key="plan"
                   embeddedCanvas
                   events={upcomingEvents}
                   attendedEvents={attendedEvents}
@@ -784,10 +734,9 @@ function FlashGuideApp() {
                   onOpenYearReview={handleOpenPlanYearReview}
                   onOpenVenueMap={openVenueMapInBrowser}
                   onShowToast={handleShowToastSimple}
-                />
-              </View>
-              <View style={[styles.tabPage, { width: frameWidth }]}>
+                />,
                 <MemoriesScreen
+                  key="memories"
                   embeddedCanvas
                   events={attendedEvents}
                   loading={loading}
@@ -795,9 +744,9 @@ function FlashGuideApp() {
                   onOpenMap={handleOpenMemoriesMap}
                   onOpenYearReview={handleOpenMemoriesYearReview}
                   onShowToast={handleShowToastSimple}
-                />
-              </View>
-            </Animated.ScrollView>
+                />,
+              ]}
+            />
           </SoraSkyCanvas>
         </View>
 
@@ -1068,12 +1017,6 @@ const styles = StyleSheet.create({
     flex: 1,
     zIndex: 1,
     overflow: (Platform.OS === 'web' ? 'clip' : 'hidden') as 'hidden',
-  },
-  pagerScroll: {
-    flex: 1,
-  },
-  tabPage: {
-    height: '100%',
   },
   dockLayer: {
     ...StyleSheet.absoluteFill,

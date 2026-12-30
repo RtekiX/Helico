@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Animated,
   LayoutChangeEvent,
   Platform,
   Pressable,
@@ -18,6 +17,7 @@ import {
   soraRadius,
   useSoraTheme,
 } from '../ui';
+import type { AnimatedProgressValue } from '../ui/SlidingLens';
 
 export type TabKey = 'plan' | 'memories';
 
@@ -26,7 +26,7 @@ interface TabBarProps {
   onSelectTab: (tab: TabKey) => void;
   onAddPress: () => void;
   blurDisabled?: boolean;
-  tabProgress?: Animated.Value | Animated.AnimatedInterpolation<number>;
+  tabProgress?: AnimatedProgressValue;
 }
 
 const ISLAND_PAD = 5;

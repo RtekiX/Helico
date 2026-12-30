@@ -3,6 +3,11 @@ import { Animated, StyleSheet } from 'react-native';
 import { motion, useReducedMotion } from '../theme/motion';
 import { useSoraTheme } from '../theme/v8/ThemeContext';
 
+export type AnimatedProgressValue =
+  | Animated.Value
+  | Animated.AnimatedInterpolation<number>
+  | Animated.AnimatedAddition;
+
 interface SlidingLensProps {
   count: number;
   selectedIndex: number;
@@ -10,7 +15,7 @@ interface SlidingLensProps {
   padding?: number;
   radius?: number;
   variant?: 'dock' | 'segment';
-  progress?: Animated.Value | Animated.AnimatedInterpolation<number>;
+  progress?: AnimatedProgressValue;
 }
 
 export function SlidingLens({
@@ -59,9 +64,7 @@ export function SlidingLens({
     extrapolate: 'clamp' as const,
   };
   const animatedTranslateX = progress
-    ? progress instanceof Animated.Value
-      ? progress.interpolate(interpConfig)
-      : progress.interpolate(interpConfig)
+    ? (progress as Animated.Value).interpolate(interpConfig)
     : translateX;
 
   return (
